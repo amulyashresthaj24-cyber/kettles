@@ -50,6 +50,8 @@ vi.mock("./supabase", () => ({
 
 import { getSyncEngine, type IdRemap, type SyncOperation } from "./sync-engine";
 
+const TEST_ACCOUNT = "test-user";
+
 /** Reach into the singleton's private queue — the collapse rules are the unit. */
 function queueOf(engine: ReturnType<typeof getSyncEngine>): SyncOperation[] {
   return (engine as unknown as { queue: SyncOperation[] }).queue;
@@ -62,6 +64,7 @@ describe("SyncEngine.enqueue collapsing", () => {
     online = false; // stay queued so nothing flushes mid-assertion
     engine = getSyncEngine();
     engine.clear();
+    engine.setOwner(TEST_ACCOUNT); // flush sends nothing until an account signs in
   });
 
   it("folds an update into a pending create instead of dropping the create", () => {
@@ -198,6 +201,7 @@ describe("SyncEngine id remapping", () => {
     createdIdFor = (e) => `remote-${e}`;
     engine = getSyncEngine();
     engine.clear();
+    engine.setOwner(TEST_ACCOUNT); // flush sends nothing until an account signs in
     remaps = [];
     unsubscribe = engine.subscribeIdRemaps((r) => remaps.push(r));
   });
@@ -324,6 +328,7 @@ describe("SyncEngine execution ordering", () => {
     createdIdFor = (e) => `remote-${e}`;
     engine = getSyncEngine();
     engine.clear();
+    engine.setOwner(TEST_ACCOUNT); // flush sends nothing until an account signs in
   });
 
   it("sends parents before children even when queued in the wrong order", async () => {
@@ -393,6 +398,7 @@ describe("SyncEngine account ownership", () => {
     failEntities = new Set();
     engine = getSyncEngine();
     engine.clear();
+    engine.setOwner(TEST_ACCOUNT); // flush sends nothing until an account signs in
   });
 
   it("parks a previous account's queue instead of replaying it", async () => {
@@ -422,6 +428,61 @@ describe("SyncEngine account ownership", () => {
     expect(queueOf(engine)).toHaveLength(1);
     expect(engine.getDeadLetters()).toHaveLength(0);
   });
+
+  it("parks the queue when a different account signs in after a sign-out", async () => {
+    // The real sequence on a shared device. Sign-out used to forget the owner,
+    // so the next account adopted the queue and replayed it under its token.
+    engine.setOwner("a@example.com");
+    engine.enqueue({ entity: "tasks", action: "create", entityId: "local-t", payload: { title: "A" } });
+
+    engine.setOwner(null);
+    engine.setOwner("b@example.com");
+
+    expect(queueOf(engine)).toHaveLength(0);
+    expect(engine.getDeadLetters()).toHaveLength(1);
+    online = true;
+    await engine.flush();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("sends nothing while signed out", async () => {
+    engine.setOwner("a@example.com");
+    engine.enqueue({ entity: "tasks", action: "create", entityId: "local-t", payload: { title: "A" } });
+    engine.setOwner(null);
+
+    online = true;
+    await engine.flush();
+    expect(calls).toHaveLength(0);
+    expect(queueOf(engine)[0].retries).toBe(0);
+
+    engine.setOwner("a@example.com");
+    await engine.flush();
+    expect(calls).toHaveLength(1);
+    expect(queueOf(engine)).toHaveLength(0);
+  });
+});
+
+describe("SyncEngine.hasPendingCreate", () => {
+  let engine: ReturnType<typeof getSyncEngine>;
+
+  beforeEach(() => {
+    online = false;
+    engine = getSyncEngine();
+    engine.clear();
+    engine.setOwner(TEST_ACCOUNT);
+  });
+
+  it("is true only while a create for that id is queued", () => {
+    engine.enqueue({ entity: "sessions", action: "create", entityId: "local-s", payload: {} });
+    engine.enqueue({ entity: "sessions", action: "update", entityId: "other", payload: {} });
+
+    expect(engine.hasPendingCreate("sessions", "local-s")).toBe(true);
+    expect(engine.hasPendingCreate("sessions", "other")).toBe(false);
+    expect(engine.hasPendingCreate("tasks", "local-s")).toBe(false);
+
+    engine.enqueue({ entity: "sessions", action: "delete", entityId: "local-s", payload: {} });
+    expect(engine.hasPendingCreate("sessions", "local-s")).toBe(false);
+  });
 });
 
 // ─── Dead letters ────────────────────────────────────────────────────────────
@@ -436,6 +497,7 @@ describe("SyncEngine dead letters", () => {
     failEntities = new Set(["tasks"]);
     engine = getSyncEngine();
     engine.clear();
+    engine.setOwner(TEST_ACCOUNT); // flush sends nothing until an account signs in
   });
 
   it("parks an operation after five failures instead of dropping it", async () => {

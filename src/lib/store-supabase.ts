@@ -26,7 +26,7 @@ import type {
   UpdateReportShareInput,
 } from "./report/share-types";
 import { uid } from "./format";
-import { getSyncEngine } from "./sync-engine";
+import { getSyncEngine, type IdRemap } from "./sync-engine";
 import { isOnline } from "./desktop";
 import {
   applyProjectClientPatch,
@@ -181,16 +181,29 @@ function handleSessionApiError(
 }
 
 /**
- * Persist a session patch. Local-only rows have nothing to update remotely;
- * offline rows go on the sync queue instead of throwing and losing the change.
+ * Queue a session patch for the sync engine to deliver.
+ *
+ * A local row started offline has its create on the queue, and the patch folds
+ * into it. Skipping it, as this used to, let the create replay the stale
+ * "running" snapshot on reconnect, so a paused, stopped or discarded timer came
+ * back. A local row with no queued create (a draft) is local-only, and an update
+ * sent for its id can only fail.
+ */
+function queueSessionPatch(id: string, patch: Partial<Session>) {
+  if (!isRemoteId(id) && !getSyncEngine().hasPendingCreate("sessions", id)) return;
+  queueMutation("sessions", "update", id, patch as Record<string, unknown>);
+}
+
+/**
+ * Persist a session patch: straight to the server for a remote row while
+ * online, otherwise through the sync queue (see `queueSessionPatch`).
  */
 async function persistSessionPatch(id: string, patch: Partial<Session>) {
-  if (!isRemoteId(id)) return;
-  if (!isOnline()) {
-    queueMutation("sessions", "update", id, patch as Record<string, unknown>);
+  if (isRemoteId(id) && isOnline()) {
+    await api.sessions.update(id, patch);
     return;
   }
-  await api.sessions.update(id, patch);
+  queueSessionPatch(id, patch);
 }
 
 function elapsedFor(session: Session) {
@@ -281,10 +294,27 @@ function mergeSessionLists(remoteSessions: Session[], localSessions: Session[]) 
     return remote;
   });
 
+  // Repair for rows left behind before id remaps were applied: a replayed
+  // offline create reached the server, but its local copy kept the local id and
+  // was billed again beside the server row. A local id with nothing queued or
+  // parked, whose start (to the millisecond) and duration match a server row,
+  // is that copy. Duration has to match too: a local row that differs is not a
+  // duplicate, and dropping it would lose the hours it holds.
+  const replayKey = (session: Session) => `${session.startedAt}:${session.durationSeconds ?? 0}`;
+  const remoteKeys = new Set(remoteSessions.map(replayKey));
+  const parked = new Set(getSyncEngine().getDeadLetters().map((op) => op.entityId));
+  const isReplayedCopy = (session: Session) =>
+    !isRemoteId(session.id) &&
+    !pendingUpdates.has(session.id) &&
+    !parked.has(session.id) &&
+    remoteKeys.has(replayKey(session));
+
   // Keep local-only sessions (including confirmed offline entries) until the
   // server list includes them. Dropping confirmed locals made time logs vanish.
+  const pendingDeletes = getSyncEngine().getPendingDeletes("sessions");
   const localOnly = localSessions.filter(
-    (session) => !remoteIds.has(session.id) && !getSyncEngine().getPendingDeletes("sessions").has(session.id)
+    (session) =>
+      !remoteIds.has(session.id) && !pendingDeletes.has(session.id) && !isReplayedCopy(session)
   );
   return [...mergedRemote, ...localOnly].map(normalizeSession);
 }
@@ -1269,13 +1299,7 @@ persist((set, get) => ({
       });
       void (async () => {
         try {
-          if (isRemoteId(activeId) && isOnline()) {
-            await api.sessions.update(activeId, { agentSegments });
-          } else {
-            queueMutation("sessions", "update", activeId, {
-              agentSegments,
-            } as Record<string, unknown>);
-          }
+          await persistSessionPatch(activeId, { agentSegments });
         } catch (error) {
           handleSessionApiError(
             activeId,
@@ -1355,8 +1379,7 @@ persist((set, get) => ({
       pendingIdleRecoverySessionId: id,
     });
     try {
-      if (isRemoteId(id) && isOnline()) await api.sessions.update(id, patch);
-      else queueMutation("sessions", "update", id, patch as Record<string, unknown>);
+      await persistSessionPatch(id, patch);
     } catch (error) {
       handleSessionApiError(id, error, "Failed to pause for idle", set, get);
     }
@@ -1380,7 +1403,7 @@ persist((set, get) => ({
       ),
       pendingIdleRecoverySessionId: id,
     });
-    queueMutation("sessions", "update", id, { pendingIdleRecovery } as Record<string, unknown>);
+    queueSessionPatch(id, { pendingIdleRecovery });
   },
 
   resolveIdleRecovery: async (action: IdleRecoveryAction) => {
@@ -1415,8 +1438,7 @@ persist((set, get) => ({
     });
 
     try {
-      if (isRemoteId(id) && isOnline()) await api.sessions.update(id, patch);
-      else queueMutation("sessions", "update", id, patch as Record<string, unknown>);
+      await persistSessionPatch(id, patch);
 
       if (draft) {
         if (isOnline()) {
@@ -1619,7 +1641,11 @@ persist((set, get) => ({
       let updated: Session = { ...normalized, ...patch };
       if (normalized.taskId && normalized.projectId) {
         const isLocal = !isRemoteId(normalized.id);
-        if (!isOnline()) {
+        // A timer started offline already has its create queued. Creating it
+        // directly as well would put the same hours on the server twice, so
+        // replace the queued create with the confirmed row instead.
+        const queuedCreate = isLocal && getSyncEngine().hasPendingCreate("sessions", id);
+        if (!isOnline() || queuedCreate) {
           // Confirming is the moment the work is banked — never lose it to a
           // dead network. Replay the create/update when the queue flushes.
           queueMutation(
@@ -1693,6 +1719,12 @@ persist((set, get) => ({
     if (!id) return;
     const session = get().sessions.find((s) => s.id === id);
     set({ sessions: get().sessions.filter((s) => s.id !== id), activeSessionId: null });
+    // A timer started offline has its create queued. A delete cancels it;
+    // without one the create replays on reconnect and the timer comes back.
+    if (session && !isRemoteId(id) && getSyncEngine().hasPendingCreate("sessions", id)) {
+      queueMutation("sessions", "delete", id, {});
+      return;
+    }
     if (session && isRemoteId(id)) {
       set({ isLoading: true, error: null });
       try {
@@ -1729,9 +1761,7 @@ persist((set, get) => ({
     const note = { id: uid(), timestamp: elapsedFor(session), text: trimmed };
     const notes = [...(session.notes ?? []), note];
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    if (isRemoteId(id)) {
-      api.sessions.update(id, { notes }).catch(() => undefined);
-    }
+    persistSessionPatch(id, { notes }).catch(() => undefined);
   },
 
   updateSessionNote: (noteId, text) => {
@@ -1742,9 +1772,7 @@ persist((set, get) => ({
     if (!session) return;
     const notes = (session.notes ?? []).map((note) => (note.id === noteId ? { ...note, text: trimmed } : note));
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    if (isRemoteId(id)) {
-      api.sessions.update(id, { notes }).catch(() => undefined);
-    }
+    persistSessionPatch(id, { notes }).catch(() => undefined);
   },
 
   deleteSessionNote: (noteId) => {
@@ -1754,9 +1782,7 @@ persist((set, get) => ({
     if (!session) return;
     const notes = (session.notes ?? []).filter((note) => note.id !== noteId);
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    if (isRemoteId(id)) {
-      api.sessions.update(id, { notes }).catch(() => undefined);
-    }
+    persistSessionPatch(id, { notes }).catch(() => undefined);
   },
 
   stopSession: async () => {
@@ -1783,8 +1809,8 @@ persist((set, get) => ({
       let updated = normalizeSession({ ...normalized, ...patch });
       if (isRemoteId(id) && isOnline()) {
         updated = normalizeSession({ ...(await api.sessions.update(id, patch)) });
-      } else if (isRemoteId(id)) {
-        queueMutation("sessions", "update", id, patch as Record<string, unknown>);
+      } else {
+        queueSessionPatch(id, patch);
       }
 
       set({
@@ -1970,7 +1996,9 @@ persist((set, get) => ({
       // Local-only ids must be created on the server (same as confirmSession),
       // otherwise edits only live in memory and vanish after restart.
       if (!isRemoteId(id)) {
-        if (isOnline()) {
+        // With a create already queued, replace it rather than creating the
+        // row a second time directly.
+        if (isOnline() && !getSyncEngine().hasPendingCreate("sessions", id)) {
           const created = await api.sessions.create({ ...patch, id: undefined });
           const session = normalizeSession({
             ...created,
@@ -2209,22 +2237,43 @@ persist((set, get) => ({
     });
   },
 
-  clearAll: () => set({
-    clients: [],
-    projects: [],
-    tasks: [],
-    sessions: [],
-    activeSessionId: null,
-    pendingIdleRecoverySessionId: null,
-    agentRuns: {},
-    completionAlarmSessionId: null,
-    user: null,
-    error: null,
-    lastDailyArchiveDate: undefined,
-    initialLoadComplete: false,
-    reportShares: [],
-    reportSharesLoaded: false,
-  }),
+  clearAll: () => {
+    // A debounced push firing after sign-out would write under whatever token
+    // is current by then. AuthProvider.signOut flushes before signing out.
+    cancelPreferencesPush();
+    set({
+      clients: [],
+      projects: [],
+      tasks: [],
+      sessions: [],
+      activeSessionId: null,
+      pendingIdleRecoverySessionId: null,
+      agentRuns: {},
+      completionAlarmSessionId: null,
+      selectedProjectId: null,
+      selectedTaskId: null,
+      user: null,
+      error: null,
+      lastDailyArchiveDate: undefined,
+      initialLoadComplete: false,
+      reportShares: [],
+      reportSharesLoaded: false,
+      profile: null,
+      profileLoaded: false,
+      // Preferences are per account. Keeping them let the next account on this
+      // device inherit them, app-usage tracking consent included, and a dirty
+      // flag pushed them into that account's profile. Sign-in reloads them.
+      preferences: { ...DEFAULT_PREFERENCES },
+      preferencesUpdatedAt: undefined,
+      preferencesDirty: false,
+      googleCalendar: undefined,
+      googleCalendarLoaded: false,
+      googleEvents: [],
+      googleEventsRange: undefined,
+      googleEventsLoading: false,
+      googleCalendarError: undefined,
+    });
+  },
 
   loadReportShares: async () => {
     try {
@@ -2369,3 +2418,78 @@ persist((set, get) => ({
   },
 })
 );
+
+type RemapSlice = Pick<
+  State,
+  | "clients"
+  | "projects"
+  | "tasks"
+  | "sessions"
+  | "activeSessionId"
+  | "pendingIdleRecoverySessionId"
+  | "completionAlarmSessionId"
+  | "selectedProjectId"
+  | "selectedTaskId"
+>;
+
+/**
+ * Rewrite every reference to a local id the server replaced on create.
+ *
+ * Unhandled, the local row survived beside the server row: offline time was
+ * billed twice, and an offline task could not be edited (updates went out with
+ * an id the server rejects) while its sessions showed a placeholder task.
+ * If the server copy was already loaded under the remote id, it is dropped in
+ * favour of the local row, which carries any edits made since the create.
+ */
+export function remapStoreIds(state: RemapSlice, remap: IdRemap): Partial<RemapSlice> {
+  const { entity, localId, remoteId } = remap;
+  const swap = <T extends string | null | undefined>(value: T): T =>
+    (value === localId ? remoteId : value) as T;
+  const rename = <T extends { id: string }>(rows: T[]): T[] =>
+    rows.some((row) => row.id === localId)
+      ? rows
+          .filter((row) => row.id !== remoteId)
+          .map((row) => (row.id === localId ? { ...row, id: remoteId } : row))
+      : rows;
+
+  switch (entity) {
+    case "sessions":
+      return {
+        sessions: rename(state.sessions),
+        activeSessionId: swap(state.activeSessionId),
+        pendingIdleRecoverySessionId: swap(state.pendingIdleRecoverySessionId),
+        completionAlarmSessionId: swap(state.completionAlarmSessionId),
+      };
+    case "tasks":
+      return {
+        tasks: rename(state.tasks),
+        sessions: state.sessions.map((s) => (s.taskId === localId ? { ...s, taskId: remoteId } : s)),
+        selectedTaskId: swap(state.selectedTaskId),
+      };
+    case "projects":
+      return {
+        projects: rename(state.projects),
+        tasks: state.tasks.map((t) => (t.projectId === localId ? { ...t, projectId: remoteId } : t)),
+        sessions: state.sessions.map((s) =>
+          s.projectId === localId ? { ...s, projectId: remoteId } : s
+        ),
+        selectedProjectId: swap(state.selectedProjectId),
+      };
+    case "clients":
+      return {
+        clients: rename(state.clients),
+        projects: state.projects.map((p) => (p.clientId === localId ? { ...p, clientId: remoteId } : p)),
+      };
+    default:
+      return {};
+  }
+}
+
+// The sync engine rewrites its own queue when a replayed create gets a server
+// id; the store's copies have to follow. Browser only: the static export
+// prerenders this module in Node, where there is no queue.
+if (typeof window !== "undefined") {
+  getSyncEngine().subscribeIdRemaps((remap) => {
+    useApp.setState((state) => remapStoreIds(state, remap));
+  });
+}

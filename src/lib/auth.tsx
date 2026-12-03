@@ -10,6 +10,7 @@ import {
   GOOGLE_SIGNIN_SCOPES,
 } from "./supabase";
 import { useApp } from "./store-supabase";
+import { getSyncEngine } from "./sync-engine";
 
 interface AuthContextType {
   user: User | null;
@@ -50,6 +51,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(currentUser);
       
       if (currentUser) {
+        // Before anything can flush: the offline queue only replays under the
+        // account that wrote it, and parks another account's work.
+        getSyncEngine().setOwner(currentUser.id);
         setStoreUser({ 
           name: currentUser.user_metadata?.name || currentUser.email?.split('@')[0] || "User",
           email: currentUser.email 
@@ -70,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
       if (session?.user) {
+        getSyncEngine().setOwner(session.user.id);
         setStoreUser({
           name: session.user.user_metadata?.name || session.user.email?.split('@')[0] || "User",
           email: session.user.email
@@ -86,6 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           loadAll();
         }
       } else {
+        getSyncEngine().setOwner(null);
         setStoreUser(null);
         clearAll();
       }
@@ -136,6 +142,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     const supabase = getSupabaseClient();
+    // Push a preference edit still inside its debounce window while the token
+    // is valid. Sign-out resets preferences, so it would otherwise be lost.
+    await useApp.getState().flushPreferences();
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
   };
