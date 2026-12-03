@@ -873,3 +873,19 @@ input[type="number"] {
 [data-analog] [class~="bg-red-500/10"] { background: var(--surface-mid); }
 [data-analog] button.text-error { outline: 1px solid var(--border); outline-offset: -1px; }
 [data-analog] [data-google-brand] path { fill: var(--lcd-ink); }
+
+/* Four discrete frames accumulate lit segments from the spout upwards. */
+@keyframes lcd-steam {
+  0% { fill: var(--lcd-ghost); }
+  25%, 100% { fill: var(--lcd-ink); }
+}
+[data-analog] .lcd-steam path { animation: lcd-steam 1.6s steps(1, end) infinite; }
+[data-analog] .lcd-steam path:nth-child(2) { animation-name: lcd-steam-middle; }
+[data-analog] .lcd-steam path:nth-child(3) { animation-name: lcd-steam-top; }
+@keyframes lcd-steam-middle { 0% { fill: var(--lcd-ghost); } 50%, 100% { fill: var(--lcd-ink); } }
+@keyframes lcd-steam-top { 0% { fill: var(--lcd-ghost); } 75%, 100% { fill: var(--lcd-ink); } }
+@media (prefers-reduced-motion: reduce) {
+  [data-analog] .lcd-steam path { animation: none; fill: var(--lcd-ink); }
+}
+
+[data-analog] .analog-empty-tasks > div:first-child { width: 96px; height: 96px; background: none; }

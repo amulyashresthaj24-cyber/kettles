@@ -1,5 +1,6 @@
 "use client";
 
+import { AnalogSpot } from "@/components/AnalogSpot";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LostKettleAnimation } from "@/components/LostKettleAnimation";
@@ -109,7 +110,7 @@ export default function NotFound() {
 
           {/* Illustration */}
           <div style={{ display: "flex", justifyContent: "center", width: "100%" }}>
-            <LostKettleAnimation />
+            <AnalogSpot kind="missing"><LostKettleAnimation /></AnalogSpot>
           </div>
 
           {/* Text block */}

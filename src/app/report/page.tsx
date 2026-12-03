@@ -383,7 +383,7 @@ export default function ReportPage() {
 
             <ReportCard title="Top projects" flush>
               {data.projects.length === 0 ? (
-                <ReportEmptyState message="No sessions logged for this period." />
+                <ReportEmptyState spot="report" message="No sessions logged for this period." />
               ) : (
                 <div className="flex flex-col">
                   {data.projects.slice(0, 5).map((p) => {
@@ -501,7 +501,7 @@ export default function ReportPage() {
 
             <ReportCard title="Time by tag">
               {data.tags.length === 0 ? (
-                <ReportEmptyState message="No sessions logged for this period." />
+                <ReportEmptyState spot="report" message="No sessions logged for this period." />
               ) : (
                 <div className="flex flex-col gap-3">
                   {data.tags.map((t) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -206,9 +207,9 @@ export default function ProjectsPage() {
           <SkeletonRows rows={4} className="p-4" rowClassName="h-16" />
         ) : filteredProjects.length === 0 ? (
           <div className="flex min-h-[240px] flex-col items-center justify-center gap-md px-6 py-10 text-center">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md text-text-muted" style={{ background: "var(--border-subtle)" }}>
+            <AnalogSpot kind="projects"><div className="flex h-10 w-10 items-center justify-center rounded-md text-text-muted" style={{ background: "var(--border-subtle)" }}>
               <FolderOpen size={18} />
-            </div>
+            </div></AnalogSpot>
             <div className="flex flex-col gap-xs">
               <h2 className="text-[16px] font-semibold text-text-primary">
                 {searchQuery

@@ -591,7 +591,7 @@ export default function SharePage() {
         {tab === "projects" && (
           <ReportCard title="Project and task breakdown" flush>
             {data.projects.length === 0 ? (
-              <ReportEmptyState message="No sessions logged for this period." />
+              <ReportEmptyState spot="report" message="No sessions logged for this period." />
             ) : (
               <ProjectsTable projects={data.projects} totals={totals} groupByClient={false} />
             )}

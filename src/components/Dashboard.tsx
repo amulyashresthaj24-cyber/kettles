@@ -1,5 +1,6 @@
 "use client";
 
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { useAnalog } from "@/lib/use-analog";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -398,7 +399,8 @@ export default function Dashboard() {
 
               {initialLoadComplete && todayTasks.length === 0 && doneTasks.length === 0 && (
                 <EmptyState
-                  icon={<CheckCircle size={18} />}
+                  icon={<AnalogSpot kind="tasks"><CheckCircle size={18} /></AnalogSpot>}
+                  className="analog-empty-tasks"
                   title="No tasks for today"
                   description="Add a task to start tracking your work."
                   action={{ label: "Add task", onClick: () => setOpenAdd(true) }}

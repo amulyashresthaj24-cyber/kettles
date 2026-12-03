@@ -1,5 +1,6 @@
 "use client";
 
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { useState, useMemo, memo } from "react";
 import {
   DndContext,
@@ -292,6 +293,7 @@ export function KanbanBoard({
           border: "1px solid var(--border-subtle)",
         }}
       >
+        <AnalogSpot kind="tasks" />
         <p className="text-[15px] text-text-secondary">No tasks match this filter.</p>
         <button
           onClick={() => onAddTask("todo")}

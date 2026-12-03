@@ -1,5 +1,6 @@
 "use client";
 
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { useRouter } from "next/navigation";
 import { Play, ArrowClockwise, CheckSquare, Archive, Trash, PencilSimple } from "@/components/ui/icon";
 import { useState } from "react";
@@ -64,6 +65,7 @@ export function TaskList({
   if (tasks.length === 0) {
     return (
       <div className="flex min-h-[40vh] flex-col items-center justify-center gap-md rounded-lg p-2xl text-center" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+        <AnalogSpot kind="tasks" />
         <p className="text-[16px] text-text-secondary">
           No tasks match this filter.
         </p>

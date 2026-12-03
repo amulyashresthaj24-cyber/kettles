@@ -32,7 +32,7 @@ export function TimeLogTable({
 }: TimeLogTableProps) {
   if (logs.length === 0) {
     return (
-      <ReportEmptyState message="No sessions for this period. Try Week/Month/Year, clear filters, or add an entry." />
+      <ReportEmptyState spot="sessions" message="No sessions for this period. Try Week/Month/Year, clear filters, or add an entry." />
     );
   }
 
