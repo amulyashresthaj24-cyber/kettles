@@ -129,6 +129,15 @@
   --label-weight: 500;
   --label-line-height: 1.4;
 
+  --on-accent: #fff;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-control: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
   color-scheme: light;
 }
 
@@ -179,7 +188,72 @@
   --elevation-4: 0 16px 48px hsl(var(--shadow-color) / 0.65),
                  0 4px 12px hsl(var(--shadow-color) / 0.45);
 
+  --on-accent: #fff;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-control: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
   color-scheme: dark;
+}
+
+[data-analog] {
+  --lcd-screen: #D3DCE1;
+  --lcd-ink: #0B1B2C;
+}
+[data-theme="dark"][data-analog] {
+  --lcd-screen: #0B1B2C;
+  --lcd-ink: #D3DCE1;
+}
+
+[data-analog] {
+  --base: var(--lcd-screen);
+  --canvas: var(--lcd-screen);
+  --surface: color-mix(in srgb, var(--lcd-ink) 4%, var(--lcd-screen));
+  --surface-raised: var(--lcd-screen);
+  --surface-mid: color-mix(in srgb, var(--lcd-ink) 8%, var(--lcd-screen));
+  --surface-glass: var(--lcd-screen);
+
+  --border: color-mix(in srgb, var(--lcd-ink) 52%, var(--lcd-screen));
+  --border-subtle: color-mix(in srgb, var(--lcd-ink) 20%, var(--lcd-screen));
+
+  --text-primary: var(--lcd-ink);
+  --text-secondary: color-mix(in srgb, var(--lcd-ink) 88%, var(--lcd-screen));
+  --text-muted: color-mix(in srgb, var(--lcd-ink) 76%, var(--lcd-screen));
+  --text-faint: color-mix(in srgb, var(--lcd-ink) 70%, var(--lcd-screen));
+
+  --accent: var(--lcd-ink);
+  --accent-hover: color-mix(in srgb, var(--lcd-ink) 88%, var(--lcd-screen));
+  --accent-dim: color-mix(in srgb, var(--lcd-ink) 12%, var(--lcd-screen));
+  --on-accent: var(--lcd-screen);
+  --focus-ring-color: var(--lcd-ink);
+
+  --card-gradient-start: var(--lcd-screen);
+  --card-gradient-mid: var(--lcd-screen);
+  --card-gradient-end: var(--lcd-screen);
+
+  --success: var(--lcd-ink);
+  --warning: var(--lcd-ink);
+  --error: var(--lcd-ink);
+  --info: var(--lcd-ink);
+
+  --elevation-1: none;
+  --elevation-2: 0 0 0 1px var(--border);
+  --elevation-3: 0 0 0 1px var(--border);
+  --elevation-4: 0 0 0 1px var(--border);
+
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-control: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-full: 2px;
+
+  --lcd-ghost: color-mix(in srgb, var(--lcd-ink) 7%, var(--lcd-screen));
 }
 
 * {
