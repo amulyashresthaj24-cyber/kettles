@@ -331,7 +331,7 @@ function applyPendingTaskUpdates(tasks: Task[]): Task[] {
 function withTaskDisplayFallbacks(tasks: Task[]) {
   return tasks.map((task) => ({
     ...task,
-    title: task.title?.trim() || `New test task ${task.id.slice(0, 8)}`,
+    title: task.title?.trim() || "Untitled task",
     projectId: task.projectId || null,
     urgency: task.urgency || "normal",
     status: task.status || "todo",
@@ -341,7 +341,7 @@ function withTaskDisplayFallbacks(tasks: Task[]) {
 function withProjectDisplayFallbacks(projects: Project[]) {
   return projects.map((project) => ({
     ...project,
-    name: project.name?.trim() || `New test project ${project.id.slice(0, 8)}`,
+    name: project.name?.trim() || "Untitled project",
     color: project.color || "indigo",
     billable: project.billable ?? false,
     status: project.status || "active",
@@ -356,7 +356,7 @@ function reconcileSessionTasks(tasks: Task[], sessions: Session[]) {
       const sessionData = session as Session & { taskTitle?: string; title?: string };
       return {
         id: session.taskId,
-        title: sessionData.taskTitle?.trim() || sessionData.title?.trim() || `New test task ${session.taskId.slice(0, 8)}`,
+        title: sessionData.taskTitle?.trim() || sessionData.title?.trim() || "Untitled task",
         projectId: session.projectId,
         urgency: "normal" as Urgency,
         status: "todo" as TaskStatus,

@@ -16,18 +16,22 @@ import type { Session } from "./types";
 
 let online = true;
 
-// zustand's persist middleware wants a Storage; node has none. An in-memory one
-// keeps the middleware quiet and exercises the same write path.
-const memStore = new Map<string, string>();
-vi.stubGlobal("localStorage", {
-  getItem: (k: string) => memStore.get(k) ?? null,
-  setItem: (k: string, v: string) => void memStore.set(k, v),
-  removeItem: (k: string) => void memStore.delete(k),
-  clear: () => memStore.clear(),
-  key: (i: number) => Array.from(memStore.keys())[i] ?? null,
-  get length() {
-    return memStore.size;
-  },
+// zustand's persist middleware wants a Storage. An in-memory one keeps the
+// middleware quiet and exercises the same write path. Hoisted, because the
+// store grabs `localStorage` when it is imported: stubbed any later, Node 22+
+// hands it its own global, which is `undefined` without --localstorage-file.
+vi.hoisted(() => {
+  const memStore = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => memStore.get(k) ?? null,
+    setItem: (k: string, v: string) => void memStore.set(k, v),
+    removeItem: (k: string) => void memStore.delete(k),
+    clear: () => memStore.clear(),
+    key: (i: number) => Array.from(memStore.keys())[i] ?? null,
+    get length() {
+      return memStore.size;
+    },
+  });
 });
 
 vi.mock("./desktop", () => ({
