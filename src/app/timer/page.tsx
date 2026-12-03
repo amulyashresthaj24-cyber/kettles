@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
 import { readCustomMascot } from "@/lib/mascot-custom";
+import { cn } from "@/lib/utils";
+import { useAnalog } from "@/lib/use-analog";
 import { formatDuration, formatHMS, formatMinSec, formatMSS, formatWallTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -833,6 +835,25 @@ export default function TimerPage() {
 }
 
 function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: { elapsed: number; estimateSec: number; remaining: number | null; isOvertime: boolean; isPaused: boolean }) {
+  const analog = useAnalog();
+  if (analog && !isPaused) {
+    const seconds = estimateSec === 0 ? elapsed : isOvertime ? elapsed - estimateSec : remaining ?? 0;
+    return (
+      <div className="z-10 flex flex-col items-center gap-2">
+        <span className={cn("relative font-mono text-[56px] font-semibold leading-none tabular-nums",
+          isOvertime ? "bg-accent text-[var(--on-accent)]" : "text-text-primary")}>
+          <span aria-hidden="true" className="pointer-events-none absolute inset-0 text-right text-[var(--lcd-ghost)]">88:88:88</span>
+          <span className="relative">{formatHMS(seconds)}</span>
+        </span>
+        <span className="text-[14px] font-medium text-text-muted">
+          {estimateSec === 0 ? "Counting up · No estimate set" : isOvertime ? "Over" : "left"}
+        </span>
+        {estimateSec > 0 && <span className="text-[13px] text-text-faint">
+          {formatMinSec(elapsed)} {isOvertime ? "total" : "worked"} · {Math.round(estimateSec / 60)}m planned
+        </span>}
+      </div>
+    );
+  }
   if (isPaused) {
     return (
       <div className="z-10 flex flex-col items-center gap-2 text-center">
