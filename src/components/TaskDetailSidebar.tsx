@@ -194,6 +194,7 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
                   {STATUS_OPTIONS.map(({ value, label }) => (
                     <button
                       key={value}
+                      aria-pressed={task.status === value}
                       onClick={() => setTaskStatus(task.id, value)}
                       className={cn(
                         "flex-1 h-8 text-[12px] font-medium rounded-control transition-all",

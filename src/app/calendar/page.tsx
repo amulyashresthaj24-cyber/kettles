@@ -369,6 +369,7 @@ export default function CalendarPage() {
               {STATUS_FILTERS.map(({ id, label }) => (
                 <button
                   key={id}
+                  aria-pressed={filterStatus === id}
                   onClick={() => setFilterStatus(id)}
                   className="px-3 h-7 text-[12px] font-medium rounded-sm transition-all"
                   style={{
@@ -404,6 +405,7 @@ export default function CalendarPage() {
                 <div className="absolute top-full mt-1 left-0 min-w-[140px] rounded-lg bg-surface-raised border border-border-subtle shadow-elevation-2 z-dropdown overflow-hidden animate-dropdown-in">
                   <div className="p-1">
                     <button
+                      aria-pressed={filterProject === "all"}
                       onClick={() => { setFilterProject("all"); setProjectDropdownOpen(false); }}
                       className="w-full text-left px-2.5 py-1.5 text-[12px] rounded-md transition-colors hover:bg-surface-mid"
                       style={{ color: filterProject === "all" ? "var(--accent)" : "var(--text-primary)" }}
@@ -413,6 +415,7 @@ export default function CalendarPage() {
                     {projects.map((p) => (
                       <button
                         key={p.id}
+                        aria-pressed={filterProject === p.id}
                         onClick={() => { setFilterProject(p.id); setProjectDropdownOpen(false); }}
                         className="w-full text-left px-2.5 py-1.5 text-[12px] rounded-md transition-colors hover:bg-surface-mid flex items-center gap-2"
                         style={{ color: filterProject === p.id ? "var(--accent)" : "var(--text-primary)" }}
@@ -1125,6 +1128,7 @@ function DayView({
               return (
                 <div
                   key={ev.task.id}
+                  data-calendar-event={isActive ? "active" : "task"}
                   className="absolute rounded-md px-2 py-1.5 cursor-pointer transition-all hover:brightness-110 overflow-hidden group"
                   style={{
                     ...posStyle,
@@ -1642,6 +1646,7 @@ function EventPill({
         ...urgencyOutlineStyle(ev.task.urgency),
         ...style,
       }}
+      data-calendar-event={isActive ? "active" : "task"}
       title={ev.task.title}
       onClick={onClick}
     >

@@ -279,6 +279,7 @@
   --accent-hover: color-mix(in srgb, var(--lcd-ink) 88%, var(--lcd-screen));
   --accent-dim: color-mix(in srgb, var(--lcd-ink) 12%, var(--lcd-screen));
   --on-accent: var(--lcd-screen);
+  --accent-label: var(--on-accent);
   --focus-ring-color: var(--lcd-ink);
 
   --card-gradient-start: var(--lcd-screen);
@@ -889,3 +890,24 @@ input[type="number"] {
 }
 
 [data-analog] .analog-empty-tasks > div:first-child { width: 96px; height: 96px; background: none; }
+
+[data-analog] .lcd-overtime {
+  --lcd-ghost: color-mix(in srgb, var(--lcd-screen) 7%, var(--lcd-ink));
+}
+[data-analog] [class*="ring-"] { --tw-ring-color: var(--focus-ring-color); }
+[data-analog] [data-calendar-event] {
+  background: var(--surface-mid) !important;
+  outline: 1px solid var(--border) !important;
+  outline-offset: -1px !important;
+  opacity: 1;
+}
+[data-analog] [data-calendar-event="active"] {
+  background: var(--lcd-ink) !important;
+  color: var(--on-accent) !important;
+}
+[data-analog] [data-calendar-event="active"] > div { color: inherit !important; }
+[data-analog] span:is(.text-success, .text-warning, .text-error)[class*="rounded"] {
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
+[data-analog] span.text-error[class*="rounded"] { background: var(--lcd-ink); color: var(--on-accent); }

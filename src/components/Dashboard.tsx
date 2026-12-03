@@ -296,7 +296,7 @@ export default function Dashboard() {
                 className="btn-interactive flex items-center gap-2 px-3 py-1.5 rounded-control text-[13px] font-medium"
                 style={{
                   background: "var(--accent)",
-                  color: "var(--text-primary)",
+                  color: "var(--accent-label, var(--text-primary))",
                 }}
               >
                 <Timer size={15} />
@@ -719,7 +719,7 @@ function TodayWorkLogCard({
           <Link
             href="/timer"
             className="btn-interactive flex h-8 items-center justify-center rounded-lg px-3 text-[12px] font-medium"
-            style={{ background: "var(--accent)", color: "var(--text-primary)" }}
+            style={{ background: "var(--accent)", color: "var(--accent-label, var(--text-primary))" }}
           >
             Review drafts
           </Link>

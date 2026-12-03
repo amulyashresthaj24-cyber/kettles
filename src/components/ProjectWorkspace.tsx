@@ -193,6 +193,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
             ref={(el) => {
               tabRefs.current[tab.id] = el;
             }}
+            aria-pressed={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
               "px-0 py-md text-sm font-medium transition-colors focus-ring",

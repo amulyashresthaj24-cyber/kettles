@@ -648,11 +648,14 @@ function SettingsContent() {
                   </div>
                   <div className="mt-lg flex max-w-xl items-center gap-md rounded-lg border border-border-subtle p-md">
                     <span aria-hidden="true" className={cn(
-                      "grid h-12 w-20 shrink-0 place-items-center border font-mono text-sm tabular-nums",
+                      "flex h-12 w-20 shrink-0 items-center justify-center gap-1 border font-mono text-sm tabular-nums",
                       currentTheme === "dark"
                         ? "border-[#737F8A] bg-[#0B1B2C] text-[#D3DCE1]"
                         : "border-[#6B7883] bg-[#D3DCE1] text-[#0B1B2C]"
-                    )}>08:42</span>
+                    )}>
+                      <span className="h-4 w-4 bg-current" style={{ mask: "url(/images/kettlesicon-ink.svg) center / contain no-repeat" }} />
+                      08:42
+                    </span>
                     <div className="flex-1">
                       <label htmlFor="analog-display" className="cursor-pointer text-[13px] font-semibold text-text-primary">Analog display</label>
                       <p id="analog-help" className="text-[12px] text-text-muted">One color, like a timer screen. Works with light and dark.</p>

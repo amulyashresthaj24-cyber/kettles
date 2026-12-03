@@ -15,7 +15,7 @@ export function ProjectTag({ project, className }: { project: Project; className
         analog && "outline outline-1 outline-border-subtle",
         className,
       )}
-      style={{ background: projectTint(color, 9.4118), color: color }}
+      style={{ background: analog ? "var(--surface-mid)" : projectTint(color, 9.4118), color: color }}
     >
       <ProjectMark project={project} size={12} />
       <span className="truncate">{project.name}</span>
