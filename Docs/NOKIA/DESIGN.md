@@ -43,7 +43,7 @@ Analog is a **modifier, not a third theme**. Light/dark stays as it is, and Anal
 | Storage | `localStorage["flowmate-analog"] = "on"` | Per device, like `flowmate-theme`. Not synced in preferences. |
 | Sync | `flowmate-theme-changed` event | Reuse the existing event so open views update together. |
 | Apply | [`AppShell.tsx:66-69`](../../src/components/AppShell.tsx) | Read the flag next to the theme, set or remove `dataset.analog`. |
-| Control | Settings → Preferences → Color Theme ([`settings/page.tsx:609`](../../src/app/settings/page.tsx)) | A switch under the Light/Dark cards. |
+| Control | Settings → Timer & Theme → Display ([`settings/page.tsx:612`](../../src/app/settings/page.tsx)) | The first row holds the Analog switch. A Light/Dark selector and a sample timer show the two independent choices. |
 
 **Settings copy**
 - Label: `Analog display`
@@ -288,9 +288,9 @@ Recharts lives in [`src/components/report/charts/`](../../src/components/report/
 7. Brand masks, four-frame loader and six empty-state spots.
 8. Project guides and browser verification.
 
-**Verification target.** With Analog enabled, all app routes draw from the screen-to-ink range. Section 6 covers the color picker and grayscale user images. The Light and Dark settings thumbnails deliberately show their real palettes. Section 9 lists the excluded surfaces.
+**Verification target.** With Analog enabled, all app routes draw from the screen-to-ink range. Section 6 covers the color picker and grayscale user images. The settings preview shows the selected Day or Night palette even when Analog is off. Section 9 lists the excluded surfaces.
 
-**Raw color exceptions.** The two error boundaries keep standalone fallback values in case the root stylesheet fails. `error.tsx` resolves the theme tokens first. The root-replacing `global-error.tsx` uses its emergency palette. The auth page keeps the four Google brand colors for the normal sign-in mark and uses ink in Analog. Settings retains literal swatches for the three theme previews. The project picker retains the palette data from `constants.ts`. Report aggregation and export palettes carry original colors to exported documents.
+**Raw color exceptions.** The two error boundaries keep standalone fallback values in case the root stylesheet fails. `error.tsx` resolves the theme tokens first. The root-replacing `global-error.tsx` uses its emergency palette. The auth page keeps the four Google brand colors for the normal sign-in mark and uses ink in Analog. Settings retains literal swatches for the Day and Night preview. The project picker retains the palette data from `constants.ts`. Report aggregation and export palettes carry original colors to exported documents.
 
 ---
 

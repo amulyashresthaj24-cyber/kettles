@@ -104,14 +104,18 @@ function SettingsContent() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const stored = window.localStorage.getItem("flowmate-theme");
-      if (stored === "light" || stored === "dark") {
-        setCurrentTheme(stored);
-      }
+      const syncTheme = () => {
+        const theme = document.documentElement.dataset.theme;
+        if (theme === "light" || theme === "dark") setCurrentTheme(theme);
+      };
+      syncTheme();
+      const observer = new MutationObserver(syncTheme);
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
       setDesktopAvailable(isDesktop());
       void getAppVersion().then((version) => {
         if (version) setAppVersion(version);
       });
+      return () => observer.disconnect();
     }
   }, []);
 
@@ -604,68 +608,68 @@ function SettingsContent() {
             {activeTab === "preferences" && (
               <div className="flex flex-col gap-lg animate-fade-up">
                 
-                {/* Theme Selector */}
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
-                  <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Color Theme</h2>
-                  <p className="text-[13px] text-text-muted mb-lg">Select the canvas color scheme for the Flowmate application.</p>
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-md max-w-xl">
-                    <button
-                      type="button"
-                      onClick={() => handleThemeChange("light")}
-                      className={cn(
-                        "relative flex flex-col gap-3 rounded-xl p-md text-left transition-all border-2",
-                        currentTheme === "light"
-                          ? "border-accent bg-surface-mid ring-2 ring-accent/15"
-                          : "border-border-subtle bg-surface hover:border-border"
-                      )}
-                    >
-                      <div className="h-20 w-full rounded-xs bg-[#f4f6f8] border border-[#cdd5e0] p-3 flex flex-col gap-1.5 overflow-hidden">
-                        <div className="h-3 w-1/3 rounded-xs bg-[#0f172a]" />
-                        <div className="h-2 w-full rounded-xs bg-[#eaedf2]" />
-                        <div className="h-2 w-4/5 rounded-xs bg-[#eaedf2]" />
+                <section aria-labelledby="display-heading" className="rounded-xl border border-border-subtle bg-surface-raised p-xl">
+                  <h2 id="display-heading" className="mb-lg text-[17px] font-semibold tracking-[-0.012em] text-text-primary">Display</h2>
+                  <div className="grid items-stretch gap-xl xl:grid-cols-[minmax(0,1fr)_minmax(180px,240px)]">
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-md">
+                        <label id="analog-label" htmlFor="analog-display" className="cursor-pointer text-[14px] font-semibold text-text-primary">
+                          Analog display
+                        </label>
+                        <button
+                          id="analog-display"
+                          type="button"
+                          role="switch"
+                          aria-checked={analog}
+                          aria-labelledby="analog-label"
+                          aria-describedby="analog-help"
+                          onClick={() => setAnalog(!analog)}
+                          className={cn(
+                            "focus-ring flex h-8 min-w-[64px] shrink-0 items-center justify-between gap-1.5 rounded-control border px-2 text-[12px] font-semibold",
+                            analog ? "border-accent bg-accent text-[var(--on-accent)]" : "border-border bg-surface-raised text-text-muted"
+                          )}
+                        >
+                          <span aria-hidden="true" className={cn("h-3 w-3 rounded-full border border-current", analog && "order-last bg-current")} />
+                          <span aria-hidden="true">{analog ? "On" : "Off"}</span>
+                        </button>
                       </div>
-                      <span className="text-[13px] font-semibold text-text-primary">Light Mode</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleThemeChange("dark")}
-                      className={cn(
-                        "relative flex flex-col gap-3 rounded-xl p-md text-left transition-all border-2",
-                        currentTheme === "dark"
-                          ? "border-accent bg-surface-mid ring-2 ring-accent/15"
-                          : "border-border-subtle bg-surface hover:border-border"
-                      )}
-                    >
-                      <div className="h-20 w-full rounded-xs bg-[#08090a] border border-[#2a2b2c] p-3 flex flex-col gap-1.5 overflow-hidden">
-                        <div className="h-3 w-1/3 rounded-xs bg-[#f7f8f8]" />
-                        <div className="h-2 w-full rounded-xs bg-[#191a1b]" />
-                        <div className="h-2 w-4/5 rounded-xs bg-[#191a1b]" />
+                      <p id="analog-help" className="mt-1 text-[13px] text-text-muted">One color, like a timer screen. Works with light and dark.</p>
+                      <div className="mt-md flex flex-wrap items-center justify-between gap-sm border-t border-border-subtle pt-md">
+                        <span id="color-theme-label" className="text-[13px] font-medium text-text-secondary">Color theme</span>
+                        <div role="group" aria-labelledby="color-theme-label" className="inline-flex rounded-control border border-border">
+                          {(["light", "dark"] as const).map((theme) => (
+                            <button
+                              key={theme}
+                              type="button"
+                              aria-label={theme === "light" ? "Light Mode" : "Dark Mode"}
+                              aria-pressed={currentTheme === theme}
+                              onClick={() => handleThemeChange(theme)}
+                              className={cn(
+                                "focus-ring relative h-8 min-w-[64px] px-3 text-[12px] font-semibold capitalize first:rounded-l-control last:rounded-r-control focus-visible:z-10",
+                                currentTheme === theme ? "bg-accent text-[var(--on-accent)]" : "text-text-muted hover:bg-surface-mid"
+                              )}
+                            >
+                              {theme}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      <span className="text-[13px] font-semibold text-text-primary">Dark Mode</span>
-                    </button>
-                  </div>
-                  <div className="mt-lg flex max-w-xl items-center gap-md rounded-lg border border-border-subtle p-md">
-                    <span aria-hidden="true" className={cn(
-                      "flex h-12 w-20 shrink-0 items-center justify-center gap-1 border font-mono text-sm tabular-nums",
+                    </div>
+                    <figure aria-label="Analog timer preview" className={cn(
+                      "flex min-h-[120px] flex-col justify-between gap-md border p-md font-mono",
                       currentTheme === "dark"
                         ? "border-[#737F8A] bg-[#0B1B2C] text-[#D3DCE1]"
                         : "border-[#6B7883] bg-[#D3DCE1] text-[#0B1B2C]"
                     )}>
-                      <span className="h-4 w-4 bg-current" style={{ mask: "url(/images/kettlesicon-ink.svg) center / contain no-repeat" }} />
-                      08:42
-                    </span>
-                    <div className="flex-1">
-                      <label htmlFor="analog-display" className="cursor-pointer text-[13px] font-semibold text-text-primary">Analog display</label>
-                      <p id="analog-help" className="text-[12px] text-text-muted">One color, like a timer screen. Works with light and dark.</p>
-                    </div>
-                    <button id="analog-display" type="button" role="switch" aria-checked={analog}
-                      aria-describedby="analog-help" onClick={() => setAnalog(!analog)}
-                      className={cn("focus-ring flex h-6 w-11 shrink-0 items-center rounded-full border border-border px-0.5",
-                        analog ? "justify-end bg-accent" : "justify-start bg-surface-mid")}>
-                      <span className={cn("h-4 w-4 rounded-full", analog ? "bg-[var(--on-accent)]" : "bg-text-muted")} />
-                    </button>
+                      <figcaption className="flex items-center justify-between gap-sm text-[11px]">
+                        <span className="flex items-center gap-1.5">
+                          <span aria-hidden="true" className="h-4 w-4 bg-current" style={{ mask: "url(/images/kettlesicon-ink.svg) center / contain no-repeat" }} />
+                          Analog preview
+                        </span>
+                        <span>{currentTheme === "dark" ? "Night" : "Day"}</span>
+                      </figcaption>
+                      <span aria-hidden="true" className="border-t border-current pt-sm text-[30px] font-medium leading-none tabular-nums">00:08:42</span>
+                    </figure>
                   </div>
                 </section>
 
