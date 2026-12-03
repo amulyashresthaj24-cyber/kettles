@@ -455,7 +455,7 @@ function ProjectOverview({
                 className={cn(
                   "flex items-center justify-center gap-xs rounded-md border px-sm py-sm text-xs font-medium transition-colors",
                   isPrivate
-                    ? "border-accent bg-accent text-white"
+                    ? "border-accent bg-accent text-[var(--on-accent)]"
                     : "border-border-subtle text-text-secondary hover:bg-surface-mid hover:text-text-primary"
                 )}
               >
@@ -467,7 +467,7 @@ function ProjectOverview({
                 className={cn(
                   "flex items-center justify-center gap-xs rounded-md border px-sm py-sm text-xs font-medium transition-colors",
                   !isPrivate
-                    ? "border-accent bg-accent text-white"
+                    ? "border-accent bg-accent text-[var(--on-accent)]"
                     : "border-border-subtle text-text-secondary hover:bg-surface-mid hover:text-text-primary"
                 )}
               >

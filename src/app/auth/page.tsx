@@ -16,7 +16,7 @@ import { KettleLoader } from "@/components/KettleLoader";
 /** Official multicolour G mark — brand logo, not Phosphor. */
 function GoogleMark() {
   return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden className="shrink-0">
+    <svg data-google-brand width="18" height="18" viewBox="0 0 18 18" aria-hidden className="shrink-0">
       <path
         fill="#4285F4"
         d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615Z"
@@ -179,8 +179,8 @@ export default function AuthPage() {
       {/* Left Brand Panel - Desktop Only */}
       <section className="relative hidden w-[40%] overflow-hidden lg:flex">
         <div className="absolute inset-0 bg-[linear-gradient(135deg,var(--card-gradient-start)_0%,var(--card-gradient-mid)_50%,var(--card-gradient-end)_100%)]" />
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_20%,rgba(59,130,246,0.15),transparent_40%)]" />
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_85%_80%,rgba(59,130,246,0.1),transparent_35%)]" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_20%,var(--brand-halo),transparent_40%)]" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_85%_80%,var(--brand-halo-soft),transparent_35%)]" />
         
         <div className="relative z-10 flex w-full flex-col justify-between px-4xl py-5xl">
           {/* Logo */}
@@ -267,7 +267,7 @@ export default function AuthPage() {
 
               <button
                 onClick={toggleMode}
-                className="w-full rounded-lg bg-accent px-lg py-md font-sans text-[14px] font-semibold text-white transition-all duration-150 hover:bg-accent-hover active:scale-95"
+                className="w-full rounded-lg bg-accent px-lg py-md font-sans text-[14px] font-semibold text-[var(--on-accent)] transition-all duration-150 hover:bg-accent-hover active:scale-95"
               >
                 Sign in with your email
               </button>
@@ -402,7 +402,7 @@ export default function AuthPage() {
                 <button
                   type="submit"
                   disabled={formBusy}
-                  className="mt-xl h-12 w-full rounded-lg bg-accent font-sans text-[15px] font-semibold text-white transition-all duration-150 hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="mt-xl h-12 w-full rounded-lg bg-accent font-sans text-[15px] font-semibold text-[var(--on-accent)] transition-all duration-150 hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isSubmitting ? (
                     <span className="flex items-center justify-center gap-2">

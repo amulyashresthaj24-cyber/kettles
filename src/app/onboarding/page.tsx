@@ -180,7 +180,7 @@ export default function OnboardingPage() {
       {/* Left decorative panel - Desktop only */}
       <div className="relative hidden w-[40%] overflow-hidden lg:flex lg:flex-col lg:items-center lg:justify-center">
         <div className="absolute inset-0 bg-[linear-gradient(135deg,var(--card-gradient-start)_0%,var(--card-gradient-mid)_50%,var(--card-gradient-end)_100%)]" />
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_20%,rgba(59,130,246,0.15),transparent_40%)]" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_20%,var(--brand-halo),transparent_40%)]" />
 
         <div className="relative z-10 space-y-4xl px-4xl py-5xl">
           <div className="flex items-center gap-lg">
@@ -215,7 +215,7 @@ export default function OnboardingPage() {
                 <div
                   className={`flex h-8 w-8 items-center justify-center rounded-full font-sans text-[13px] font-semibold ${
                     item.active
-                      ? "bg-accent text-white"
+                      ? "bg-accent text-[var(--on-accent)]"
                       : "border border-text-muted text-text-muted"
                   }`}
                 >
@@ -465,7 +465,7 @@ export default function OnboardingPage() {
             <button
               onClick={step === "complete" ? handleComplete : handleNext}
               disabled={isSubmitting}
-              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-accent px-lg py-md font-sans text-[14px] font-semibold text-white transition-all hover:bg-accent-hover active:scale-95 disabled:opacity-60"
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-accent px-lg py-md font-sans text-[14px] font-semibold text-[var(--on-accent)] transition-all hover:bg-accent-hover active:scale-95 disabled:opacity-60"
             >
               {isSubmitting ? (
                 <>

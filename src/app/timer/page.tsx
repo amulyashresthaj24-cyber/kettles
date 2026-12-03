@@ -968,7 +968,7 @@ function FinishOverlay(props: {
 
   if (props.savedDraft) {
     return (
-      <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col items-center gap-4 rounded-2xl p-6 text-center shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+      <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col items-center gap-4 rounded-lg p-6 text-center shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
         <h3 className="text-[18px] font-semibold text-text-primary">Saved to Draft Work Log</h3>
         <p className="text-[13px] text-text-muted">Confirm it later before it counts in reports.</p>
         <Button variant="primary" onClick={() => window.location.reload()}>Start another session</Button>
@@ -998,7 +998,7 @@ function FinishOverlay(props: {
   );
 
   return (
-    <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col gap-5 rounded-2xl p-6 shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+    <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col gap-5 rounded-lg p-6 shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
       <div className="relative flex items-center justify-center -mb-6 overflow-visible" aria-hidden>
         <div className="pet-stage pointer-events-none" data-mascot={mascotKind}>
           <div
@@ -1069,7 +1069,7 @@ function FinishOverlay(props: {
         {props.notes.length > 0 && (
           <div className="max-h-[100px] overflow-y-auto flex flex-col gap-1.5 mb-1.5">
             {props.notes.map((note) => (
-              <div key={note.id} className="group flex items-center justify-between rounded bg-surface px-2.5 py-1.5 text-[12px] border border-border-subtle">
+              <div key={note.id} className="group flex items-center justify-between rounded-xs bg-surface px-2.5 py-1.5 text-[12px] border border-border-subtle">
                 <span className="text-text-secondary truncate">{note.text}</span>
                 <button
                   type="button"

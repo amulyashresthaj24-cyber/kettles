@@ -37,9 +37,9 @@ interface CalendarEvent {
 
 const URGENCY_RING: Record<string, string | null> = {
   urgent: "var(--error)",
-  high: "#f59e0b",
+  high: "var(--urgency-high)",
   normal: null,
-  low: "rgba(98,102,109,0.4)",
+  low: "var(--urgency-low)",
 };
 
 function urgencyOutlineStyle(urgency: string): React.CSSProperties {
@@ -335,7 +335,7 @@ export default function CalendarPage() {
               <button
                 onClick={() => navigate(-1)}
                 aria-label="Previous"
-                className="w-7 h-7 flex items-center justify-center rounded-[8px] transition-colors hover:bg-[var(--surface-raised)]"
+                className="w-7 h-7 flex items-center justify-center rounded-control transition-colors hover:bg-[var(--surface-raised)]"
                 style={{ color: "var(--text-muted)" }}
               >
                 <CaretLeft size={15} />
@@ -343,7 +343,7 @@ export default function CalendarPage() {
               <button
                 onClick={() => navigate(1)}
                 aria-label="Next"
-                className="w-7 h-7 flex items-center justify-center rounded-[8px] transition-colors hover:bg-[var(--surface-raised)]"
+                className="w-7 h-7 flex items-center justify-center rounded-control transition-colors hover:bg-[var(--surface-raised)]"
                 style={{ color: "var(--text-muted)" }}
               >
                 <CaretRight size={15} />
@@ -352,7 +352,7 @@ export default function CalendarPage() {
 
             <button
               onClick={() => setCursor(new Date())}
-              className="px-3 h-7 text-[12px] font-medium rounded-[8px] transition-colors hover:opacity-80"
+              className="px-3 h-7 text-[12px] font-medium rounded-control transition-colors hover:opacity-80"
               style={{ background: "var(--surface-raised)", color: "var(--text-secondary)" }}
             >
               Today
@@ -363,14 +363,14 @@ export default function CalendarPage() {
 
             {/* Status filter pills */}
             <div
-              className="flex items-center rounded-[8px] p-0.5 gap-0.5"
+              className="flex items-center rounded-control p-0.5 gap-0.5"
               style={{ background: "var(--surface-raised)" }}
             >
               {STATUS_FILTERS.map(({ id, label }) => (
                 <button
                   key={id}
                   onClick={() => setFilterStatus(id)}
-                  className="px-3 h-7 text-[12px] font-medium rounded-[6px] transition-all"
+                  className="px-3 h-7 text-[12px] font-medium rounded-sm transition-all"
                   style={{
                     background: filterStatus === id ? "var(--surface-mid)" : "transparent",
                     color: filterStatus === id ? "var(--text-primary)" : "var(--text-muted)",
@@ -385,7 +385,7 @@ export default function CalendarPage() {
             <div className="relative" ref={projectDropdownRef}>
               <button
                 onClick={() => setProjectDropdownOpen((o) => !o)}
-                className="flex items-center gap-1.5 h-7 px-2.5 text-[12px] font-medium rounded-[8px] transition-colors hover:opacity-80"
+                className="flex items-center gap-1.5 h-7 px-2.5 text-[12px] font-medium rounded-control transition-colors hover:opacity-80"
                 style={{ background: "var(--surface-raised)", color: "var(--text-secondary)" }}
               >
                 {selectedFilterProject ? (
@@ -429,7 +429,7 @@ export default function CalendarPage() {
 
           {/* Right: view switcher */}
           <div
-            className="flex items-center rounded-[8px] p-0.5 gap-0.5"
+            className="flex items-center rounded-control p-0.5 gap-0.5"
             style={{ background: "var(--surface-raised)" }}
             role="group"
             aria-label="View mode"
@@ -439,7 +439,7 @@ export default function CalendarPage() {
                 key={id}
                 onClick={() => changeView(id)}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-7 text-[12px] font-medium rounded-[8px] transition-all",
+                  "flex items-center gap-1.5 px-3 h-7 text-[12px] font-medium rounded-control transition-all",
                   view === id
                     ? "text-[var(--text-primary)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -607,7 +607,7 @@ function WeekView({
               <span
                 className={cn(
                   "text-[14px] font-semibold w-7 h-7 flex items-center justify-center rounded-full",
-                  isToday ? "text-white" : "text-[var(--text-primary)]"
+                  isToday ? "text-[var(--on-accent)]" : "text-[var(--text-primary)]"
                 )}
                 style={isToday ? { background: "var(--accent)" } : {}}
               >
@@ -787,7 +787,7 @@ function MonthView({
               <span
                 className={cn(
                   "text-[12px] font-medium w-5 h-5 flex items-center justify-center rounded-full self-end shrink-0",
-                  isToday ? "text-white" : isCurrentMonth ? "text-[var(--text-primary)]" : "text-[var(--text-faint)]"
+                  isToday ? "text-[var(--on-accent)]" : isCurrentMonth ? "text-[var(--text-primary)]" : "text-[var(--text-faint)]"
                 )}
                 style={isToday ? { background: "var(--accent)" } : {}}
               >
@@ -969,7 +969,7 @@ function DayView({
           </span>
           <span
             className="text-[26px] font-semibold w-11 h-11 flex items-center justify-center rounded-full"
-            style={isToday ? { background: "var(--accent)", color: "white" } : { color: "var(--text-primary)" }}
+            style={isToday ? { background: "var(--accent)", color: "var(--on-accent)" } : { color: "var(--text-primary)" }}
           >
             {cursor.getDate()}
           </span>
@@ -1163,7 +1163,7 @@ function DayView({
                     aria-label={isDone ? "Mark as todo" : "Mark as done"}
                   >
                     <svg width="8" height="6" viewBox="0 0 8 6" fill="none">
-                      <path d="M1 3L3 5L7 1" stroke="white" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M1 3L3 5L7 1" stroke="var(--on-accent)" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </button>
                 </div>
@@ -1249,7 +1249,7 @@ function ListView({
                 </span>
                 <span
                   className="text-[14px] font-semibold w-7 h-7 flex items-center justify-center rounded-full"
-                  style={isToday ? { background: "var(--accent)", color: "white" } : { color: "var(--text-secondary)" }}
+                  style={isToday ? { background: "var(--accent)", color: "var(--on-accent)" } : { color: "var(--text-secondary)" }}
                 >
                   {day.getDate()}
                 </span>
@@ -1397,7 +1397,7 @@ function UpcomingGoogleRow({
 
   const inner = (
     <div
-      className="flex items-start gap-3 py-2.5 rounded-[6px] px-1 -mx-1"
+      className="flex items-start gap-3 py-2.5 rounded-sm px-1 -mx-1"
       style={{
         borderBottom: "1px solid var(--border-subtle)",
         borderLeft: "2px solid var(--accent-border)",
@@ -1445,7 +1445,7 @@ function UpcomingGoogleRow({
         href={g.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block no-underline hover:bg-[var(--surface-raised)] transition-colors rounded-[6px]"
+        className="block no-underline hover:bg-[var(--surface-raised)] transition-colors rounded-sm"
       >
         {inner}
       </a>
@@ -1477,7 +1477,7 @@ function UpcomingTaskRow({
 
   return (
     <div
-      className="flex items-start gap-3 py-2.5 group cursor-pointer hover:bg-[var(--surface-raised)] transition-colors rounded-[6px] px-1 -mx-1"
+      className="flex items-start gap-3 py-2.5 group cursor-pointer hover:bg-[var(--surface-raised)] transition-colors rounded-sm px-1 -mx-1"
       style={{
         borderBottom: "1px solid var(--border-subtle)",
         borderLeft: isActive ? "2px solid var(--success)" : "2px solid transparent",
@@ -1495,7 +1495,7 @@ function UpcomingTaskRow({
       >
         {isDone && (
           <svg width="10" height="8" viewBox="0 0 10 8" fill="none">
-            <path d="M1 4L3.5 6.5L9 1" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M1 4L3.5 6.5L9 1" stroke="var(--on-accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         )}
       </button>
@@ -1557,7 +1557,7 @@ function GoogleEventPill({
   const declined = g.responseStatus === "declined";
   const title = g.title || "(No title)";
   const className = cn(
-    "flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium truncate no-underline",
+    "flex items-center gap-1 rounded-xs px-1.5 py-0.5 text-[11px] font-medium truncate no-underline",
     compact ? "absolute inset-x-0.5 top-0.5" : "w-full",
     declined && "opacity-40"
   );
@@ -1630,7 +1630,7 @@ function EventPill({
   return (
     <div
       className={cn(
-        "group relative rounded px-1.5 py-0.5 text-[11px] font-medium truncate cursor-pointer transition-opacity hover:opacity-80",
+        "group relative rounded-xs px-1.5 py-0.5 text-[11px] font-medium truncate cursor-pointer transition-opacity hover:opacity-80",
         compact ? "absolute inset-x-0.5 top-0.5" : "w-full",
         statusOpacity[ev.task.status],
         isDone && "line-through"
@@ -1657,7 +1657,7 @@ function EventPill({
         aria-label={isDone ? "Mark as todo" : "Mark as done"}
       >
         <svg width="8" height="6" viewBox="0 0 8 6" fill="none">
-          <path d="M1 3L3 5L7 1" stroke="white" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M1 3L3 5L7 1" stroke="var(--on-accent)" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
 

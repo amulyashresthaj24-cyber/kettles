@@ -234,7 +234,7 @@ export function EditProjectModal({
 
         <div className="flex flex-col gap-md px-xl pt-xl pb-lg">
           {error && (
-            <div className="text-red-500 text-sm bg-red-500/10 px-3 py-2 rounded">
+            <div className="text-red-500 text-sm bg-red-500/10 px-3 py-2 rounded-xs">
               {error}
             </div>
           )}
@@ -283,7 +283,7 @@ export function EditProjectModal({
             <input
               type="date"
               aria-label="Last date already invoiced on this project"
-              className="h-9 rounded-[8px] bg-surface-raised px-3 text-[14px] text-text-primary outline-none transition-colors focus:ring-2 focus:ring-accent/40"
+              className="h-9 rounded-control bg-surface-raised px-3 text-[14px] text-text-primary outline-none transition-colors focus:ring-2 focus:ring-accent/40"
               value={billedThrough}
               max={todayLocalDateString()}
               onChange={(e) => setBilledThrough(e.target.value)}

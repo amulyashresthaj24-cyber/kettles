@@ -469,6 +469,7 @@ function SettingsContent() {
                 <button
                   key={tab.id}
                   type="button"
+                  aria-pressed={isActive}
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
                     "flex items-center gap-3 px-3 py-2 text-[14px] font-medium rounded-lg text-left whitespace-nowrap transition-all duration-120",
@@ -619,10 +620,10 @@ function SettingsContent() {
                           : "border-border-subtle bg-surface hover:border-border"
                       )}
                     >
-                      <div className="h-20 w-full rounded bg-[#f4f6f8] border border-[#cdd5e0] p-3 flex flex-col gap-1.5 overflow-hidden">
-                        <div className="h-3 w-1/3 rounded bg-[#0f172a]" />
-                        <div className="h-2 w-full rounded bg-[#eaedf2]" />
-                        <div className="h-2 w-4/5 rounded bg-[#eaedf2]" />
+                      <div className="h-20 w-full rounded-xs bg-[#f4f6f8] border border-[#cdd5e0] p-3 flex flex-col gap-1.5 overflow-hidden">
+                        <div className="h-3 w-1/3 rounded-xs bg-[#0f172a]" />
+                        <div className="h-2 w-full rounded-xs bg-[#eaedf2]" />
+                        <div className="h-2 w-4/5 rounded-xs bg-[#eaedf2]" />
                       </div>
                       <span className="text-[13px] font-semibold text-text-primary">Light Mode</span>
                     </button>
@@ -637,10 +638,10 @@ function SettingsContent() {
                           : "border-border-subtle bg-surface hover:border-border"
                       )}
                     >
-                      <div className="h-20 w-full rounded bg-[#08090a] border border-[#2a2b2c] p-3 flex flex-col gap-1.5 overflow-hidden">
-                        <div className="h-3 w-1/3 rounded bg-[#f7f8f8]" />
-                        <div className="h-2 w-full rounded bg-[#191a1b]" />
-                        <div className="h-2 w-4/5 rounded bg-[#191a1b]" />
+                      <div className="h-20 w-full rounded-xs bg-[#08090a] border border-[#2a2b2c] p-3 flex flex-col gap-1.5 overflow-hidden">
+                        <div className="h-3 w-1/3 rounded-xs bg-[#f7f8f8]" />
+                        <div className="h-2 w-full rounded-xs bg-[#191a1b]" />
+                        <div className="h-2 w-4/5 rounded-xs bg-[#191a1b]" />
                       </div>
                       <span className="text-[13px] font-semibold text-text-primary">Dark Mode</span>
                     </button>
@@ -1032,7 +1033,7 @@ function SettingsContent() {
                             <div className="flex items-center gap-2">
                               <span className="text-[14px] font-semibold text-text-primary">{client.name}</span>
                               {client.company && (
-                                <span className="text-[11px] bg-surface-mid text-text-secondary px-1.5 py-0.5 rounded">
+                                <span className="text-[11px] bg-surface-mid text-text-secondary px-1.5 py-0.5 rounded-xs">
                                   {client.company}
                                 </span>
                               )}
@@ -1199,7 +1200,7 @@ function SettingsContent() {
                             )}
                           >
                             {isSelected && (
-                              <span className="absolute top-2.5 right-2.5 rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">
+                              <span className="absolute top-2.5 right-2.5 rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">
                                 Active
                               </span>
                             )}
@@ -1218,7 +1219,7 @@ function SettingsContent() {
                             </div>
                             <div className="flex items-center gap-2">
                               <span className="text-[13px] font-semibold text-text-primary">{m.name}</span>
-                              <span className="rounded bg-surface-mid px-1.5 py-0.5 text-[10px] font-semibold text-text-muted">
+                              <span className="rounded-xs bg-surface-mid px-1.5 py-0.5 text-[10px] font-semibold text-text-muted">
                                 {m.tagline}
                               </span>
                             </div>

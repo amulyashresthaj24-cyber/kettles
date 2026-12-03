@@ -374,7 +374,7 @@ export function AddTimeLogDialog({
             placeholder="What did you work on?"
             rows={3}
             className={cn(
-              "flex w-full rounded-[8px] bg-surface-mid px-3 py-2 text-[14px] text-text-primary font-sans",
+              "flex w-full rounded-control bg-surface-mid px-3 py-2 text-[14px] text-text-primary font-sans",
               "placeholder:text-text-faint resize-none",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:bg-surface-raised"
             )}
@@ -387,7 +387,7 @@ export function AddTimeLogDialog({
           className={cn(
             "self-start rounded-full px-3 py-1 text-[12px] font-medium border transition-colors",
             billable
-              ? "border-success/40 bg-[rgba(16,185,129,0.12)] text-success"
+              ? "border-success/40 bg-[var(--completed-wash)] text-success"
               : "border-border-subtle text-text-muted hover:text-text-secondary"
           )}
         >

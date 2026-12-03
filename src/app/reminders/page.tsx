@@ -66,7 +66,7 @@ function DayPicker({
             className={cn(
               "h-7 w-7 rounded-full text-[11px] font-semibold transition-all shrink-0",
               selected
-                ? "bg-accent text-white"
+                ? "bg-accent text-[var(--on-accent)]"
                 : "bg-surface-mid text-text-muted hover:text-text-primary hover:bg-surface-raised"
             )}
           >

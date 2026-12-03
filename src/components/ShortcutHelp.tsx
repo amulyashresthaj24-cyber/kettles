@@ -47,7 +47,7 @@ export function ShortcutHelp({
                     {renderKeys(s.keys).map((k, i) => (
                       <kbd
                         key={i}
-                        className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-text-muted"
+                        className="rounded-xs border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-text-muted"
                       >
                         {k}
                       </kbd>

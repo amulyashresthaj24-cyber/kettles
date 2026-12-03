@@ -4,6 +4,31 @@
 
 :root {
 
+  --nf-highlight: rgba(51,133,255,0.4);
+  --nf-divider: rgba(51,133,255,0.18);
+  --nf-halo: rgba(0,102,255,0.06);
+  --drag-shadow: drop-shadow(0 16px 40px rgba(0,0,0,0.18));
+  --kettle-shadow: drop-shadow(0 4px 14px rgba(51,133,255,0.2));
+  --lost-kettle-halo: rgba(0,102,255,0.12);
+  --lost-kettle-shadow: drop-shadow(0 8px 24px rgba(0,102,255,0.28)) drop-shadow(0 2px 6px rgba(0,102,255,0.15));
+  --task-active-shadow: 0 4px 16px rgba(2,86,214,0.08);
+  --task-hover-shadow: 0 4px 16px rgba(0,0,0,0.06);
+  --urgency-high: #f59e0b;
+  --urgency-low: rgba(98,102,109,0.4);
+  --completed-wash: rgba(16,185,129,0.12);
+  --completed-line: rgba(16,185,129,0.2);
+  --queued-wash: rgba(148,163,184,0.12);
+  --queued-line: rgba(148,163,184,0.35);
+  --doing-wash: rgba(251,191,36,0.08);
+  --doing-line: rgba(251,191,36,0.4);
+  --done-wash: rgba(52,211,153,0.08);
+  --done-line: rgba(52,211,153,0.35);
+  --brand-highlight: #85c2ff;
+  --elevation-small: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --task-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  --brand-halo: rgba(59,130,246,0.15);
+  --brand-halo-soft: rgba(59,130,246,0.1);
+
   /* Backgrounds */
   --base: #eef1f6;
   --canvas: #ffffff;
@@ -210,6 +235,31 @@
 }
 
 [data-analog] {
+  --nf-highlight: var(--border);
+  --nf-divider: var(--border-subtle);
+  --nf-halo: transparent;
+  --drag-shadow: none;
+  --kettle-shadow: none;
+  --lost-kettle-halo: transparent;
+  --lost-kettle-shadow: none;
+  --task-active-shadow: var(--elevation-2);
+  --task-hover-shadow: var(--elevation-2);
+  --urgency-high: var(--lcd-ink);
+  --urgency-low: var(--text-muted);
+  --completed-wash: var(--surface-mid);
+  --completed-line: var(--border-subtle);
+  --queued-wash: var(--surface-mid);
+  --queued-line: var(--border);
+  --doing-wash: var(--surface-mid);
+  --doing-line: var(--border);
+  --done-wash: var(--surface-mid);
+  --done-line: var(--border);
+  --brand-highlight: var(--lcd-ink);
+  --elevation-small: var(--elevation-1);
+  --task-shadow: none;
+  --brand-halo: transparent;
+  --brand-halo-soft: transparent;
+
   --base: var(--lcd-screen);
   --canvas: var(--lcd-screen);
   --surface: color-mix(in srgb, var(--lcd-ink) 4%, var(--lcd-screen));
@@ -785,3 +835,41 @@ input[type="number"] {
 }
 
 
+
+
+/* Display treatments shared by app surfaces and protected UI primitives. */
+[data-analog] :is(.glass-surface, [class*="backdrop-blur"]) {
+  backdrop-filter: none;
+  background-color: var(--lcd-screen);
+}
+
+[data-analog] :is(.btn-interactive, .sidebar-link-interactive, [class*="hover:-translate-y"]):hover {
+  transform: none;
+}
+
+[data-analog] :is([class*="rounded-["], .rounded-3xl) { border-radius: 0; }
+[data-analog] :is([class*="shadow-sm"], [class*="shadow-md"], [style*="box-shadow"], [class*="shadow-["], [class*="shadow-xl"], [class*="shadow-2xl"]):not(:focus-visible) {
+  box-shadow: var(--elevation-2) !important;
+}
+
+[data-analog] :is(.bg-surface-raised.rounded-xl, .bg-surface.rounded-lg, section.rounded-xl, [class*="rounded-xl"][style*="--surface"]) {
+  outline: 1px solid var(--border-subtle);
+  outline-offset: -1px;
+}
+[data-analog] :is(input, select, textarea, button.border, [role="combobox"]) { border-color: var(--border); }
+[data-analog] :is([aria-current="page"], [role="tab"][aria-selected="true"], button[aria-pressed="true"], .analog-selected) {
+  background: var(--lcd-ink) !important;
+  color: var(--on-accent) !important;
+}
+[data-analog] :is([aria-current="page"], [aria-pressed="true"]) > svg { color: inherit; }
+[data-analog] [stroke="white"] { stroke: var(--on-accent); }
+[data-analog] img.object-cover { filter: grayscale(1); }
+[data-analog] .tabular-nums { font-family: var(--font-geist-mono), monospace; }
+[data-analog] .animate-banner-glow { animation: none; }
+[data-analog] :is(.task-finished-glow, .pet-shadow, [class*="gradient"], [style*="gradient"]) { background-image: none !important; }
+[data-analog] [style*="drop-shadow"] { filter: none !important; }
+[data-analog] :is(.bg-red-500, .bg-amber-400, .bg-amber-500, .bg-emerald-400, .bg-emerald-500) { background-color: var(--lcd-ink); }
+[data-analog] :is(.text-red-500, .text-amber-500, .text-emerald-500, [class*="hover:text-rose"]:hover) { color: var(--lcd-ink); }
+[data-analog] [class~="bg-red-500/10"] { background: var(--surface-mid); }
+[data-analog] button.text-error { outline: 1px solid var(--border); outline-offset: -1px; }
+[data-analog] [data-google-brand] path { fill: var(--lcd-ink); }

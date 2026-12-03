@@ -46,7 +46,7 @@ export function ActiveSessionBanner() {
 
   return (
     <div
-      className="flex items-center gap-3 rounded-[8px] px-4 py-2.5 text-[13px]"
+      className="flex items-center gap-3 rounded-control px-4 py-2.5 text-[13px]"
       style={{ background: "linear-gradient(135deg, var(--card-gradient-start) 0%, var(--card-gradient-mid) 100%)" }}
     >
       <span className="relative flex shrink-0" aria-hidden>

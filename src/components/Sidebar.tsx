@@ -87,10 +87,10 @@ export default function Sidebar({
             type="button"
             onClick={onSearchClick}
             aria-label="Quick search"
-            className="w-full h-[34px] bg-canvas rounded-[8px] flex items-center justify-between px-2 pl-[30px] cursor-pointer hover:bg-base transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            className="w-full h-[34px] bg-canvas rounded-control flex items-center justify-between px-2 pl-[30px] cursor-pointer hover:bg-base transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           >
             <span className="text-[12px] text-text-faint">Search...</span>
-            <div className="flex items-center justify-center border border-border rounded-[4px] px-1.5 py-px bg-surface-raised">
+            <div className="flex items-center justify-center border border-border rounded-xs px-1.5 py-px bg-surface-raised">
               <span className="text-[10px] text-text-faint font-medium tracking-wide">⌘K</span>
             </div>
           </button>
@@ -106,7 +106,7 @@ export default function Sidebar({
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "sidebar-link-interactive relative flex items-center gap-2.5 rounded-[8px] px-2.5 py-[7px] text-[13px] font-medium",
+                  "sidebar-link-interactive relative flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[13px] font-medium",
                   active
                     ? "bg-accent/10 text-accent"
                     : "text-text-muted hover:bg-surface-raised hover:text-text-secondary"
@@ -155,7 +155,7 @@ export default function Sidebar({
                   });
                 }
               }}
-              className="flex-1 flex h-9 items-center justify-between rounded-[8px] px-2 text-[12px] font-medium text-text-muted transition-colors hover:bg-surface-raised hover:text-text-primary focus-ring"
+              className="flex-1 flex h-9 items-center justify-between rounded-control px-2 text-[12px] font-medium text-text-muted transition-colors hover:bg-surface-raised hover:text-text-primary focus-ring"
               aria-label="Toggle pet mini-mode"
               title="Hide the window and keep the pet overlay on top (Alt+Shift+T)"
             >
@@ -169,7 +169,7 @@ export default function Sidebar({
             </button>
             <button
               onClick={() => router.push("/settings?tab=pet")}
-              className="flex h-9 w-9 items-center justify-center rounded-[8px] text-text-muted transition-colors hover:bg-surface-raised hover:text-text-primary focus-ring shrink-0"
+              className="flex h-9 w-9 items-center justify-center rounded-control text-text-muted transition-colors hover:bg-surface-raised hover:text-text-primary focus-ring shrink-0"
               aria-label="Pet Mascot Settings"
               title="Mascot & Pet Settings"
             >
@@ -179,7 +179,7 @@ export default function Sidebar({
         )}
         <button
           onClick={onToggleTheme}
-          className="flex h-9 w-full items-center justify-between rounded-[8px] px-2 text-[12px] font-medium text-text-muted transition-colors hover:bg-surface-raised hover:text-text-primary focus-ring"
+          className="flex h-9 w-full items-center justify-between rounded-control px-2 text-[12px] font-medium text-text-muted transition-colors hover:bg-surface-raised hover:text-text-primary focus-ring"
           aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
           title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
         >
@@ -195,10 +195,10 @@ export default function Sidebar({
             Toggle
           </span>
         </button>
-        <div className="flex items-center justify-between rounded-[8px] px-2 py-2 hover:bg-surface-raised transition-colors group">
+        <div className="flex items-center justify-between rounded-control px-2 py-2 hover:bg-surface-raised transition-colors group">
           <div className="flex items-center gap-2.5 flex-1 min-w-0">
             <div className="relative shrink-0">
-              <div className="w-7 h-7 bg-surface-mid rounded-[6px] flex items-center justify-center">
+              <div className="w-7 h-7 bg-surface-mid rounded-sm flex items-center justify-center">
                 {user ? (
                   <span className="text-[13px] font-bold text-text-primary leading-none">
                     {user.name?.[0]?.toUpperCase() || "U"}
@@ -223,7 +223,7 @@ export default function Sidebar({
           {user ? (
             <button
               onClick={signOut}
-              className="opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded text-text-faint hover:text-error hover:bg-error/10 shrink-0 focus-visible:opacity-100 focus-ring"
+              className="opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-xs text-text-faint hover:text-error hover:bg-error/10 shrink-0 focus-visible:opacity-100 focus-ring"
               aria-label="Sign out"
             >
               <SignOut size={14} weight="regular" aria-hidden />
@@ -270,7 +270,7 @@ function ProjectsSection({
         <button
           onClick={onAddProject}
           aria-label="Add project"
-          className="text-text-faint hover:text-text-primary transition-colors flex items-center justify-center w-5 h-5 rounded hover:bg-surface-raised focus-ring"
+          className="text-text-faint hover:text-text-primary transition-colors flex items-center justify-center w-5 h-5 rounded-xs hover:bg-surface-raised focus-ring"
         >
           <Plus size={13} weight="regular" aria-hidden />
         </button>
@@ -282,6 +282,7 @@ function ProjectsSection({
           return (
             <button
               key={p.id}
+              aria-pressed={active}
               onClick={() => onNavigateProject(p.id)}
               className={cn(
                 "sidebar-link-interactive flex items-center gap-2 rounded-[7px] px-2 py-[6px] text-left text-[12px] w-full",
@@ -301,7 +302,7 @@ function ProjectsSection({
       {hasMore && (
         <button
           onClick={() => onSelectProject(null)}
-          className="sidebar-link-interactive flex items-center justify-center rounded-[6px] px-2 py-1.5 text-[12px] font-normal w-full text-text-muted hover:bg-surface-raised hover:text-text-secondary"
+          className="sidebar-link-interactive flex items-center justify-center rounded-sm px-2 py-1.5 text-[12px] font-normal w-full text-text-muted hover:bg-surface-raised hover:text-text-secondary"
         >
           View all {projects.length} projects
         </button>

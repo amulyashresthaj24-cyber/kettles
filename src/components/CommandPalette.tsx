@@ -200,7 +200,7 @@ export function CommandPalette({
             placeholder="Type a command or search..."
             className="flex-1 bg-transparent border-none outline-none text-[14px] text-text-primary placeholder:text-text-muted"
           />
-          <kbd className="text-[11px] text-text-faint border border-border rounded px-1.5 py-0.5 font-mono">
+          <kbd className="text-[11px] text-text-faint border border-border rounded-xs px-1.5 py-0.5 font-mono">
             ESC
           </kbd>
         </div>
@@ -249,7 +249,7 @@ export function CommandPalette({
                             {i > 0 && (
                               <span className="text-[10px] text-text-faint mx-0.5">then</span>
                             )}
-                            <kbd className="text-[11px] text-text-faint border border-border rounded px-1.5 py-0.5 font-mono bg-surface">
+                            <kbd className="text-[11px] text-text-faint border border-border rounded-xs px-1.5 py-0.5 font-mono bg-surface">
                               {k}
                             </kbd>
                           </span>

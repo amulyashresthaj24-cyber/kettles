@@ -100,7 +100,7 @@ export function LostKettleAnimation() {
       {/* ── Deep ambient glow ── */}
       <div style={{
         position: "absolute", inset: 0,
-        background: "radial-gradient(ellipse 60% 50% at 50% 70%, rgba(0,102,255,0.12) 0%, transparent 70%)",
+        background: "radial-gradient(ellipse 60% 50% at 50% 70%, var(--lost-kettle-halo) 0%, transparent 70%)",
         borderRadius: "50%",
         pointerEvents: "none",
       }} />
@@ -137,25 +137,25 @@ export function LostKettleAnimation() {
         {/* Wisp 1 — curves left */}
         <svg className="lk-ws1" width="8" height="40" viewBox="0 0 8 40" fill="none">
           <path d="M4 39 C0 30 8 22 4 14 C0 6 4 0 4 0"
-            stroke="#85c2ff" strokeWidth="1.8" strokeLinecap="round" />
+            stroke="var(--brand-highlight)" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
 
         {/* Wisp 2 — curves right, taller */}
         <svg className="lk-ws2" width="8" height="50" viewBox="0 0 8 50" fill="none">
           <path d="M4 49 C8 38 0 28 4 18 C8 8 4 0 4 0"
-            stroke="#85c2ff" strokeWidth="1.6" strokeLinecap="round" />
+            stroke="var(--brand-highlight)" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
 
         {/* Wisp 3 — tall center, hooks at top (? tail) */}
         <svg className="lk-ws3" width="10" height="54" viewBox="0 0 10 54" fill="none">
           <path d="M5 53 C1 42 9 32 5 20 C2 12 8 5 5 0"
-            stroke="#85c2ff" strokeWidth="1.8" strokeLinecap="round" />
+            stroke="var(--brand-highlight)" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
 
         {/* Wisp 4 — short, left side */}
         <svg className="lk-ws4" width="7" height="34" viewBox="0 0 7 34" fill="none">
           <path d="M3.5 33 C7 25 0 18 3.5 10 C7 3 3.5 0 3.5 0"
-            stroke="#85c2ff" strokeWidth="1.5" strokeLinecap="round" />
+            stroke="var(--brand-highlight)" strokeWidth="1.5" strokeLinecap="round" />
         </svg>
 
         {/* Floating question mark */}
@@ -182,7 +182,7 @@ export function LostKettleAnimation() {
           bottom: 10,
           left: "50%",
           transform: "translateX(-50%)",
-          filter: "drop-shadow(0 8px 24px rgba(0,102,255,0.28)) drop-shadow(0 2px 6px rgba(0,102,255,0.15))",
+          filter: "var(--lost-kettle-shadow)",
         }}
       >
         <svg
@@ -191,11 +191,11 @@ export function LostKettleAnimation() {
           viewBox="0 0 128.52 119.83"
           xmlns="http://www.w3.org/2000/svg"
         >
-          <rect fill="#85c2ff" x="40.28" y="8.04" width="20.92" height="48.34"
+          <rect fill="var(--brand-highlight)" x="40.28" y="8.04" width="20.92" height="48.34"
             transform="translate(82.95 -18.53) rotate(90)" />
-          <rect fill="#85c2ff" x="40.28" y="49.87" width="20.92" height="48.34"
+          <rect fill="var(--brand-highlight)" x="40.28" y="49.87" width="20.92" height="48.34"
             transform="translate(124.78 23.31) rotate(90)" />
-          <rect fill="#85c2ff" x="43.95" y="67.12" width="13.57" height="48.34"
+          <rect fill="var(--brand-highlight)" x="43.95" y="67.12" width="13.57" height="48.34"
             transform="translate(142.03 40.56) rotate(90)" />
           <polygon fill="var(--accent-hover)"
             points="26.93 63.59 53.62 42.67 101.96 42.67 101.96 63.59 26.93 63.59" />

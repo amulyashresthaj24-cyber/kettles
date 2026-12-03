@@ -26,7 +26,7 @@ export default function NotFound() {
           background: linear-gradient(
             90deg,
             transparent 0%,
-            rgba(51,133,255,0.4) 50%,
+            var(--nf-highlight) 50%,
             transparent 100%
           );
           background-size: 200% 100%;
@@ -34,14 +34,14 @@ export default function NotFound() {
         }
         @media (prefers-reduced-motion: reduce) {
           .nf-ghost    { animation: none; opacity: 0.04; }
-          .nf-divider  { animation: none; background: rgba(51,133,255,0.18); }
+          .nf-divider  { animation: none; background: var(--nf-divider); }
         }
       `}</style>
 
       {/*
         Negative margins break out of AppShell's content padding
         (px-3xl pt-3xl → we offset to reach the panel edges)
-        so the 404 can fill the entire rounded panel area.
+        so the 404 can fill the entire rounded-xs panel area.
       */}
       <div
         style={{
@@ -86,7 +86,7 @@ export default function NotFound() {
             position: "absolute",
             inset: 0,
             background:
-              "radial-gradient(ellipse 70% 55% at 50% 42%, rgba(0,102,255,0.06) 0%, transparent 72%)",
+              "radial-gradient(ellipse 70% 55% at 50% 42%, var(--nf-halo) 0%, transparent 72%)",
             pointerEvents: "none",
           }}
         />

@@ -36,24 +36,24 @@ const COLUMNS: {
     id: "todo",
     label: "To Do",
     dot: "bg-[--text-faint]",
-    glow: "rgba(148,163,184,0.12)",
-    ring: "rgba(148,163,184,0.35)",
+    glow: "var(--queued-wash)",
+    ring: "var(--queued-line)",
     emptyText: "Nothing queued",
   },
   {
     id: "doing",
     label: "In Progress",
     dot: "bg-amber-400",
-    glow: "rgba(251,191,36,0.08)",
-    ring: "rgba(251,191,36,0.4)",
+    glow: "var(--doing-wash)",
+    ring: "var(--doing-line)",
     emptyText: "Nothing in flight",
   },
   {
     id: "done",
     label: "Done",
     dot: "bg-emerald-400",
-    glow: "rgba(52,211,153,0.08)",
-    ring: "rgba(52,211,153,0.35)",
+    glow: "var(--done-wash)",
+    ring: "var(--done-line)",
     emptyText: "Nothing completed yet",
   },
 ];
@@ -93,7 +93,7 @@ function KanbanColumn({
         border: `1px solid ${isOver ? ring : "var(--border-subtle)"}`,
         boxShadow: isOver
           ? `0 0 0 2px ${ring}, 0 8px 32px ${glow}`
-          : "0 1px 3px rgba(0,0,0,0.04)",
+          : "var(--task-shadow)",
       }}
     >
       {/* Column header */}
@@ -333,7 +333,7 @@ export function KanbanBoard({
           <div
             className="rotate-[1.5deg] scale-[1.03] opacity-[0.97]"
             style={{
-              filter: "drop-shadow(0 16px 40px rgba(0,0,0,0.18))",
+              filter: "var(--drag-shadow)",
               willChange: "transform",
             }}
           >
