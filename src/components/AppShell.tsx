@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, usePathname } from "next/navigation";
+import { useAnalog } from "@/lib/use-analog";
 import Sidebar from "./Sidebar";
 import { KettleLoader } from "./KettleLoader";
 import { useAuth } from "@/lib/auth";
@@ -61,6 +62,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isLegalPage = pathname ? pathname.startsWith("/legal") : false;
   const isMarketingPage = isLandingPage || isLegalPage;
   const isSharePage = pathname ? pathname.startsWith("/share") : false;
+  const analog = useAnalog();
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-analog", analog && !isMarketingPage);
+  }, [analog, isMarketingPage]);
   const isPublicPage = isMarketingPage || isSharePage;
   // The desktop app has no use for the public landing page — go straight to
   // the app (sign in, or the dashboard if already authed).

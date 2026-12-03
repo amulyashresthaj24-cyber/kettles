@@ -20,6 +20,7 @@ import {
   Eye,
   EyeSlash,
 } from "@/components/ui/icon";
+import { setAnalog, useAnalog } from "@/lib/use-analog";
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,7 @@ function getErrorMessage(error: unknown, fallback: string) {
 }
 
 function SettingsContent() {
+  const analog = useAnalog();
   const router = useRouter();
   const { notify } = useNotification();
   
@@ -641,6 +643,24 @@ function SettingsContent() {
                         <div className="h-2 w-4/5 rounded bg-[#191a1b]" />
                       </div>
                       <span className="text-[13px] font-semibold text-text-primary">Dark Mode</span>
+                    </button>
+                  </div>
+                  <div className="mt-lg flex max-w-xl items-center gap-md rounded-lg border border-border-subtle p-md">
+                    <span aria-hidden="true" className={cn(
+                      "grid h-12 w-20 shrink-0 place-items-center border font-mono text-sm tabular-nums",
+                      currentTheme === "dark"
+                        ? "border-[#737F8A] bg-[#0B1B2C] text-[#D3DCE1]"
+                        : "border-[#6B7883] bg-[#D3DCE1] text-[#0B1B2C]"
+                    )}>08:42</span>
+                    <div className="flex-1">
+                      <label htmlFor="analog-display" className="cursor-pointer text-[13px] font-semibold text-text-primary">Analog display</label>
+                      <p id="analog-help" className="text-[12px] text-text-muted">One color, like a timer screen. Works with light and dark.</p>
+                    </div>
+                    <button id="analog-display" type="button" role="switch" aria-checked={analog}
+                      aria-describedby="analog-help" onClick={() => setAnalog(!analog)}
+                      className={cn("focus-ring flex h-6 w-11 shrink-0 items-center rounded-full border border-border px-0.5",
+                        analog ? "justify-end bg-accent" : "justify-start bg-surface-mid")}>
+                      <span className={cn("h-4 w-4 rounded-full", analog ? "bg-[var(--on-accent)]" : "bg-text-muted")} />
                     </button>
                   </div>
                 </section>
