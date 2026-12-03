@@ -46,6 +46,9 @@ const queued: Queued[] = [];
 vi.mock("./sync-engine", () => ({
   getSyncEngine: () => ({
     enqueue: (op: Queued) => queued.push(op),
+    hasPendingCreate: (entity: string, entityId: string) =>
+      queued.some((q) => q.entity === entity && q.entityId === entityId && q.action === "create"),
+    getDeadLetters: () => [],
     getPendingUpdates: () => new Map(),
     getPendingCreates: () => new Map(),
     getPendingDeletes: () => new Set(),
@@ -61,6 +64,8 @@ vi.mock("./sync-engine", () => ({
  */
 const REMOTE_ID = "11111111-2222-3333-4444-555555555555";
 let apiCalls: Array<{ method: string; id?: string; payload?: unknown }> = [];
+/** What `api.sessions.list` returns. */
+let remoteSessions: Session[] = [];
 
 vi.mock("./supabase", () => ({
   GoogleCalendarReconnectError: class extends Error {},
@@ -79,6 +84,7 @@ vi.mock("./supabase", () => ({
         apiCalls.push({ method: "delete", id });
         return { success: true };
       },
+      list: async () => ({ sessions: remoteSessions }),
     },
     tasks: { create: async () => ({}), update: async (id: string) => ({ id }), delete: async () => ({}) },
     projects: { create: async () => ({}), update: async (id: string) => ({ id }), delete: async () => ({}) },
@@ -88,7 +94,7 @@ vi.mock("./supabase", () => ({
 }));
 
 // vi.mock calls above are hoisted, so a plain import still gets the stubs.
-import { repairStaleResumedAt, useApp } from "./store-supabase";
+import { DEFAULT_PREFERENCES, remapStoreIds, repairStaleResumedAt, useApp } from "./store-supabase";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -123,6 +129,7 @@ beforeEach(() => {
   online = true;
   queued.length = 0;
   apiCalls = [];
+  remoteSessions = [];
   vi.useRealTimers();
   useApp.setState({ sessions: [], activeSessionId: null, tasks: [], projects: [], error: null });
   seedTask();
@@ -269,6 +276,192 @@ describe("offline session lifecycle", () => {
     expect(useApp.getState().activeSessionId).toBeNull();
     expect(stopped.state).toBe("confirmed");
     expect(stopped.endedAt).toBeGreaterThan(0);
+  });
+});
+
+// ─── Timers started offline ──────────────────────────────────────────────────
+//
+// These rows have a local id and a create on the queue. Every later write has
+// to reach that create, or it replays the "running" snapshot on reconnect and
+// the timer comes back.
+
+describe("timer started offline", () => {
+  async function startOffline(): Promise<string> {
+    online = false;
+    const session = await useApp.getState().startSession(TASK_ID);
+    if (!session) throw new Error("did not start");
+    return session.id;
+  }
+
+  const writesFor = (id: string) => queued.filter((q) => q.entity === "sessions" && q.entityId === id);
+
+  it("sends a pause to the queued create", async () => {
+    const id = await startOffline();
+    await useApp.getState().pauseSession();
+
+    expect(writesFor(id)).toContainEqual(
+      expect.objectContaining({ action: "update", payload: expect.objectContaining({ state: "paused" }) })
+    );
+  });
+
+  it("sends a stop to the queued create", async () => {
+    const id = await startOffline();
+    await useApp.getState().stopSession();
+
+    expect(writesFor(id)).toContainEqual(
+      expect.objectContaining({ action: "update", payload: expect.objectContaining({ state: "confirmed" }) })
+    );
+  });
+
+  it("cancels the queued create when the timer is discarded", async () => {
+    const id = await startOffline();
+    await useApp.getState().discardSession();
+
+    expect(writesFor(id).at(-1)?.action).toBe("delete");
+    expect(useApp.getState().sessions).toHaveLength(0);
+  });
+
+  it("does not create the row a second time when confirmed back online", async () => {
+    const id = await startOffline();
+    online = true;
+    await useApp.getState().finishSession();
+    await useApp.getState().confirmSession();
+
+    expect(apiCalls.filter((c) => c.method === "create")).toHaveLength(0);
+    const last = writesFor(id).at(-1);
+    expect(last?.action).toBe("create");
+    expect(last?.payload).toEqual(expect.objectContaining({ state: "confirmed" }));
+  });
+
+  it("keeps a never-queued draft off the queue", async () => {
+    await useApp.getState().startDraftSession(PROJECT_ID);
+    await useApp.getState().pauseSession();
+    await useApp.getState().discardSession();
+
+    expect(queued).toHaveLength(0);
+  });
+});
+
+// ─── Id remaps ───────────────────────────────────────────────────────────────
+
+describe("remapStoreIds", () => {
+  const LOCAL = "local-id-1234567";
+  const REMOTE = "99999999-8888-7777-6666-555555555555";
+
+  function slice() {
+    const { clients, projects, tasks, sessions, activeSessionId, pendingIdleRecoverySessionId,
+      completionAlarmSessionId, selectedProjectId, selectedTaskId } = useApp.getState();
+    return { clients, projects, tasks, sessions, activeSessionId, pendingIdleRecoverySessionId,
+      completionAlarmSessionId, selectedProjectId, selectedTaskId };
+  }
+
+  const session = (id: string, extra: Partial<Session> = {}): Session =>
+    ({ id, taskId: TASK_ID, projectId: PROJECT_ID, startedAt: 1, durationSeconds: 60, state: "confirmed",
+      paused: true, endedAt: 60_001, billable: true, notes: [], ...extra }) as Session;
+
+  it("renames a session and the active pointer", () => {
+    useApp.setState({ sessions: [session(LOCAL, { state: "running", endedAt: undefined })], activeSessionId: LOCAL });
+    const next = remapStoreIds(slice(), { entity: "sessions", localId: LOCAL, remoteId: REMOTE });
+
+    expect(next.sessions?.map((s) => s.id)).toEqual([REMOTE]);
+    expect(next.activeSessionId).toBe(REMOTE);
+  });
+
+  it("keeps one row when the server copy is already loaded", () => {
+    // The double-billing case: both copies used to survive.
+    useApp.setState({ sessions: [session(LOCAL, { durationSeconds: 90 }), session(REMOTE)] });
+    const next = remapStoreIds(slice(), { entity: "sessions", localId: LOCAL, remoteId: REMOTE });
+
+    expect(next.sessions).toHaveLength(1);
+    expect(next.sessions?.[0]).toEqual(expect.objectContaining({ id: REMOTE, durationSeconds: 90 }));
+  });
+
+  it("points sessions at a remapped task", () => {
+    useApp.setState({
+      tasks: [{ id: LOCAL, title: "Offline task", projectId: PROJECT_ID, status: "todo" } as never],
+      sessions: [session(REMOTE, { taskId: LOCAL })],
+      selectedTaskId: LOCAL,
+    });
+    const next = remapStoreIds(slice(), { entity: "tasks", localId: LOCAL, remoteId: REMOTE });
+
+    expect(next.tasks?.[0].id).toBe(REMOTE);
+    expect(next.sessions?.[0].taskId).toBe(REMOTE);
+    expect(next.selectedTaskId).toBe(REMOTE);
+  });
+
+  it("points tasks and sessions at a remapped project", () => {
+    useApp.setState({
+      projects: [{ id: LOCAL, name: "Offline project" } as never],
+      tasks: [{ id: TASK_ID, title: "T", projectId: LOCAL, status: "todo" } as never],
+      sessions: [session(REMOTE, { projectId: LOCAL })],
+    });
+    const next = remapStoreIds(slice(), { entity: "projects", localId: LOCAL, remoteId: REMOTE });
+
+    expect(next.projects?.[0].id).toBe(REMOTE);
+    expect(next.tasks?.[0].projectId).toBe(REMOTE);
+    expect(next.sessions?.[0].projectId).toBe(REMOTE);
+  });
+
+  it("points projects at a remapped client", () => {
+    useApp.setState({
+      clients: [{ id: LOCAL, name: "Offline client" } as never],
+      projects: [{ id: PROJECT_ID, name: "Acme", clientId: LOCAL } as never],
+    });
+    const next = remapStoreIds(slice(), { entity: "clients", localId: LOCAL, remoteId: REMOTE });
+
+    expect(next.clients?.[0].id).toBe(REMOTE);
+    expect(next.projects?.[0].clientId).toBe(REMOTE);
+  });
+});
+
+// ─── Leftover duplicates ─────────────────────────────────────────────────────
+
+describe("loadSessions duplicate repair", () => {
+  const base: Partial<Session> = { taskId: TASK_ID, projectId: PROJECT_ID, state: "confirmed",
+    paused: true, billable: true, notes: [] };
+
+  it("drops a local copy of a session the server already has", async () => {
+    // Left behind by a replayed offline create before remaps were applied.
+    const startedAt = Date.UTC(2026, 10, 2, 9, 0, 0, 123);
+    useApp.setState({
+      sessions: [{ ...base, id: uid(), startedAt, endedAt: startedAt + 3_600_000, durationSeconds: 3600 } as Session],
+    });
+    remoteSessions = [{ ...base, id: REMOTE_ID, startedAt, endedAt: startedAt + 3_600_000, durationSeconds: 3600 } as Session];
+
+    await useApp.getState().loadSessions();
+
+    expect(useApp.getState().sessions.map((s) => s.id)).toEqual([REMOTE_ID]);
+  });
+
+  it("keeps a local row that differs from the server row", async () => {
+    // Same start, different duration: not a copy, and its hours are real.
+    const startedAt = Date.UTC(2026, 10, 2, 9, 0, 0, 123);
+    const localId = uid();
+    useApp.setState({
+      sessions: [{ ...base, id: localId, startedAt, endedAt: startedAt + 3_600_000, durationSeconds: 3600 } as Session],
+    });
+    remoteSessions = [{ ...base, id: REMOTE_ID, startedAt, durationSeconds: 0, state: "running", paused: false } as Session];
+
+    await useApp.getState().loadSessions();
+
+    expect(useApp.getState().sessions.map((s) => s.id).sort()).toEqual([REMOTE_ID, localId].sort());
+  });
+});
+
+// ─── Sign-out ────────────────────────────────────────────────────────────────
+
+describe("clearAll", () => {
+  it("does not hand one account's preferences to the next", () => {
+    useApp.getState().setPreferences({ appUsageTrackingEnabled: true, weeklyTargetHours: 12 });
+    expect(useApp.getState().preferencesDirty).toBe(true);
+
+    useApp.getState().clearAll();
+
+    const state = useApp.getState();
+    expect(state.preferences).toEqual(DEFAULT_PREFERENCES);
+    expect(state.preferencesDirty).toBe(false);
+    expect(state.preferencesUpdatedAt).toBeUndefined();
+    expect(state.profile).toBeNull();
   });
 });
 

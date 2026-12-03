@@ -128,6 +128,13 @@ class SyncEngine {
   private queue: SyncOperation[] = [];
   private deadLetters: SyncDeadLetter[] = [];
   private owner: string | null = null;
+  /**
+   * Account signed in right now, as reported by `setOwner`. Not persisted:
+   * until auth reports on this run, nobody is known to hold the token, so
+   * nothing is sent. Otherwise the constructor's replay could fire under
+   * whichever account's session the Supabase client restored.
+   */
+  private signedIn: string | null = null;
   private status: SyncStatus = "idle";
   private listeners: SyncListener[] = [];
   private remapListeners: IdRemapListener[] = [];
@@ -161,7 +168,8 @@ class SyncEngine {
     }, 3 * 60 * 1000);
 
     // Replay anything left from the previous run (edits were otherwise lost
-    // until the first 3-minute tick or a reconnect event).
+    // until the first 3-minute tick or a reconnect event). A no-op until
+    // `setOwner` names the signed-in account; sign-in then replays via loadAll.
     if (isOnline() && this.queue.length > 0) {
       void this.flush();
     }
@@ -268,7 +276,21 @@ class SyncEngine {
   }
 
   /**
-   * Declare which account owns the queue. Call on sign-in and on sign-out.
+   * True while a create for this local id is still queued.
+   *
+   * A local row with a queued create will exist on the server; a later edit has
+   * to ride along (an update folds into the create) or the create replays a
+   * stale snapshot. A local row without one is local-only by design, and an
+   * update sent for its id can only fail.
+   */
+  hasPendingCreate(entity: SyncEntity, entityId: string): boolean {
+    return this.queue.some(
+      (op) => op.entity === entity && op.entityId === entityId && op.action === "create"
+    );
+  }
+
+  /**
+   * Report the signed-in account: the user id on sign-in, `null` on sign-out.
    *
    * Switching to a different account parks the previous owner's work rather than
    * replaying it under the new token (cross-account corruption) or deleting it
@@ -277,15 +299,25 @@ class SyncEngine {
    */
   setOwner(account: string | null | undefined): void {
     const next = account?.trim().toLowerCase() || null;
+
+    if (!next) {
+      // Sign-out. Keep the owner: forgetting it would let the next account to
+      // sign in adopt this queue instead of parking it. Stop sending, since
+      // there is no token to send under.
+      this.signedIn = null;
+      return;
+    }
+
+    this.signedIn = next;
     const current = this.owner;
     if (current === next) return;
 
     this.owner = next;
     this.persistOwner();
 
-    // Signing out (next === null) keeps the queue for when the same account
-    // returns. Only a genuinely different account parks it.
-    if (current && next && this.queue.length > 0) {
+    // Only a genuinely different account parks the queue. A legacy queue with
+    // no recorded owner is adopted by the first account to sign in.
+    if (current && this.queue.length > 0) {
       const failedAt = Date.now();
       this.deadLetters = [
         ...this.deadLetters,
@@ -303,7 +335,7 @@ class SyncEngine {
     }
   }
 
-  /** Account the persisted queue belongs to, or null when signed out. */
+  /** Account the persisted queue belongs to, or null when none was ever recorded. */
   getOwner(): string | null {
     return this.owner;
   }
@@ -387,6 +419,8 @@ class SyncEngine {
   /** Manually trigger a sync flush. */
   async flush(): Promise<void> {
     if (this.isSyncing || !isOnline() || this.queue.length === 0) return;
+    // Nothing goes out until auth has said who holds the token.
+    if (!this.signedIn) return;
 
     this.isSyncing = true;
     this.status = "syncing";
