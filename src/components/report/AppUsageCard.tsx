@@ -1,5 +1,6 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import { formatDuration } from "@/lib/format";
 import type { AppUsageSlice } from "@/lib/app-usage";
 import { ReportCard, ReportEmptyState } from "@/components/report/ReportCard";
@@ -20,6 +21,7 @@ export function AppUsageCard({
   maxItems = 8,
   emptyWhenOn = "No app activity in this period. It records while a timer is running.",
 }: AppUsageCardProps) {
+  const analog = useAnalog();
   const totalSeconds = slices.reduce((sum, s) => sum + s.seconds, 0);
   const donutData = slices.map((s) => ({
     id: s.id,
@@ -45,7 +47,7 @@ export function AppUsageCard({
             {slices.slice(0, maxItems).map((s) => (
               <li key={s.id} className="flex items-center justify-between gap-3 text-[13px]">
                 <span className="flex items-center gap-2 min-w-0">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: analog ? "var(--lcd-ink)" : s.color }} />
                   <span className="text-text-primary truncate">{s.name}</span>
                 </span>
                 <span className="tabular-nums text-text-secondary shrink-0">{formatDuration(s.seconds)}</span>

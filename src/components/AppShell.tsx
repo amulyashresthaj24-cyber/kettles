@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, usePathname } from "next/navigation";
 import { useAnalog } from "@/lib/use-analog";
+import { ChartPatterns } from "./report/charts/chart-theme";
 import Sidebar from "./Sidebar";
 import { KettleLoader } from "./KettleLoader";
 import { useAuth } from "@/lib/auth";
@@ -173,7 +174,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   if (isSharePage) {
-    return <NotificationProvider>{children}</NotificationProvider>;
+    return <NotificationProvider>{analog && <ChartPatterns />}{children}</NotificationProvider>;
   }
 
   // Show full-screen loading while checking auth (skip on auth page)
@@ -205,6 +206,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <DesktopShell />
       <DesktopUpdatePrompt />
       <ReminderAgent />
+      {analog && pathname === "/report" && <ChartPatterns />}
       <div className="flex h-screen overflow-hidden bg-surface">
         <Sidebar
           onSearchClick={() => setCmdOpen(true)}

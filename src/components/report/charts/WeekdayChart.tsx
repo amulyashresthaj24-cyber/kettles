@@ -1,5 +1,6 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import {
   ResponsiveContainer,
   BarChart,
@@ -20,6 +21,7 @@ interface WeekdayChartProps {
 
 /** Tracked time by day of week. Weekend bars (Sat/Sun) render muted. */
 export function WeekdayChart({ data, height = 180 }: WeekdayChartProps) {
+  const analog = useAnalog();
   const chartData = data.map((b, i) => ({
     label: b.label,
     Tracked: b.seconds,
@@ -43,8 +45,8 @@ export function WeekdayChart({ data, height = 180 }: WeekdayChartProps) {
           tickFormatter={hoursTick}
           width={48}
         />
-        <Tooltip content={<DurationTooltip />} cursor={CURSOR_FILL} />
-        <Bar dataKey="Tracked" radius={[3, 3, 0, 0]}>
+        <Tooltip content={<DurationTooltip analog={analog} />} cursor={CURSOR_FILL} />
+        <Bar dataKey="Tracked" radius={analog ? 0 : [3, 3, 0, 0]}>
           {chartData.map((d) => (
             <Cell
               key={d.label}

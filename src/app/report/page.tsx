@@ -34,6 +34,8 @@ import { TimeLogTable } from "@/components/report/TimeLogTable";
 import { ExportDialog } from "@/components/report/ExportDialog";
 import { ShareReportDialog } from "@/components/report/ShareReportDialog";
 import { AddTimeLogDialog } from "@/components/report/AddTimeLogDialog";
+import { HATCH, INK, PatternSwatch } from "@/components/report/charts/chart-theme";
+import { useAnalog } from "@/lib/use-analog";
 import { TimeSeriesChart } from "@/components/report/charts/TimeSeriesChart";
 import { DistributionDonut } from "@/components/report/charts/DistributionDonut";
 import { HourOfDayChart } from "@/components/report/charts/HourOfDayChart";
@@ -59,6 +61,7 @@ const TABS: { id: ReportTab; label: string }[] = [
 const DAY_MS = 86_400_000;
 
 export default function ReportPage() {
+  const analog = useAnalog();
   const sessions = useApp((s) => s.sessions);
   const projects = useApp((s) => s.projects);
   const clients = useApp((s) => s.clients);
@@ -525,10 +528,10 @@ export default function ReportPage() {
                             title={`Billable: ${formatDuration(t.billableSeconds)}`}
                           />
                           <div
-                            className={cn("h-full", isUntagged ? "bg-text-faint/40" : "bg-accent/60")}
+                            className={cn("h-full", !analog && (isUntagged ? "bg-text-faint/40" : "bg-accent/60"))}
                             style={{ width: `${(pct * (100 - bPct)) / 100}%` }}
                             title={`Non-billable: ${formatDuration(t.seconds - t.billableSeconds)}`}
-                          />
+                          >{analog && <PatternSwatch fill={HATCH} className="block h-full w-full" />}</div>
                         </div>
                       </div>
                     );
@@ -670,12 +673,13 @@ export default function ReportPage() {
 // ─── Small pieces ─────────────────────────────────────────────────────────────
 
 function LegendDot({ color, label, faded }: { color: string; label: string; faded?: boolean }) {
+  const analog = useAnalog();
   return (
     <span className="flex items-center gap-1.5 text-[12px] text-text-muted">
-      <span
+      {analog ? <PatternSwatch fill={faded ? HATCH : INK} /> : <span
         className="w-2.5 h-2.5 rounded-full inline-block"
         style={{ backgroundColor: color, opacity: faded ? 0.4 : 1 }}
-      />
+      />}
       {label}
     </span>
   );
