@@ -1,5 +1,6 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -79,6 +80,7 @@ function sessionReferenceTime(session: { startedAt: number; endedAt?: number; fr
 }
 
 export default function Dashboard() {
+  const analog = useAnalog();
   const router = useRouter();
   const user = useApp((s) => s.user);
   const tasks = useApp((s) => s.tasks);
@@ -632,7 +634,7 @@ export default function Dashboard() {
                           className="h-full rounded-full progress-fill"
                           style={{
                             width: `${pct}%`,
-                            background: getProjectColor(proj.color).hex,
+                            background: getProjectColor(proj.color, analog),
                           }}
                         />
                       </div>

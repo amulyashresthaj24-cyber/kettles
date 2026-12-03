@@ -1,8 +1,9 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import { useState, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
-import { PROJECT_COLORS, PROJECT_ICONS, getProjectColor, resolveProjectIcon } from "@/lib/constants";
+import { PROJECT_COLORS, PROJECT_ICONS, projectTint, getProjectColor, resolveProjectIcon } from "@/lib/constants";
 import { AppIcon, type IconName } from "@/components/ui/icon";
 import { UploadSimple, X } from "@/components/ui/icon";
 
@@ -28,7 +29,8 @@ export function ProjectIconPicker({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const colorMeta = getProjectColor(color);
+  const analog = useAnalog();
+  const displayColor = getProjectColor(color, analog);
 
   useEffect(() => {
     if (!open) return;
@@ -46,7 +48,7 @@ export function ProjectIconPicker({
         onClick={() => setOpen((p) => !p)}
         title="Change logo, icon, and color"
         className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl transition-all duration-150 hover:scale-105 active:scale-95"
-        style={{ background: logoPreviewUrl ? "var(--surface-mid)" : colorMeta.hex + "20" }}
+        style={{ background: logoPreviewUrl ? "var(--surface-mid)" : projectTint(displayColor, 12.549) }}
       >
         {logoPreviewUrl ? (
           <img src={logoPreviewUrl} alt="" className="h-full w-full object-cover" />
@@ -55,7 +57,7 @@ export function ProjectIconPicker({
             name={resolveProjectIcon(icon) as IconName}
             size={24}
             weight="regular"
-            style={{ color: colorMeta.hex }}
+            style={{ color: displayColor }}
           />
         )}
       </button>
@@ -68,6 +70,7 @@ export function ProjectIconPicker({
             <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.07em] text-text-faint">
               Color
             </p>
+            {analog && <p className="mb-2 text-xs text-text-muted">Shown when Analog is off</p>}
             <div className="grid grid-cols-6 gap-1.5">
               {PROJECT_COLORS.map((c) => (
                 <button
@@ -149,7 +152,7 @@ export function ProjectIconPicker({
                     )}
                     style={
                       active
-                        ? { background: colorMeta.hex + "20", outline: `2px solid ${colorMeta.hex}`, outlineOffset: "0px" }
+                        ? { background: projectTint(displayColor, 12.549), outline: `2px solid ${displayColor}`, outlineOffset: "0px" }
                         : {}
                     }
                   >
@@ -157,7 +160,7 @@ export function ProjectIconPicker({
                       name={key as IconName}
                       size={16}
                       weight={active ? "bold" : "regular"}
-                      style={{ color: active ? colorMeta.hex : "var(--text-muted)" }}
+                      style={{ color: active ? displayColor : "var(--text-muted)" }}
                     />
                   </button>
                 );

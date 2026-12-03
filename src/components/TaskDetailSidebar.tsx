@@ -1,15 +1,14 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import { useState, useRef, useEffect } from "react";
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
 import { TagEditor } from "./TagEditor";
-import type { Task, ProjectColor } from "@/lib/types";
-import { PROJECT_COLOR_HEX } from "@/lib/constants";
+import type { Task } from "@/lib/types";
+import { getProjectColor, projectTint } from "@/lib/constants";
 import { ProjectMark } from "./ProjectMark";
 import { useFocusTrap } from "@/lib/use-focus-trap";
-
-function getProjectColor(c: string) { return PROJECT_COLOR_HEX[c as ProjectColor] ?? "var(--text-muted)"; }
 
 const URGENCY_COLOR: Record<string, string> = {
   urgent: "var(--error)",
@@ -25,6 +24,7 @@ interface TaskDetailSidebarProps {
 }
 
 export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSidebarProps) {
+  const analog = useAnalog();
   const tasks = useApp((s) => s.tasks);
   const projects = useApp((s) => s.projects);
   const sessions = useApp((s) => s.sessions);
@@ -159,8 +159,8 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
                   <div
                     className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium"
                     style={{
-                      background: getProjectColor(project.color) + "22",
-                      color: getProjectColor(project.color),
+                      background: projectTint(getProjectColor(project.color, analog, "var(--text-muted)"), 13.3333),
+                      color: getProjectColor(project.color, analog, "var(--text-muted)"),
                     }}
                   >
                     <ProjectMark project={project} size={14} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import { useState, useMemo, useRef, useEffect } from "react";
 import {
   CaretLeft,
@@ -16,8 +17,8 @@ import { taskDateTimestamp } from "@/lib/task-dates";
 import { AddTaskModal } from "@/components/AddTaskModal";
 import { TaskDetailSidebar } from "@/components/TaskDetailSidebar";
 import { Button } from "@/components/ui/button";
-import type { Task, Project, ProjectColor, GoogleCalendarEvent } from "@/lib/types";
-import { GOOGLE_CALENDAR_ENABLED, PROJECT_COLOR_HEX } from "@/lib/constants";
+import type { Task, Project, GoogleCalendarEvent } from "@/lib/types";
+import { GOOGLE_CALENDAR_ENABLED, getProjectColor, projectTint } from "@/lib/constants";
 import { ProjectMark } from "@/components/ProjectMark";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -33,10 +34,6 @@ interface CalendarEvent {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function getProjectColor(color: string) {
-  return PROJECT_COLOR_HEX[color as ProjectColor] ?? "var(--text-muted)";
-}
 
 const URGENCY_RING: Record<string, string | null> = {
   urgent: "var(--error)",
@@ -123,6 +120,7 @@ const DAYS_LONG = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"
 // ─── Main Page ───────────────────────────────────────────────────────────────
 
 export default function CalendarPage() {
+  const analog = useAnalog();
   // localStorage is not available during SSR, so reading it in the initializer
   // desyncs the first client paint from the server HTML → hydration error.
   // Resolve after mount, same as AppShell does for isDesktop().
@@ -197,12 +195,12 @@ export default function CalendarPage() {
         return {
           task: t,
           date: new Date(taskDateTimestamp(t)),
-          color: getProjectColor(project?.color ?? ""),
+          color: getProjectColor(project?.color, analog, "var(--text-muted)"),
           projectName: project?.name?.trim() || "Unassigned",
           project,
         };
       });
-  }, [tasks, projects, filterProject, filterStatus]);
+  }, [tasks, projects, filterProject, filterStatus, analog]);
 
   function eventsForDay(day: Date) {
     return events.filter((e) => isSameDay(e.date, day));
@@ -1130,7 +1128,7 @@ function DayView({
                   className="absolute rounded-md px-2 py-1.5 cursor-pointer transition-all hover:brightness-110 overflow-hidden group"
                   style={{
                     ...posStyle,
-                    background: ev.color + "1F",
+                    background: projectTint(ev.color, 12.1569),
                     borderLeft: `3px solid ${ev.color}`,
                     opacity: isDone ? 0.5 : 1,
                     ...urgencyOutlineStyle(ev.task.urgency),
@@ -1638,7 +1636,7 @@ function EventPill({
         isDone && "line-through"
       )}
       style={{
-        background: ev.color + "26",
+        background: projectTint(ev.color, 14.902),
         color: ev.color,
         borderLeft: `2px solid ${ev.color}`,
         ...urgencyOutlineStyle(ev.task.urgency),

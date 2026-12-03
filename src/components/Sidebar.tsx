@@ -1,5 +1,6 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -255,6 +256,7 @@ function ProjectsSection({
   onNavigateProject,
   onAddProject,
 }: ProjectsSectionProps) {
+  const analog = useAnalog();
   const MAX_VISIBLE = 4;
   const hasMore = projects.length > MAX_VISIBLE;
   const visibleProjects = projects.slice(0, MAX_VISIBLE);
@@ -287,7 +289,7 @@ function ProjectsSection({
                   ? "font-medium"
                   : "text-text-muted hover:bg-surface-raised hover:text-text-secondary font-normal"
               )}
-              style={active ? { color: getProjectColor(p.color).hex } : {}}
+              style={active ? { color: getProjectColor(p.color, analog) } : {}}
             >
               <ProjectMark project={p} size={20} />
               <span className="truncate">{p.name}</span>
