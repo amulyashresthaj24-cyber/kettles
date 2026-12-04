@@ -203,15 +203,60 @@ function _notifyAll(online: boolean) {
   _listeners.forEach((cb) => cb(online));
 }
 
-/** Get current online status. */
+/**
+ * Set when a request failed to reach the server even though the OS reports a
+ * connection: captive-portal Wi-Fi, DNS trouble, a Supabase outage.
+ * `navigator.onLine` stays true through all of those, so writes were sent,
+ * failed, and surfaced as errors instead of being queued.
+ */
+let _serverUnreachable = false;
+let _probeTimer: ReturnType<typeof setTimeout> | null = null;
+/** How long to treat the server as down before letting the next request try again. */
+const UNREACHABLE_RETRY_MS = 30_000;
+
+/** Get current online status: a connection, and the server answering on it. */
 export function isOnline(): boolean {
   if (typeof navigator === "undefined") return true;
-  return navigator.onLine;
+  return navigator.onLine && !_serverUnreachable;
+}
+
+/**
+ * A request got no answer from the server. Reports offline to every listener,
+ * then reports online again after a delay so the sync queue makes one more
+ * attempt; a failed attempt lands back here.
+ */
+export function markServerUnreachable(): void {
+  if (_serverUnreachable) return;
+  _serverUnreachable = true;
+  _notifyAll(false);
+  _probeTimer = setTimeout(() => {
+    _probeTimer = null;
+    markServerReachable();
+  }, UNREACHABLE_RETRY_MS);
+}
+
+/** A request got an answer. Clears an earlier `markServerUnreachable`. */
+export function markServerReachable(): void {
+  if (_probeTimer) {
+    clearTimeout(_probeTimer);
+    _probeTimer = null;
+  }
+  if (!_serverUnreachable) return;
+  _serverUnreachable = false;
+  if (isOnline()) _notifyAll(true);
 }
 
 // Named, so they can actually be removed. Inline closures were registered on
 // window once and never detached, outliving every unsubscribe.
-const _onOnline = () => _notifyAll(true);
+// A new network gets a fresh chance: drop any earlier "unreachable" verdict.
+const _onOnline = () => {
+  if (_probeTimer) {
+    clearTimeout(_probeTimer);
+    _probeTimer = null;
+  }
+  _serverUnreachable = false;
+  _notifyAll(true);
+};
 const _onOffline = () => _notifyAll(false);
 
 /** Register a callback for online/offline changes. Returns an unsubscribe fn. */

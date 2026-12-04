@@ -8,6 +8,7 @@ import {
   getAppOrigin,
   getOAuthRedirectTo,
   GOOGLE_SIGNIN_SCOPES,
+  verifyPassword,
 } from "./supabase";
 import { useApp } from "./store-supabase";
 import { getSyncEngine } from "./sync-engine";
@@ -23,6 +24,8 @@ interface AuthContextType {
     metadata?: { name?: string }
   ) => Promise<{ requiresEmailConfirmation: boolean }>;
   signOut: () => Promise<void>;
+  /** Requires the current password; throws with a user-facing message. */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -149,8 +152,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   };
 
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    const email = user?.email;
+    if (!email) throw new Error("Please sign in to continue");
+    // Without this, anyone at an unlocked, signed-in window could set a new
+    // password and lock the owner out.
+    if (!(await verifyPassword(email, currentPassword))) {
+      throw new Error("Current password is incorrect.");
+    }
+    const { error } = await getSupabaseClient().auth.updateUser({ password: newPassword });
+    if (error) throw error;
+  };
+
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signInWithGoogle, signUp, signOut }}>
+    <AuthContext.Provider
+      value={{ user, loading, signIn, signInWithGoogle, signUp, signOut, changePassword }}
+    >
       {children}
     </AuthContext.Provider>
   );
