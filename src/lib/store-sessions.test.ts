@@ -16,8 +16,10 @@ import type { Session } from "./types";
 
 let online = true;
 
-// zustand's persist middleware wants a Storage; node has none. An in-memory one
-// keeps the middleware quiet and exercises the same write path.
+// zustand's persist middleware wants a Storage. An in-memory one keeps the
+// middleware quiet and exercises the same write path. Hoisted, because the
+// store grabs `localStorage` when it is imported: stubbed any later, Node 22+
+// hands it its own global, which is `undefined` without --localstorage-file.
 vi.hoisted(() => {
   const memStore = new Map<string, string>();
   vi.stubGlobal("localStorage", {

@@ -12,7 +12,7 @@
 - **Auth + DB:** Supabase (auth, postgres, edge functions)
 - **State:** Zustand via `src/lib/store-supabase.ts`
 - **Styling:** Tailwind CSS v3 + CSS variables in `src/app/globals.css`
-- **Icons:** Custom SVG components in `src/components/ui/icon.tsx`
+- **Icons:** `@phosphor-icons/react`, re-exported through `src/components/ui/icon.tsx`
 - **Tests:** Vitest, `environment: "node"`, `src/**/*.test.ts` only. **No jsdom — do not write component tests.**
 
 ## Key Files
@@ -96,7 +96,7 @@ loadAll() / loadTasks() / loadProjects() / loadClients() / loadSessions()
 - New pages: `src/app/<route>/page.tsx` + nav entry in `Sidebar.tsx`. A route with no nav entry isn't done
 - New components: `src/components/MyComponent.tsx`, `"use client"` if interactive
 - Colors: CSS vars (`--accent`, `--surface-2`, …), never hardcoded hex, never `#000`
-- Icons: add to `src/components/ui/icon.tsx`. No external icon libs, no emojis in UI
+- Icons: import from `src/components/ui/icon.tsx`, not from `@phosphor-icons/react` directly. No other icon libs, no emojis in UI
 - Auth guard: wrap protected pages with `<AuthGuard>`
 - Loading states: `<KettleLoader>` (branded spinner)
 - Layout: compose `PageLayout` / `PageHeader` / `PageToolbar` / `PageContent` from `src/components/layout/`
@@ -138,7 +138,7 @@ that the edge function **shallow**-merges: send complete arrays, not partial one
 
 ## Current State (August 2026)
 
-- Version 1.1.3. Web on Vercel, desktop shipped as a self-updating Windows installer
+- Version 1.1.5. Web on Vercel, desktop shipped as a self-updating Windows installer
 - Edge functions live: `sessions`, `tasks`, `projects`, `clients`, `analytics`, `report-shares`, `google-calendar`
 - Auth: email + Sign in with Google (PKCE, openid/email/profile only)
 - Google Calendar overlay is built and parked (`GOOGLE_CALENDAR_ENABLED = false`) until brand verification
