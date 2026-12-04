@@ -3,6 +3,7 @@
 > **Status:** built (2026-12-03).
 > **What it is:** an opt-in display mode. The whole app draws in one ink color on one screen color, like a single-color LCD.
 > **Read first:** [`Docs/design.md`](../design.md). This doc only lists what Analog changes. Everything not mentioned here keeps the normal rules.
+> **Shared Day/Night endpoints:** [LCD palette](../../public/pet/globals.css), imported by the application and the desktop pet.
 > **Token source:** [`src/app/globals.css`](../../src/app/globals.css). No hex values in components, same as always.
 
 ---
@@ -265,13 +266,14 @@ Recharts lives in [`src/components/report/charts/`](../../src/components/report/
 
 ---
 
+The desktop pet follows the device display setting and defaults to a tuxedo pixel cat in Analog. Its transparent window, mascot previews and timer celebrations share the same ink and screen tokens. See [the pet design system](../pet-design-system.md).
+
 ## 9. Out of scope for v1
 
 | Area | Why |
 |---|---|
 | Marketing landing, legal pages | Own stylesheet ([`landing.css`](../../src/components/marketing/landing.css)), public brand surface |
 | PDF / Excel exports | Clients read them; they stay in full color |
-| Pet overlay | Separate Tauri window driven by `public/pet/`. Needs a 1-bit atlas first: see [`ASSET-PROMPTS.md`](ASSET-PROMPTS.md) §3 and [`Docs/pet-design-system.md`](../pet-design-system.md) |
 | Theme flash on first paint | Already present: the theme is applied in an effect ([`AppShell.tsx:143-146`](../../src/components/AppShell.tsx)). Analog inherits it. Fix both later with a small inline script in `<head>`. |
 | Tailwind `dark:` variants | They follow the OS, because there's no `darkMode` setting in `tailwind.config.ts`. Only [`constants.ts`](../../src/lib/constants.ts) uses them, and Analog doesn't rely on them. |
 

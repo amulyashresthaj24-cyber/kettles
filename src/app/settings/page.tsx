@@ -20,6 +20,7 @@ import {
   Eye,
   EyeSlash,
 } from "@/components/ui/icon";
+import { PetSprite } from "@/components/PetSprite";
 import { setAnalog, useAnalog } from "@/lib/use-analog";
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
@@ -1172,6 +1173,7 @@ function SettingsContent() {
                       className="shrink-0"
                       onClick={() => setPreferences({
                         activeMascot: "kettle",
+                        analogMascot: "cat",
                         mascotAnimationFrequency: "normal",
                         mascotDefaultAnimation: "waiting",
                       })}
@@ -1180,9 +1182,24 @@ function SettingsContent() {
                     </Button>
                   </section>
 
+                  {analog && (
+                    <section className="flex items-center gap-lg rounded-xl border border-border-subtle bg-surface-raised p-xl">
+                      <PetSprite sheet="/pet/assets/analog-cat.png" className="shrink-0" style={{ width: 72, height: 78, backgroundSize: "800% 1100%", backgroundPosition: "0% 0%" }} />
+                      <div className="min-w-0">
+                        <label htmlFor="analog-mascot" className="mb-sm block text-[14px] font-semibold text-text-primary">Analog mascot</label>
+                        <select id="analog-mascot" value={preferences?.analogMascot ?? "cat"}
+                          onChange={(event) => setPreferences({ analogMascot: event.target.value === "usual" ? "usual" : "cat" })}
+                          className="h-9 max-w-full rounded-control border border-border bg-surface px-3 text-[13px] text-text-primary focus-ring">
+                          <option value="cat">Pixel cat</option>
+                          <option value="usual">Use my usual mascot</option>
+                        </select>
+                      </div>
+                    </section>
+                  )}
+
                   {/* Mascot Selection */}
                   <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
-                    <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Mascot Selection</h2>
+                    <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">{analog ? "Usual mascot" : "Mascot Selection"}</h2>
                     <p className="text-[13px] text-text-muted mb-lg">Pick who keeps you company on your desktop.</p>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-md max-w-2xl">
@@ -1212,12 +1229,11 @@ function SettingsContent() {
                               </span>
                             )}
                             <div className="h-28 w-full rounded-lg bg-base border border-border-subtle flex items-end justify-center overflow-hidden pb-2">
-                              <div
-                                aria-hidden
+                              <PetSprite
+                                sheet={m.sheet}
                                 style={{
                                   width: frameW,
                                   height: frameH,
-                                  backgroundImage: `url("${m.sheet}")`,
                                   backgroundRepeat: "no-repeat",
                                   backgroundSize: `${m.cols * 100}% ${m.rows * 100}%`,
                                   backgroundPosition: "0% 0%",

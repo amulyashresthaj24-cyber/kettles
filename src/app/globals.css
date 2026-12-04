@@ -1,3 +1,5 @@
+@import "../../public/pet/globals.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -223,15 +225,6 @@
   --radius-full: 9999px;
 
   color-scheme: dark;
-}
-
-[data-analog] {
-  --lcd-screen: #D3DCE1;
-  --lcd-ink: #0B1B2C;
-}
-[data-theme="dark"][data-analog] {
-  --lcd-screen: #0B1B2C;
-  --lcd-ink: #D3DCE1;
 }
 
 [data-analog] {
@@ -594,7 +587,7 @@ input[type="number"] {
  * drawn frames — the old -624px/steps(8) values sampled the 4-frame waving row
  * and left the mascot blank for half the loop. 0.75s keeps ~6.7fps cadence. */
 @keyframes kettle-jump {
-  100% { background-position-x: -960px; }
+  100% { background-position-x: -960px; mask-position-x: -960px; }
 }
 .animate-pet-jump-kettle {
   width: 192px;
@@ -610,7 +603,7 @@ input[type="number"] {
 /* Female mascot jump — live companion atlas is v2 1536x2288 (8x11 of
  * 192x208). Jump is row 4, 8 frames, matching public/pet/pet.js FEMALE_PRESET. */
 @keyframes female-jump {
-  100% { background-position-x: -1536px; }
+  100% { background-position-x: -1536px; mask-position-x: -1536px; }
 }
 .animate-pet-jump-female {
   width: 192px;
@@ -626,6 +619,15 @@ input[type="number"] {
 /* Stage wrapper for the inline celebration mascot: a soft ground shadow that
  * pulses in time with the jump cycle, so the sprite reads as airborne above a
  * floor instead of floating in the card. */
+[data-analog] .pet-stage .lcd-pet-sprite {
+  position: relative;
+  filter: none;
+  mask-position: 0 -832px;
+  mask-size: 1536px 1872px;
+}
+[data-analog] .pet-stage[data-mascot="cat"] .lcd-pet-sprite,
+[data-analog] .pet-stage .animate-pet-jump-female { mask-size: 1536px 2288px; }
+
 .pet-stage {
   position: relative;
   display: flex;

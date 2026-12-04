@@ -62,9 +62,9 @@ no text, no letters, no logos, no watermarks, no emojis, no second hue, no gradi
 
 ---
 
-## 3. Pet, 1-bit atlas (later, not v1)
+## 3. Pet, 1-bit atlas
 
-The pet overlay stays in full color in v1 (DESIGN.md §9). A later Analog pet uses the **same v1 sprite contract** as any mascot ([`Docs/pet-mascot-kit.md`](../pet-mascot-kit.md)):
+Analog uses an ink mask registered to the selected mascot. The Analog cat and both existing stock overlays retain their v2 look rows. Uploaded mascots and the original kettle celebration use the **v1 sprite contract** ([`Docs/pet-mascot-kit.md`](../pet-mascot-kit.md)):
 
 | Property | Value |
 |---|---|
@@ -83,7 +83,7 @@ Validate before swapping:
 ```
 node scripts/pet/validate-pet-atlas.mjs --atlas public/pet/assets/<name>.png --config public/pet/pet.config.json
 ```
-How the pet window learns that Analog is on is separate work, since the pet runs in its own Tauri window.
+The separate pet window subscribes to the shared device display preference and rereads it on startup. The same mask serves Day and Night.
 
 ---
 

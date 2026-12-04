@@ -73,6 +73,8 @@ export interface UserPreferences {
    * lives under its own localStorage key, never here (see mascot-custom.ts).
    */
   activeMascot?: "kettle" | "sprite2" | "female" | "custom";
+  /** Choose the cat or keep the usual mascot while Analog is enabled. */
+  analogMascot?: "cat" | "usual";
   /** How often the mascot plays a spontaneous idle gesture. */
   mascotAnimationFrequency?: "off" | "calm" | "normal" | "lively";
   /** Looping animation the mascot rests in (state name from pet.config.json). */

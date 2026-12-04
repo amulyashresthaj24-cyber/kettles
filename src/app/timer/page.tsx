@@ -15,9 +15,10 @@ import {
   CheckCircle,
 } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
+import { PetSprite } from "@/components/PetSprite";
 import { readCustomMascot } from "@/lib/mascot-custom";
 import { cn } from "@/lib/utils";
-import { useAnalog } from "@/lib/use-analog";
+import { resolvePetMascot, useAnalog } from "@/lib/use-analog";
 import { formatDuration, formatHMS, formatMinSec, formatMSS, formatWallTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -147,6 +148,7 @@ function buildSessionReflection({
 }
 
 export default function TimerPage() {
+  const analog = useAnalog();
   const router = useRouter();
   const user = useApp((s) => s.user);
   const tasks = useApp((s) => s.tasks);
@@ -779,7 +781,7 @@ export default function TimerPage() {
             project={activeProject}
             billable={session.billable}
             projects={projects}
-            activeMascot={preferences?.activeMascot || "kettle"}
+            activeMascot={resolvePetMascot(analog, preferences)}
             totalLoggedSeconds={
               sessions
                 .filter((item) => item.taskId === session.taskId && (item.state ?? "confirmed") === "confirmed")
@@ -980,10 +982,9 @@ function FinishOverlay(props: {
 }) {
   const [finishNote, setFinishNote] = useState("");
 
-  // "sprite2" is a legacy persisted id for the female mascot.
-  const isFemale = props.activeMascot === "female" || props.activeMascot === "sprite2";
+  const isFemale = props.activeMascot === "female";
   const customSheet = useCustomMascotSheet(props.activeMascot);
-  const mascotKind = isFemale ? "female" : "kettle";
+  const mascotKind = isFemale ? "female" : props.activeMascot === "cat" ? "cat" : "kettle";
   const jumpClass = isFemale ? "animate-pet-jump-female" : "animate-pet-jump-kettle";
   const jumpScale = customSheet ? "scale-[0.55]" : isFemale ? "scale-[0.75]" : "scale-[0.55]";
 
@@ -1022,9 +1023,9 @@ function FinishOverlay(props: {
     <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col gap-5 rounded-lg p-6 shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
       <div className="relative flex items-center justify-center -mb-6 overflow-visible" aria-hidden>
         <div className="pet-stage pointer-events-none" data-mascot={mascotKind}>
-          <div
+          <PetSprite
             className={`${jumpClass} transform ${jumpScale} origin-bottom`}
-            style={customSheet ? { backgroundImage: `url("${customSheet}")` } : undefined}
+            sheet={mascotKind === "cat" ? "/pet/assets/analog-cat.png" : customSheet || (isFemale ? "/pet/assets/sprite-2-v2.clean.webp" : "/pet/assets/spritesheet.orig.webp")}
           />
           <div className="pet-shadow" />
         </div>
@@ -1379,11 +1380,10 @@ function AlarmModal({
   // Visual surface only — alarm audio and pet signals are owned by
   // DesktopShell, which keeps ringing until the alarm state clears.
   const preferences = useApp((s) => s.preferences);
-  const activeMascot = preferences?.activeMascot || "kettle";
-  // "sprite2" is a legacy persisted id for the female mascot.
-  const isFemale = activeMascot === "female" || activeMascot === "sprite2";
+  const activeMascot = resolvePetMascot(useAnalog(), preferences);
+  const isFemale = activeMascot === "female";
   const customSheet = useCustomMascotSheet(activeMascot);
-  const mascotKind = isFemale ? "female" : "kettle";
+  const mascotKind = isFemale ? "female" : activeMascot === "cat" ? "cat" : "kettle";
   const jumpClass = isFemale ? "animate-pet-jump-female" : "animate-pet-jump-kettle";
   const jumpScale = customSheet ? "scale-[0.6]" : isFemale ? "scale-[0.85]" : "scale-[0.6]";
 
@@ -1394,9 +1394,9 @@ function AlarmModal({
 
         <div className="relative flex items-center justify-center -mb-8 mt-2 overflow-visible">
           <div className="pet-stage pointer-events-none" data-mascot={mascotKind}>
-            <div
+            <PetSprite
               className={`${jumpClass} transform ${jumpScale} origin-bottom`}
-              style={customSheet ? { backgroundImage: `url("${customSheet}")` } : undefined}
+              sheet={mascotKind === "cat" ? "/pet/assets/analog-cat.png" : customSheet || (isFemale ? "/pet/assets/sprite-2-v2.clean.webp" : "/pet/assets/spritesheet.orig.webp")}
             />
             <div className="pet-shadow" />
           </div>
