@@ -77,6 +77,16 @@ const FOREIGN_KEYS: Record<SyncEntity, Partial<Record<SyncEntity, string[]>>> = 
 const MAX_RETRIES = 5;
 
 /**
+ * True when a request never got an answer from the server: no connection, a
+ * captive portal, DNS failure, timeout, or a gateway error during an outage.
+ * Matched by name so this module does not import `./supabase` (which owns the
+ * `NetworkError` class) at load time.
+ */
+function isNetworkError(error: unknown): boolean {
+  return error instanceof Error && error.name === "NetworkError";
+}
+
+/**
  * Dependency depth. A child must not be sent before its parent has a real
  * server id, or the edge function silently drops the unresolvable foreign key
  * and commits an orphan — a session with `task_id = null` that no later remap
@@ -140,6 +150,14 @@ class SyncEngine {
   private remapListeners: IdRemapListener[] = [];
   private syncTimer: ReturnType<typeof setInterval> | null = null;
   private isSyncing = false;
+  /** Operation currently on the wire. Its payload is already sent, so nothing may fold into it. */
+  private inFlight: string | null = null;
+  /**
+   * Server ids minted this run, keyed `entity:localId`. The store learns about a
+   * remap only when the flush ends; until then it still holds the local id, and
+   * a write for it has to go to the real one.
+   */
+  private remapped = new Map<string, string>();
 
   constructor() {
     this.loadQueue();
@@ -195,7 +213,10 @@ class SyncEngine {
   enqueue(op: Omit<SyncOperation, "id" | "timestamp" | "retries">): void {
     const isSameEntity = (q: SyncOperation) =>
       q.entity === op.entity && q.entityId === op.entityId;
-    const pendingCreate = this.queue.find((q) => isSameEntity(q) && q.action === "create");
+    const queuedCreate = this.queue.find((q) => isSameEntity(q) && q.action === "create");
+    // A create already on the wire cannot absorb anything. The edit goes out as
+    // its own operation, and the remap rewrites its id once the create lands.
+    const pendingCreate = queuedCreate && queuedCreate.id !== this.inFlight ? queuedCreate : undefined;
 
     if (op.action === "update" && pendingCreate) {
       // Fold the patch in so the row lands complete in a single round trip.
@@ -217,12 +238,16 @@ class SyncEngine {
     }
 
     // Keep only the latest create/update per entity so older queued edits
-    // cannot overwrite a newer one after restart.
-    if (op.action === "create" || op.action === "update") {
-      this.queue = this.queue.filter(
-        (q) => !(isSameEntity(q) && (q.action === "create" || q.action === "update"))
-      );
-    }
+    // cannot overwrite a newer one after restart. The in-flight op stays: the
+    // flush still owns it. A delete supersedes queued updates too; deletes run
+    // first in a batch, so a leftover update would 404 against the gone row.
+    const superseded = (q: SyncOperation) =>
+      isSameEntity(q) &&
+      q.id !== this.inFlight &&
+      (op.action === "delete"
+        ? q.action === "update"
+        : q.action === "create" || q.action === "update");
+    this.queue = this.queue.filter((q) => !superseded(q));
 
     const entry: SyncOperation = {
       ...op,
@@ -287,6 +312,19 @@ class SyncEngine {
     return this.queue.some(
       (op) => op.entity === entity && op.entityId === entityId && op.action === "create"
     );
+  }
+
+  /**
+   * True while any operation for this id is queued. A direct write for the same
+   * row would overtake it, and the older queued write would then land last.
+   */
+  hasPending(entity: SyncEntity, entityId: string): boolean {
+    return this.queue.some((op) => op.entity === entity && op.entityId === entityId);
+  }
+
+  /** The server id for a local id remapped this run, or the id unchanged. */
+  resolveId(entity: SyncEntity, entityId: string): string {
+    return this.remapped.get(`${entity}:${entityId}`) ?? entityId;
   }
 
   /**
@@ -443,6 +481,7 @@ class SyncEngine {
         failed.push(op);
         continue;
       }
+      this.inFlight = op.id;
       try {
         const remap = await this.executeOperation(op);
         // Remove from queue on success
@@ -455,6 +494,15 @@ class SyncEngine {
           remaps.push(remap);
         }
       } catch (error) {
+        if (isNetworkError(error)) {
+          // The server was never reached, so the write was not rejected. Burning
+          // retries here dead-lettered a whole queue during one outage. Keep
+          // every remaining op as-is and stop; reconnect flushes again.
+          for (const rest of batch.slice(batch.indexOf(op))) {
+            if (this.queue.some((q) => q.id === rest.id)) failed.push(rest);
+          }
+          break;
+        }
         const message = error instanceof Error ? error.message : String(error);
         console.warn(`[SyncEngine] Failed to sync operation ${op.id}:`, error);
         op.retries += 1;
@@ -470,6 +518,8 @@ class SyncEngine {
         }
         // Whether retried or parked, this entity has no server id yet.
         if (op.action === "create") unresolved.add(op.entityId);
+      } finally {
+        this.inFlight = null;
       }
     }
 
@@ -483,13 +533,24 @@ class SyncEngine {
     }
 
     this.isSyncing = false;
-    this.status =
-      this.deadLetters.length > 0 ? "blocked" : this.queue.length > 0 ? "error" : "idle";
+    this.status = !isOnline()
+      ? "offline"
+      : this.deadLetters.length > 0
+        ? "blocked"
+        : this.queue.length > 0
+          ? "error"
+          : "idle";
     this.notify();
 
     // Notified last so the store rewrites its ids against a settled queue.
     for (const remap of remaps) {
       this.remapListeners.forEach((l) => l(remap));
+    }
+
+    // Writes enqueued mid-flush hit the `isSyncing` guard. Send them now rather
+    // than at the next 3-minute tick.
+    if (this.queue.some((q) => !batch.some((b) => b.id === q.id))) {
+      void this.flush();
     }
   }
 
@@ -500,6 +561,7 @@ class SyncEngine {
   clear(): void {
     this.queue = [];
     this.deadLetters = [];
+    this.remapped.clear();
     this.owner = null;
     this.saveQueue();
     this.saveDeadLetters();
@@ -565,6 +627,7 @@ class SyncEngine {
    * the remainder of the batch.
    */
   applyIdRemapToQueue(remap: IdRemap): void {
+    this.remapped.set(`${remap.entity}:${remap.localId}`, remap.remoteId);
     const fields = FOREIGN_KEYS[remap.entity];
     const rewrite = (op: SyncOperation) => {
       if (op.entity === remap.entity && op.entityId === remap.localId) {
@@ -588,7 +651,7 @@ class SyncEngine {
   /** True when this operation still points at a parent that has no server id. */
   private dependsOnUnresolved(op: SyncOperation, unresolved: Set<string>): boolean {
     if (unresolved.size === 0) return false;
-    if (op.entity !== "sessions" && op.entityId && unresolved.has(op.entityId)) return true;
+    if (op.entityId && unresolved.has(op.entityId)) return true;
     for (const parent of Object.keys(FOREIGN_KEYS) as SyncEntity[]) {
       for (const field of FOREIGN_KEYS[parent][op.entity] ?? []) {
         const value = op.payload[field];

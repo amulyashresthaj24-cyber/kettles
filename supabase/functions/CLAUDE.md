@@ -7,6 +7,7 @@ supabase/functions/
     cors.ts        # corsHeaders + handleCors(req)
     supabase.ts    # getSupabaseClient(req) — auth-aware client; getServiceRoleClient()
     validators.ts  # validateUUID, validateRequired, sanitizeData, formatEntityResponse
+    paging.ts      # fetchAllPages — list queries past the 1000-row max_rows cap
   projects/index.ts
   tasks/index.ts
   sessions/index.ts

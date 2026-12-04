@@ -26,6 +26,7 @@ import type {
   UpdateReportShareInput,
 } from './report/share-types';
 import { SharedReportError } from './report/share-types';
+import { markServerReachable, markServerUnreachable } from './desktop';
 
 /**
  * Google revoked access (edge returns 409 `{ error: 'reconnect_required' }`).
@@ -205,6 +206,55 @@ export function getFriendlySupabaseErrorMessage(error: unknown) {
   return message;
 }
 
+/**
+ * The request never got an answer: no route, captive portal, DNS failure,
+ * timeout, or a gateway error while Supabase is down. Not a rejection of the
+ * write, so callers queue it instead of reporting it as failed. The sync engine
+ * matches on `name`, so keep it.
+ */
+export class NetworkError extends Error {
+  constructor(message = "Can't reach the server") {
+    super(message);
+    this.name = "NetworkError";
+  }
+}
+
+export function isNetworkError(error: unknown): error is NetworkError {
+  return error instanceof Error && error.name === "NetworkError";
+}
+
+/** A captive portal can hold a request open indefinitely. */
+const EDGE_REQUEST_TIMEOUT_MS = 30_000;
+/** Gateway statuses: the platform answered, the function behind it did not. */
+const UNREACHABLE_STATUSES = new Set([502, 503, 504]);
+
+/**
+ * Check a password without touching the app's session.
+ *
+ * A throwaway client (no storage, no refresh, its own storage key) signs in, so
+ * the signed-in session is never replaced or broadcast to other tabs. The
+ * session it creates is revoked straight away. Returns false for wrong
+ * credentials; throws for anything else (rate limit, network).
+ */
+export async function verifyPassword(email: string, password: string): Promise<boolean> {
+  const { supabaseUrl, supabaseAnonKey } = getSupabaseEnv();
+  const probe = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: 'flowmate-password-check',
+    },
+  });
+  const { error } = await probe.auth.signInWithPassword({ email, password });
+  if (error) {
+    if (error.status === 400) return false;
+    throw error;
+  }
+  await probe.auth.signOut({ scope: 'local' }).catch(() => undefined);
+  return true;
+}
+
 // Helper for Edge Function calls
 async function edgeFunction<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
   const supabase = getSupabaseClient();
@@ -212,14 +262,30 @@ async function edgeFunction<T = unknown>(path: string, options: RequestInit = {}
   const token = session.data.session?.access_token;
   const edgeFunctionUrl = getEdgeFunctionUrl();
 
-  const response = await fetch(`${edgeFunctionUrl}/${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token && { Authorization: `Bearer ${token}` }),
-      ...options.headers,
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${edgeFunctionUrl}/${path}`, {
+      signal: AbortSignal.timeout(EDGE_REQUEST_TIMEOUT_MS),
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...options.headers,
+      },
+    });
+  } catch (error) {
+    // fetch only rejects when no HTTP response arrived (TypeError) or the
+    // timeout fired (TimeoutError). A caller's own abort is not an outage.
+    if (options.signal?.aborted) throw error;
+    markServerUnreachable();
+    throw new NetworkError();
+  }
+
+  if (UNREACHABLE_STATUSES.has(response.status)) {
+    markServerUnreachable();
+    throw new NetworkError();
+  }
+  markServerReachable();
 
   if (!response.ok) {
     const text = await response.text();

@@ -21,6 +21,7 @@ import {
   EyeSlash,
 } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -64,6 +65,13 @@ function SettingsContent() {
       }
     }
   }, []);
+
+  const { user: authUser, changePassword } = useAuth();
+  // Google-only accounts have no password to change. Older users carry just
+  // `provider`; newer ones list every linked provider in `providers`.
+  const signInProviders: unknown[] =
+    authUser?.app_metadata?.providers ?? [authUser?.app_metadata?.provider];
+  const hasPassword = !authUser || signInProviders.includes("email");
 
   // Store variables
   const user = useApp((s) => s.user);
@@ -201,6 +209,14 @@ function SettingsContent() {
   // ─── Password Update ───────────────────────────────────────────────────────
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentPassword) {
+      notify({
+        title: "Validation error",
+        description: "Enter your current password.",
+        tone: "warning",
+      });
+      return;
+    }
     if (!newPassword) {
       notify({
         title: "Validation error",
@@ -219,11 +235,7 @@ function SettingsContent() {
     }
     setPasswordLoading(true);
     try {
-      const supabase = getSupabaseClient();
-      const { error } = await supabase.auth.updateUser({
-        password: newPassword
-      });
-      if (error) throw error;
+      await changePassword(currentPassword, newPassword);
 
       setCurrentPassword("");
       setNewPassword("");
@@ -531,9 +543,38 @@ function SettingsContent() {
                 {/* Password Update */}
                 <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
                   <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Update password</h2>
-                  <p className="text-[13px] text-text-muted mb-lg">Re-verify and establish a new authentication passcode.</p>
-                  
+                  {!hasPassword ? (
+                  <p className="text-[13px] text-text-muted max-w-md">
+                    You sign in with Google, so there is no Kettles password to change.
+                  </p>
+                  ) : (
+                  <>
+                  <p className="text-[13px] text-text-muted mb-lg">Enter your current password to set a new one.</p>
+
                   <form onSubmit={handleUpdatePassword} className="flex flex-col gap-md max-w-md">
+                    <div className="flex flex-col gap-1.5">
+                      <label htmlFor="currentPassword" className="text-[12px] font-semibold text-text-secondary">Current Password</label>
+                      <div className="relative">
+                        <Input
+                          id="currentPassword"
+                          type={showCurrentPassword ? "text" : "password"}
+                          autoComplete="current-password"
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className="bg-surface-mid border-border-subtle pr-9"
+                          disabled={passwordLoading}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowCurrentPassword((p) => !p)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
+                        >
+                          {showCurrentPassword ? <EyeSlash size={15} /> : <Eye size={15} />}
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="flex flex-col gap-1.5">
                       <label htmlFor="newPassword" className="text-[12px] font-semibold text-text-secondary">New Password</label>
                       <div className="relative">
@@ -582,6 +623,8 @@ function SettingsContent() {
                       {passwordLoading ? "Updating..." : "Update password"}
                     </Button>
                   </form>
+                  </>
+                  )}
                 </section>
 
                 {!GOOGLE_CALENDAR_ENABLED && (

@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { api, getAppOrigin, GoogleCalendarReconnectError } from "./supabase";
+import { api, getAppOrigin, GoogleCalendarReconnectError, isNetworkError } from "./supabase";
 import type {
   AgentSegment,
   Client,
@@ -181,29 +181,73 @@ function handleSessionApiError(
 }
 
 /**
- * Queue a session patch for the sync engine to deliver.
+ * The one write path for clients, projects, tasks and sessions. Every write
+ * lands in exactly one of four places:
  *
- * A local row started offline has its create on the queue, and the patch folds
- * into it. Skipping it, as this used to, let the create replay the stale
- * "running" snapshot on reconnect, so a paused, stopped or discarded timer came
- * back. A local row with no queued create (a draft) is local-only, and an update
- * sent for its id can only fail.
+ * - **Send now.** Online, and nothing is queued for this row. Returns the
+ *   server's response.
+ * - **Queue.** Offline, the server can't be reached, or an earlier write for
+ *   this row is still queued (sending this one first would let the older one
+ *   land last). Returns `null`.
+ * - **Fold into the queued create.** A local row whose create hasn't gone out
+ *   yet. The sync engine merges the patch into the create, or cancels both on
+ *   delete. Sending it directly would hit the server with a local id it has
+ *   never seen ("Invalid task ID"). Returns `null`.
+ * - **Skip.** A local row with no queued create (a draft) exists only on this
+ *   device. Returns `null`.
+ *
+ * Callers apply their own local state change when this returns `null`. That
+ * cannot race the id remap: a remap waits on a network response, and the
+ * caller's continuation runs as a microtask before any of that.
  */
-function queueSessionPatch(id: string, patch: Partial<Session>) {
-  if (!isRemoteId(id) && !getSyncEngine().hasPendingCreate("sessions", id)) return;
-  queueMutation("sessions", "update", id, patch as Record<string, unknown>);
+async function writeEntity<T>(
+  entity: SyncEntity,
+  action: SyncAction,
+  id: string,
+  payload: Record<string, unknown>
+): Promise<T | null> {
+  const engine = getSyncEngine();
+  // The engine may already hold the server id for a row the store still knows
+  // by its local one (the remap reaches the store when the flush ends). A
+  // create for such a row already landed, so it becomes an update.
+  const target = engine.resolveId(entity, id);
+  if (action === "create" && target !== id) action = "update";
+  const queued = engine.hasPending(entity, target);
+
+  if (action !== "create" && !isRemoteId(target) && !queued) return null;
+
+  if (isOnline() && !queued) {
+    try {
+      if (action === "create") {
+        const { id: _localId, ...body } = payload;
+        return (await api[entity].create(body)) as T;
+      }
+      if (action === "update") return (await api[entity].update(target, payload)) as T;
+      return (await api[entity].delete(target)) as T;
+    } catch (error) {
+      // Never reached the server, so nothing was rejected: queue it instead.
+      if (!isNetworkError(error)) throw error;
+    }
+  }
+
+  queueMutation(entity, action, target, payload);
+  return null;
 }
 
 /**
- * Persist a session patch: straight to the server for a remote row while
- * online, otherwise through the sync queue (see `queueSessionPatch`).
+ * Queue a session patch without trying the network first. For writes made from
+ * a path that must not wait on a request (idle detection, unload).
  */
+function queueSessionPatch(id: string, patch: Partial<Session>) {
+  const engine = getSyncEngine();
+  const target = engine.resolveId("sessions", id);
+  if (!isRemoteId(target) && !engine.hasPendingCreate("sessions", target)) return;
+  queueMutation("sessions", "update", target, patch as Record<string, unknown>);
+}
+
+/** Persist a session patch through `writeEntity`. */
 async function persistSessionPatch(id: string, patch: Partial<Session>) {
-  if (isRemoteId(id) && isOnline()) {
-    await api.sessions.update(id, patch);
-    return;
-  }
-  queueSessionPatch(id, patch);
+  await writeEntity("sessions", "update", id, patch as Record<string, unknown>);
 }
 
 function elapsedFor(session: Session) {
@@ -795,13 +839,12 @@ persist((set, get) => ({
       if (existing) return existing;
 
       const payload = { ...c, name: c.name.trim() };
-      if (!isOnline()) {
-        const local = { ...payload, id: uid() } as Client;
+      const local = { ...payload, id: uid() } as Client;
+      const created = await writeEntity<Client>("clients", "create", local.id, { ...payload });
+      if (!created) {
         set({ clients: [...get().clients, local] });
-        queueMutation("clients", "create", local.id, { ...payload });
         return local;
       }
-      const created = await api.clients.create(payload);
       // Race-safe: if server/another path returned a name we already hold, reuse it.
       const again = findClientByNormalizedName(get().clients, created.name);
       if (again && again.id !== created.id) return again;
@@ -820,14 +863,9 @@ persist((set, get) => ({
   updateClient: async (id, updates) => {
     set({ isLoading: true, error: null });
     try {
-      if (!isOnline()) {
-        set({ clients: get().clients.map((c) => c.id === id ? { ...c, ...updates } : c) });
-        queueMutation("clients", "update", id, { ...updates });
-        return get().clients.find((c) => c.id === id) as Client;
-      }
-      const updated = await api.clients.update(id, updates);
-      set({ clients: get().clients.map((c) => c.id === id ? { ...c, ...updated } : c) });
-      return updated;
+      const updated = await writeEntity<Client>("clients", "update", id, { ...updates });
+      set({ clients: get().clients.map((c) => c.id === id ? { ...c, ...(updated ?? updates) } : c) });
+      return updated ?? (get().clients.find((c) => c.id === id) as Client);
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to update client' });
       throw error;
@@ -847,15 +885,7 @@ persist((set, get) => ({
           return next;
         });
 
-      if (!isOnline()) {
-        set({
-          clients: get().clients.filter((c) => c.id !== id),
-          projects: clearProjects(get().projects),
-        });
-        queueMutation("clients", "delete", id, {});
-        return;
-      }
-      await api.clients.delete(id);
+      await writeEntity("clients", "delete", id, {});
       set({
         clients: get().clients.filter((c) => c.id !== id),
         projects: clearProjects(get().projects),
@@ -895,15 +925,10 @@ persist((set, get) => ({
   addProject: async (p) => {
     set({ isLoading: true, error: null });
     try {
-      if (!isOnline()) {
-        const local = { ...p, id: uid() } as Project;
-        set({ projects: [...get().projects, local] });
-        queueMutation("projects", "create", local.id, { ...p });
-        return local;
-      }
-      const created = await api.projects.create(p);
-      set({ projects: [...get().projects, created] });
-      return created;
+      const local = { ...p, id: uid() } as Project;
+      const created = await writeEntity<Project>("projects", "create", local.id, { ...p });
+      set({ projects: [...get().projects, created ?? local] });
+      return created ?? local;
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to create project' });
       throw error;
@@ -915,16 +940,15 @@ persist((set, get) => ({
   updateProject: async (id, patch) => {
     set({ isLoading: true, error: null });
     try {
-      if (!isOnline()) {
+      const updated = await writeEntity<Project>("projects", "update", id, { ...patch });
+      if (!updated) {
         set({
           projects: get().projects.map((p) =>
             p.id === id ? applyProjectClientPatch(p, patch) : p
           ),
         });
-        queueMutation("projects", "update", id, { ...patch });
         return;
       }
-      const updated = await api.projects.update(id, patch);
       // Apply patch first so cleared fields (null clientId / rates) stick when
       // the server response omits them; then layer server fields on top and
       // re-clear client when the patch explicitly unassigned.
@@ -973,12 +997,7 @@ persist((set, get) => ({
   deleteProject: async (id) => {
     set({ isLoading: true, error: null });
     try {
-      if (!isOnline()) {
-        set({ projects: get().projects.filter((p) => p.id !== id) });
-        queueMutation("projects", "delete", id, {});
-        return;
-      }
-      await api.projects.delete(id);
+      await writeEntity("projects", "delete", id, {});
       set({ projects: get().projects.filter((p) => p.id !== id) });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to delete project' });
@@ -992,7 +1011,7 @@ persist((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const now = Date.now();
-      await api.projects.update(id, { archived: true, archivedAt: now, status: "archived" });
+      await writeEntity("projects", "update", id, { archived: true, archivedAt: now, status: "archived" });
       set({
         projects: get().projects.map((p) => (p.id === id ? { ...p, archived: true, archivedAt: now, status: "archived" } : p)),
       });
@@ -1007,7 +1026,7 @@ persist((set, get) => ({
   restoreProject: async (id) => {
     set({ isLoading: true, error: null });
     try {
-      await api.projects.update(id, { archived: false, archivedAt: null, status: "active" });
+      await writeEntity("projects", "update", id, { archived: false, archivedAt: null, status: "active" });
       set({
         projects: get().projects.map((p) => {
           if (p.id === id) {
@@ -1029,23 +1048,11 @@ persist((set, get) => ({
   addTask: async (t) => {
     set({ isLoading: true, error: null });
     try {
-      if (!isOnline()) {
-        const local = {
-          ...t,
-          id: uid(),
-          status: t.status ?? "todo",
-          createdAt: Date.now(),
-        } as Task;
-        set({ tasks: [...get().tasks, local] });
-        queueMutation("tasks", "create", local.id, { ...t, status: t.status ?? "todo" });
-        return local;
-      }
-      const created = await api.tasks.create({
-        ...t,
-        status: t.status ?? "todo",
-      });
-      set({ tasks: [...get().tasks, created] });
-      return created;
+      const body = { ...t, status: t.status ?? "todo" };
+      const local = { ...body, id: uid(), createdAt: Date.now() } as Task;
+      const created = await writeEntity<Task>("tasks", "create", local.id, body);
+      set({ tasks: [...get().tasks, created ?? local] });
+      return created ?? local;
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to create task' });
       throw error;
@@ -1058,14 +1065,9 @@ persist((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const current = get().tasks.find((t) => t.id === id);
-      if (!isOnline()) {
-        set({ tasks: get().tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) });
-        queueMutation("tasks", "update", id, taskUpdatePayload(current, patch));
-        return;
-      }
-      const updated = await api.tasks.update(id, taskUpdatePayload(current, patch));
+      const updated = await writeEntity<Task>("tasks", "update", id, taskUpdatePayload(current, patch));
       set({
-        tasks: get().tasks.map((t) => (t.id === id ? { ...t, ...updated } : t)),
+        tasks: get().tasks.map((t) => (t.id === id ? { ...t, ...(updated ?? patch) } : t)),
       });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to update task' });
@@ -1078,12 +1080,7 @@ persist((set, get) => ({
   deleteTask: async (id) => {
     set({ isLoading: true, error: null });
     try {
-      if (!isOnline()) {
-        set({ tasks: get().tasks.filter((t) => t.id !== id) });
-        queueMutation("tasks", "delete", id, {});
-        return;
-      }
-      await api.tasks.delete(id);
+      await writeEntity("tasks", "delete", id, {});
       set({ tasks: get().tasks.filter((t) => t.id !== id) });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to delete task' });
@@ -1098,7 +1095,7 @@ persist((set, get) => ({
     try {
       const now = Date.now();
       const task = get().tasks.find((t) => t.id === id);
-      await api.tasks.update(id, taskUpdatePayload(task, { archived: true, archivedAt: now }));
+      await writeEntity("tasks", "update", id, taskUpdatePayload(task, { archived: true, archivedAt: now }));
       set({
         tasks: get().tasks.map((t) => (t.id === id ? { ...t, archived: true, archivedAt: now } : t)),
       });
@@ -1114,7 +1111,7 @@ persist((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const task = get().tasks.find((t) => t.id === id);
-      await api.tasks.update(id, taskUpdatePayload(task, { archived: false, archivedAt: null }));
+      await writeEntity("tasks", "update", id, taskUpdatePayload(task, { archived: false, archivedAt: null }));
       set({
         tasks: get().tasks.map((t) => {
           if (t.id === id) {
@@ -1145,11 +1142,13 @@ persist((set, get) => ({
       } else {
         patch.completedAt = null;
       }
-      const updated = await api.tasks.update(id, patch);
+      const updated = await writeEntity<Task>("tasks", "update", id, patch);
+      const local: Partial<Task> =
+        status === "done" ? { status, completedAt: patch.completedAt ?? undefined } : { status };
       set({
         tasks: get().tasks.map((t) => {
           if (t.id === id) {
-            const nextTask = { ...t, ...updated };
+            const nextTask = { ...t, ...(updated ?? local) };
             if (status !== "done") {
               delete nextTask.completedAt;
             }
@@ -1190,13 +1189,9 @@ persist((set, get) => ({
 
       // Offline start must still produce a running timer — the create replays
       // on reconnect like every other entity.
-      const session = isOnline()
-        ? await api.sessions.create(payload)
-        : (() => {
-            const local = normalizeSession({ ...payload, projectId: payload.projectId ?? "", id: uid() });
-            queueMutation("sessions", "create", local.id, { ...payload });
-            return local;
-          })();
+      const local = normalizeSession({ ...payload, projectId: payload.projectId ?? "", id: uid() });
+      const session =
+        (await writeEntity<Session>("sessions", "create", local.id, { ...payload })) ?? local;
 
       const sessionWithEstimate = {
         ...session,
@@ -1321,20 +1316,18 @@ persist((set, get) => ({
 
     void (async () => {
       try {
-        if (isOnline()) {
-          const created = await api.sessions.create({ ...draft, id: undefined });
+        const created = await writeEntity<Session>(
+          "sessions",
+          "create",
+          draft.id,
+          draft as unknown as Record<string, unknown>
+        );
+        if (created) {
           set({
             sessions: get().sessions.map((s) =>
               s.id === draft.id ? { ...draft, ...created } : s
             ),
           });
-        } else {
-          queueMutation(
-            "sessions",
-            "create",
-            draft.id,
-            draft as unknown as Record<string, unknown>
-          );
         }
       } catch (error) {
         set({
@@ -1441,13 +1434,16 @@ persist((set, get) => ({
       await persistSessionPatch(id, patch);
 
       if (draft) {
-        if (isOnline()) {
-          const created = await api.sessions.create({ ...draft, id: undefined });
+        const created = await writeEntity<Session>(
+          "sessions",
+          "create",
+          draft.id,
+          draft as unknown as Record<string, unknown>
+        );
+        if (created) {
           set({
             sessions: get().sessions.map((s) => (s.id === draft.id ? { ...draft, ...created } : s)),
           });
-        } else {
-          queueMutation("sessions", "create", draft.id, draft as unknown as Record<string, unknown>);
         }
       }
     } catch (error) {
@@ -1641,24 +1637,15 @@ persist((set, get) => ({
       let updated: Session = { ...normalized, ...patch };
       if (normalized.taskId && normalized.projectId) {
         const isLocal = !isRemoteId(normalized.id);
-        // A timer started offline already has its create queued. Creating it
-        // directly as well would put the same hours on the server twice, so
-        // replace the queued create with the confirmed row instead.
-        const queuedCreate = isLocal && getSyncEngine().hasPendingCreate("sessions", id);
-        if (!isOnline() || queuedCreate) {
-          // Confirming is the moment the work is banked — never lose it to a
-          // dead network. Replay the create/update when the queue flushes.
-          queueMutation(
-            "sessions",
-            isLocal ? "create" : "update",
-            id,
-            (isLocal ? { ...updated, id: undefined } : patch) as Record<string, unknown>
-          );
-        } else {
-          updated = isLocal
-            ? await api.sessions.create({ ...updated, id: undefined })
-            : await api.sessions.update(id, patch);
-          updated = normalizeSession({ ...updated, state: "confirmed", paused: true, isDraft: false, notes: normalized.notes });
+        // A local row is created now. If its create is already queued (timer
+        // started offline), writeEntity replaces that create instead of making
+        // the row twice. Confirming is the moment the work is banked, so a dead
+        // network queues it rather than failing.
+        const remote = isLocal
+          ? await writeEntity<Session>("sessions", "create", id, { ...updated, id: undefined })
+          : await writeEntity<Session>("sessions", "update", id, patch as Record<string, unknown>);
+        if (remote) {
+          updated = normalizeSession({ ...remote, state: "confirmed", paused: true, isDraft: false, notes: normalized.notes });
         }
       }
       set({
@@ -1719,26 +1706,18 @@ persist((set, get) => ({
     if (!id) return;
     const session = get().sessions.find((s) => s.id === id);
     set({ sessions: get().sessions.filter((s) => s.id !== id), activeSessionId: null });
-    // A timer started offline has its create queued. A delete cancels it;
-    // without one the create replays on reconnect and the timer comes back.
-    if (session && !isRemoteId(id) && getSyncEngine().hasPendingCreate("sessions", id)) {
-      queueMutation("sessions", "delete", id, {});
-      return;
-    }
-    if (session && isRemoteId(id)) {
-      set({ isLoading: true, error: null });
-      try {
-        if (!isOnline()) {
-          queueMutation("sessions", "delete", id, {});
-          return;
-        }
-        await api.sessions.delete(id);
-      } catch (error) {
-        queueMutation("sessions", "delete", id, {});
-        set({ error: error instanceof Error ? error.message : "Failed to discard session" });
-      } finally {
-        set({ isLoading: false });
-      }
+    if (!session) return;
+    // A timer started offline has its create queued; the delete cancels it.
+    // Without that the create replays on reconnect and the timer comes back.
+    set({ isLoading: true, error: null });
+    try {
+      await writeEntity("sessions", "delete", id, {});
+    } catch (error) {
+      // The row is already gone from the screen; keep retrying the delete.
+      if (isRemoteId(id)) queueMutation("sessions", "delete", id, {});
+      set({ error: error instanceof Error ? error.message : "Failed to discard session" });
+    } finally {
+      set({ isLoading: false });
     }
   },
 
@@ -1807,11 +1786,8 @@ persist((set, get) => ({
       // Local-only and offline rows still have to be closed locally, or the row
       // stays "running" with no endedAt and gets re-adopted as active on reload.
       let updated = normalizeSession({ ...normalized, ...patch });
-      if (isRemoteId(id) && isOnline()) {
-        updated = normalizeSession({ ...(await api.sessions.update(id, patch)) });
-      } else {
-        queueSessionPatch(id, patch);
-      }
+      const remote = await writeEntity<Session>("sessions", "update", id, patch as Record<string, unknown>);
+      if (remote) updated = normalizeSession({ ...remote });
 
       set({
         sessions: get().sessions.map((s) => (s.id === id ? updated : s)),
@@ -1830,9 +1806,11 @@ persist((set, get) => ({
   adjustSessionDuration: async (id, seconds) => {
     set({ isLoading: true, error: null });
     try {
-      const updated = await api.sessions.update(id, { durationSeconds: seconds });
+      const updated = await writeEntity<Session>("sessions", "update", id, { durationSeconds: seconds });
       set({
-        sessions: get().sessions.map((s) => (s.id === id ? updated : s)),
+        sessions: get().sessions.map((s) =>
+          s.id === id ? (updated ?? { ...s, durationSeconds: seconds }) : s
+        ),
       });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to adjust session' });
@@ -1899,14 +1877,13 @@ persist((set, get) => ({
         updatedAt: Date.now(),
       };
 
-      if (!isOnline()) {
-        const local = normalizeSession({ ...payload, id: uid() });
+      const local = normalizeSession({ ...payload, id: uid() });
+      const created = await writeEntity<Session>("sessions", "create", local.id, { ...payload });
+      if (!created) {
         set({ sessions: [...get().sessions, local] });
-        queueMutation("sessions", "create", local.id, { ...payload });
         return local;
       }
 
-      const created = await api.sessions.create(payload);
       const session = normalizeSession({
         ...created,
         state: "confirmed",
@@ -1996,10 +1973,10 @@ persist((set, get) => ({
       // Local-only ids must be created on the server (same as confirmSession),
       // otherwise edits only live in memory and vanish after restart.
       if (!isRemoteId(id)) {
-        // With a create already queued, replace it rather than creating the
-        // row a second time directly.
-        if (isOnline() && !getSyncEngine().hasPendingCreate("sessions", id)) {
-          const created = await api.sessions.create({ ...patch, id: undefined });
+        // With a create already queued, writeEntity replaces it rather than
+        // creating the row a second time.
+        const created = await writeEntity<Session>("sessions", "create", id, { ...patch });
+        if (created) {
           const session = normalizeSession({
             ...created,
             ...patch,
@@ -2010,18 +1987,15 @@ persist((set, get) => ({
         }
         const updated = normalizeSession({ ...existing, ...patch, id });
         set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
-        queueMutation("sessions", "create", id, { ...patch });
         return updated;
       }
 
-      if (!isOnline()) {
+      const remote = await writeEntity<Session>("sessions", "update", id, { ...patch });
+      if (!remote) {
         const updated = normalizeSession({ ...existing, ...patch, id });
         set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
-        queueMutation("sessions", "update", id, { ...patch });
         return updated;
       }
-
-      const remote = await api.sessions.update(id, patch);
       // Trust what the server actually stored — overlaying `patch` last hid
       // partial writes (e.g. startedAt only in JSONB) until the next reload.
       const session = normalizeSession({
@@ -2213,12 +2187,12 @@ persist((set, get) => ({
     const now = Date.now();
     await Promise.all([
       ...tasksToArchive.map((task) =>
-        api.tasks.update(task.id, taskUpdatePayload(task, { archived: true, archivedAt: now })).catch((error) => {
+        writeEntity("tasks", "update", task.id, taskUpdatePayload(task, { archived: true, archivedAt: now })).catch((error) => {
           console.error(`Failed to archive task ${task.id}:`, error);
         })
       ),
       ...projectsToArchive.map((project) =>
-        api.projects.update(project.id, { archived: true, archivedAt: now, status: "archived" }).catch((error) => {
+        writeEntity("projects", "update", project.id, { archived: true, archivedAt: now, status: "archived" }).catch((error) => {
           console.error(`Failed to archive project ${project.id}:`, error);
         })
       )

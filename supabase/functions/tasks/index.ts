@@ -10,6 +10,7 @@ import {
   readJsonBody,
   publicErrorMessage,
 } from '../_shared/validators.ts';
+import { fetchAllPages } from '../_shared/paging.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
@@ -56,26 +57,26 @@ serve(async (req) => {
           });
         }
         
-        let query = supabase
-          .from('tasks')
-          .select('*')
-          .eq('user_id', user.id);
-        
         const projectId = url.searchParams.get('projectId');
-        if (projectId && validateUUID(projectId)) {
-          query = query.eq('project_id', projectId);
-        }
-        
         const status = url.searchParams.get('status');
-        if (status && ['todo', 'doing', 'done'].includes(status)) {
-          query = query.filter('data->>status', 'eq', status);
-        }
-        
-        const { data, error } = await query.order('created_at', { ascending: false });
-        
-        if (error) throw error;
-        
-        return new Response(JSON.stringify({ tasks: (data || []).map(formatEntityResponse) }), {
+
+        // Paged: a single request stops at max_rows (1000).
+        const data = await fetchAllPages((from, to) => {
+          let query = supabase
+            .from('tasks')
+            .select('*')
+            .eq('user_id', user.id);
+          if (projectId && validateUUID(projectId)) query = query.eq('project_id', projectId);
+          if (status && ['todo', 'doing', 'done'].includes(status)) {
+            query = query.filter('data->>status', 'eq', status);
+          }
+          return query
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to);
+        });
+
+        return new Response(JSON.stringify({ tasks: data.map(formatEntityResponse) }), {
           headers: jsonHeaders,
         });
       }

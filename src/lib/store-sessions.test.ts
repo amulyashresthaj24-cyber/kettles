@@ -52,6 +52,9 @@ vi.mock("./sync-engine", () => ({
     enqueue: (op: Queued) => queued.push(op),
     hasPendingCreate: (entity: string, entityId: string) =>
       queued.some((q) => q.entity === entity && q.entityId === entityId && q.action === "create"),
+    hasPending: (entity: string, entityId: string) =>
+      queued.some((q) => q.entity === entity && q.entityId === entityId),
+    resolveId: (_entity: string, entityId: string) => entityId,
     getDeadLetters: () => [],
     getPendingUpdates: () => new Map(),
     getPendingCreates: () => new Map(),
@@ -70,9 +73,18 @@ const REMOTE_ID = "11111111-2222-3333-4444-555555555555";
 let apiCalls: Array<{ method: string; id?: string; payload?: unknown }> = [];
 /** What `api.sessions.list` returns. */
 let remoteSessions: Session[] = [];
+/** Session writes fail the way `edgeFunction` does when the server can't be reached. */
+let apiNetworkDown = false;
+
+function networkError() {
+  const error = new Error("Can't reach the server");
+  error.name = "NetworkError";
+  return error;
+}
 
 vi.mock("./supabase", () => ({
   GoogleCalendarReconnectError: class extends Error {},
+  isNetworkError: (error: unknown) => error instanceof Error && error.name === "NetworkError",
   getAppOrigin: () => "http://localhost:3000",
   api: {
     sessions: {
@@ -82,6 +94,7 @@ vi.mock("./supabase", () => ({
       },
       update: async (id: string, payload: Record<string, unknown>) => {
         apiCalls.push({ method: "update", id, payload });
+        if (apiNetworkDown) throw networkError();
         return { id, ...payload };
       },
       delete: async (id: string) => {
@@ -90,7 +103,20 @@ vi.mock("./supabase", () => ({
       },
       list: async () => ({ sessions: remoteSessions }),
     },
-    tasks: { create: async () => ({}), update: async (id: string) => ({ id }), delete: async () => ({}) },
+    tasks: {
+      create: async (payload: Record<string, unknown>) => {
+        apiCalls.push({ method: "tasks.create", payload });
+        return { ...payload, id: REMOTE_ID };
+      },
+      update: async (id: string, payload: Record<string, unknown>) => {
+        apiCalls.push({ method: "tasks.update", id, payload });
+        return { id, ...payload };
+      },
+      delete: async (id: string) => {
+        apiCalls.push({ method: "tasks.delete", id });
+        return { success: true };
+      },
+    },
     projects: { create: async () => ({}), update: async (id: string) => ({ id }), delete: async () => ({}) },
     clients: { create: async () => ({}), update: async (id: string) => ({ id }), delete: async () => ({}) },
     profile: { get: async () => null, upsert: async () => ({}) },
@@ -134,6 +160,7 @@ beforeEach(() => {
   queued.length = 0;
   apiCalls = [];
   remoteSessions = [];
+  apiNetworkDown = false;
   vi.useRealTimers();
   useApp.setState({ sessions: [], activeSessionId: null, tasks: [], projects: [], error: null });
   seedTask();
@@ -529,5 +556,90 @@ describe("local id invariant", () => {
     // it"). If uid() ever reached 20 chars, local rows would be sent to the
     // edge function as updates and 404 straight back out of the store.
     for (let i = 0; i < 2000; i++) expect(uid().length).toBeLessThan(20);
+  });
+});
+
+// ─── Shared write path ───────────────────────────────────────────────────────
+
+describe("writeEntity", () => {
+  const taskWrites = (id: string) => queued.filter((q) => q.entity === "tasks" && q.entityId === id);
+
+  it("folds an edit into the queued create of a task made offline", async () => {
+    // The reported bug: edited right after reconnecting, before the create was
+    // sent, the update went out with the local id and the server rejected it
+    // with "Invalid task ID".
+    online = false;
+    const task = await useApp.getState().addTask({ title: "Draft", projectId: PROJECT_ID } as never);
+    online = true;
+
+    await useApp.getState().updateTask(task.id, { title: "Renamed" });
+
+    expect(apiCalls.filter((c) => c.method === "tasks.update")).toHaveLength(0);
+    expect(taskWrites(task.id).at(-1)).toEqual(
+      expect.objectContaining({ action: "update", payload: expect.objectContaining({ title: "Renamed" }) })
+    );
+    expect(useApp.getState().tasks.find((t) => t.id === task.id)?.title).toBe("Renamed");
+  });
+
+  it("cancels the queued create when an offline task is deleted online", async () => {
+    online = false;
+    const task = await useApp.getState().addTask({ title: "Draft", projectId: PROJECT_ID } as never);
+    online = true;
+
+    await useApp.getState().deleteTask(task.id);
+
+    expect(apiCalls.filter((c) => c.method === "tasks.delete")).toHaveLength(0);
+    expect(taskWrites(task.id).at(-1)?.action).toBe("delete");
+  });
+
+  it("skips the server for a local row with nothing queued", async () => {
+    useApp.setState({
+      tasks: [{ id: "local-only", title: "Mine", projectId: PROJECT_ID, status: "todo", tags: [], createdAt: 1 } as never],
+    });
+
+    await useApp.getState().updateTask("local-only", { title: "Still mine" });
+
+    expect(apiCalls).toHaveLength(0);
+    expect(queued).toHaveLength(0);
+    expect(useApp.getState().tasks[0].title).toBe("Still mine");
+  });
+
+  it("queues behind an earlier queued write instead of overtaking it", async () => {
+    queued.push({ entity: "tasks", action: "update", entityId: REMOTE_ID, payload: { title: "Older" } });
+    useApp.setState({
+      tasks: [{ id: REMOTE_ID, title: "Older", projectId: PROJECT_ID, status: "todo", tags: [], createdAt: 1 } as never],
+    });
+
+    await useApp.getState().updateTask(REMOTE_ID, { title: "Newer" });
+
+    expect(apiCalls).toHaveLength(0);
+    expect(taskWrites(REMOTE_ID).at(-1)?.payload).toEqual(expect.objectContaining({ title: "Newer" }));
+  });
+
+  it("archives a task while offline instead of failing", async () => {
+    useApp.setState({
+      tasks: [{ id: REMOTE_ID, title: "Done", projectId: PROJECT_ID, status: "done", tags: [], createdAt: 1 } as never],
+    });
+    online = false;
+
+    await useApp.getState().archiveTask(REMOTE_ID);
+
+    expect(useApp.getState().tasks[0].archived).toBe(true);
+    expect(taskWrites(REMOTE_ID).at(-1)?.payload).toEqual(expect.objectContaining({ archived: true }));
+  });
+
+  it("queues a write the server never answered instead of reporting an error", async () => {
+    // Captive portal or Supabase outage: navigator.onLine is still true.
+    await useApp.getState().startSession(TASK_ID);
+    const id = active().id;
+    apiNetworkDown = true;
+
+    await useApp.getState().pauseSession();
+
+    expect(active().state).toBe("paused");
+    expect(useApp.getState().error).toBeNull();
+    expect(queued).toContainEqual(
+      expect.objectContaining({ entity: "sessions", action: "update", entityId: id })
+    );
   });
 });

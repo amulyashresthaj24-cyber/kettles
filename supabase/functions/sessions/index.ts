@@ -9,6 +9,7 @@ import {
   readJsonBody,
   publicErrorMessage,
 } from '../_shared/validators.ts';
+import { fetchAllPages } from '../_shared/paging.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
@@ -66,31 +67,27 @@ serve(async (req) => {
           });
         }
         
-        let query = supabase
-          .from('sessions')
-          .select('*')
-          .eq('user_id', user.id);
-        
         const taskId = url.searchParams.get('taskId');
-        if (taskId && validateUUID(taskId)) {
-          query = query.eq('task_id', taskId);
-        }
-        
         const projectId = url.searchParams.get('projectId');
-        if (projectId && validateUUID(projectId)) {
-          query = query.eq('project_id', projectId);
-        }
-        
         const activeOnly = url.searchParams.get('active') === 'true';
-        if (activeOnly) {
-          query = query.is('ended_at', null);
-        }
-        
-        const { data, error } = await query.order('started_at', { ascending: false });
-        
-        if (error) throw error;
-        
-        return new Response(JSON.stringify({ sessions: (data || []).map(formatEntityResponse) }), {
+
+        // Paged: a single request stops at max_rows (1000), and past that
+        // older sessions silently dropped out of reports.
+        const data = await fetchAllPages((from, to) => {
+          let query = supabase
+            .from('sessions')
+            .select('*')
+            .eq('user_id', user.id);
+          if (taskId && validateUUID(taskId)) query = query.eq('task_id', taskId);
+          if (projectId && validateUUID(projectId)) query = query.eq('project_id', projectId);
+          if (activeOnly) query = query.is('ended_at', null);
+          return query
+            .order('started_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to);
+        });
+
+        return new Response(JSON.stringify({ sessions: data.map(formatEntityResponse) }), {
           headers: jsonHeaders,
         });
       }

@@ -18,16 +18,29 @@ type ApiCall = { entity: string; action: string; id?: string; payload?: unknown 
 const calls: ApiCall[] = [];
 let createdIdFor: (entity: string) => string = (e) => `remote-${e}`;
 let failEntities = new Set<string>();
+/** Every call fails the way `edgeFunction` does when the server can't be reached. */
+let networkDown = false;
+/** When set, a create waits on it: the request is on the wire until released. */
+let createGate: Promise<void> | null = null;
+
+function networkError() {
+  const error = new Error("Can't reach the server");
+  error.name = "NetworkError";
+  return error;
+}
 
 function entityApi(entity: string) {
   return {
     create: async (payload: Record<string, unknown>) => {
       calls.push({ entity, action: "create", payload });
+      if (createGate) await createGate;
+      if (networkDown) throw networkError();
       if (failEntities.has(entity)) throw new Error(`boom ${entity}`);
       return { id: createdIdFor(entity) };
     },
     update: async (id: string, payload: Record<string, unknown>) => {
       calls.push({ entity, action: "update", id, payload });
+      if (networkDown) throw networkError();
       if (failEntities.has(entity)) throw new Error(`boom ${entity}`);
       return { id };
     },
@@ -160,7 +173,7 @@ describe("SyncEngine.enqueue collapsing", () => {
     expect(queue[0].payload).toEqual({ name: "B" });
   });
 
-  it("keeps a delete for an entity that already exists remotely", () => {
+  it("keeps a delete for a remote entity and drops its queued update", () => {
     engine.enqueue({
       entity: "clients",
       action: "update",
@@ -174,8 +187,10 @@ describe("SyncEngine.enqueue collapsing", () => {
       payload: {},
     });
 
+    // Deletes run first in a batch, so a surviving update would 404 against
+    // the deleted row and burn its retries.
     const queue = queueOf(engine);
-    expect(queue.map((q) => q.action)).toEqual(["update", "delete"]);
+    expect(queue.map((q) => q.action)).toEqual(["delete"]);
   });
 
   it("does not collapse across different entities or ids", () => {
@@ -545,5 +560,102 @@ describe("SyncEngine dead letters", () => {
     engine.discardDeadLetter(dead.id);
     expect(engine.getDeadLetters()).toHaveLength(0);
     expect(engine.getStatus()).toBe("idle");
+  });
+});
+
+describe("SyncEngine when the server can't be reached", () => {
+  let engine: ReturnType<typeof getSyncEngine>;
+
+  beforeEach(() => {
+    online = false;
+    calls.length = 0;
+    createdIdFor = (e) => `remote-${e}`;
+    failEntities = new Set();
+    networkDown = true;
+    engine = getSyncEngine();
+    engine.clear();
+    engine.setOwner(TEST_ACCOUNT);
+  });
+
+  afterEach(() => {
+    networkDown = false;
+  });
+
+  it("keeps every operation without spending retries", async () => {
+    // A long outage used to dead-letter the whole queue after five ticks.
+    engine.enqueue({ entity: "tasks", action: "create", entityId: "local-t", payload: { title: "A" } });
+    engine.enqueue({ entity: "clients", action: "update", entityId: "remote-c", payload: { name: "B" } });
+    online = true;
+
+    for (let i = 0; i < 6; i++) await engine.flush();
+
+    expect(engine.getDeadLetters()).toHaveLength(0);
+    const queue = queueOf(engine);
+    expect(queue).toHaveLength(2);
+    expect(queue.every((op) => op.retries === 0)).toBe(true);
+  });
+
+  it("stops the batch at the first unreachable request", async () => {
+    engine.enqueue({ entity: "clients", action: "update", entityId: "remote-c", payload: { name: "B" } });
+    engine.enqueue({ entity: "tasks", action: "update", entityId: "remote-t", payload: { title: "A" } });
+    online = true;
+
+    await engine.flush();
+
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("SyncEngine writes made while a create is on the wire", () => {
+  let engine: ReturnType<typeof getSyncEngine>;
+  let release: () => void = () => {};
+
+  beforeEach(() => {
+    online = false;
+    calls.length = 0;
+    createdIdFor = (e) => `remote-${e}`;
+    failEntities = new Set();
+    createGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    engine = getSyncEngine();
+    engine.clear();
+    engine.setOwner(TEST_ACCOUNT);
+  });
+
+  afterEach(() => {
+    createGate = null;
+  });
+
+  it("sends an edit made mid-create to the server id instead of losing it", async () => {
+    // Folding into a create that is already sent drops the edit: the request
+    // body is gone, and the create leaves the queue when it lands.
+    engine.enqueue({ entity: "tasks", action: "create", entityId: "local-t", payload: { title: "A" } });
+    online = true;
+    const flushing = engine.flush();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+
+    engine.enqueue({ entity: "tasks", action: "update", entityId: "local-t", payload: { title: "B" } });
+    release();
+    await flushing;
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+
+    expect(calls[1]).toMatchObject({ action: "update", id: "remote-tasks", payload: { title: "B" } });
+    expect(engine.resolveId("tasks", "local-t")).toBe("remote-tasks");
+    expect(queueOf(engine)).toHaveLength(0);
+  });
+
+  it("deletes the created row when the delete arrives mid-create", async () => {
+    engine.enqueue({ entity: "tasks", action: "create", entityId: "local-t", payload: { title: "A" } });
+    online = true;
+    const flushing = engine.flush();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+
+    engine.enqueue({ entity: "tasks", action: "delete", entityId: "local-t", payload: {} });
+    release();
+    await flushing;
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+
+    expect(calls[1]).toMatchObject({ action: "delete", id: "remote-tasks" });
   });
 });
