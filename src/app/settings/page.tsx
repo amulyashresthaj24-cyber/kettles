@@ -699,12 +699,11 @@ function SettingsContent() {
                         </div>
                       </div>
                     </div>
-                    <figure aria-label="Analog timer preview" className={cn(
-                      "flex min-h-[120px] flex-col justify-between gap-md border p-md font-mono",
-                      currentTheme === "dark"
-                        ? "border-[#737F8A] bg-[#0B1B2C] text-[#D3DCE1]"
-                        : "border-[#6B7883] bg-[#D3DCE1] text-[#0B1B2C]"
-                    )}>
+                    <figure
+                      aria-label="Analog timer preview"
+                      data-analog-preview
+                      className="flex min-h-[120px] flex-col justify-between gap-md border border-[var(--lcd-preview-border)] bg-[var(--lcd-screen)] p-md font-mono text-[var(--lcd-ink)]"
+                    >
                       <figcaption className="flex items-center justify-between gap-sm text-[11px]">
                         <span className="flex items-center gap-1.5">
                           <span aria-hidden="true" className="h-4 w-4 bg-current" style={{ mask: "url(/images/kettlesicon-ink.svg) center / contain no-repeat" }} />

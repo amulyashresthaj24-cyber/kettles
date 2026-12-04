@@ -1,10 +1,19 @@
-[data-analog] {
+[data-analog],
+[data-analog-preview] {
   --lcd-screen: #D3DCE1;
   --lcd-ink: #0B1B2C;
 }
-[data-theme="dark"][data-analog] {
+[data-theme="dark"][data-analog],
+[data-theme="dark"] [data-analog-preview] {
   --lcd-screen: #0B1B2C;
   --lcd-ink: #D3DCE1;
+}
+
+[data-analog-preview] {
+  --lcd-preview-border: #6B7883;
+}
+[data-theme="dark"] [data-analog-preview] {
+  --lcd-preview-border: #737F8A;
 }
 
 /* The source silhouette backs the ink, keeping it legible on any wallpaper. */
