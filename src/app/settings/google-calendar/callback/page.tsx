@@ -75,7 +75,7 @@ export default function GoogleCalendarCallbackPage() {
         <button
           type="button"
           onClick={() => router.replace("/settings")}
-          className="rounded-lg px-lg py-sm text-[13px] font-medium text-white"
+          className="rounded-lg px-lg py-sm text-[13px] font-medium text-[var(--on-accent)]"
           style={{ background: "var(--accent)" }}
         >
           Back to Settings

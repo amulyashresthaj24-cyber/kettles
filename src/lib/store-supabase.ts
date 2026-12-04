@@ -68,6 +68,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   autoBreakEnabled: false,
   autoPauseOnIdleEnabled: true,
   activeMascot: "kettle",
+  analogMascot: "cat",
   mascotAnimationFrequency: "normal",
   mascotDefaultAnimation: "waiting",
   petBreakRemindersEnabled: false,

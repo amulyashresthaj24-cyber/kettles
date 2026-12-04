@@ -15,7 +15,10 @@ import {
   CheckCircle,
 } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
+import { PetSprite } from "@/components/PetSprite";
 import { readCustomMascot } from "@/lib/mascot-custom";
+import { cn } from "@/lib/utils";
+import { resolvePetMascot, useAnalog } from "@/lib/use-analog";
 import { formatDuration, formatHMS, formatMinSec, formatMSS, formatWallTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -145,6 +148,7 @@ function buildSessionReflection({
 }
 
 export default function TimerPage() {
+  const analog = useAnalog();
   const router = useRouter();
   const user = useApp((s) => s.user);
   const tasks = useApp((s) => s.tasks);
@@ -587,7 +591,7 @@ export default function TimerPage() {
                 className="h-9 rounded-full px-5 text-[13px] font-medium transition-colors"
                 style={{
                   background: !estimateMin || Number(estimateMin) <= 0 ? "var(--accent)" : "var(--surface-raised)",
-                  color: !estimateMin || Number(estimateMin) <= 0 ? "var(--text-primary)" : "var(--text-secondary)",
+                  color: !estimateMin || Number(estimateMin) <= 0 ? "var(--accent-label, var(--text-primary))" : "var(--text-secondary)",
                 }}
               >
                 Open
@@ -597,7 +601,7 @@ export default function TimerPage() {
                   key={m}
                   onClick={() => setEstimateMin(estimateMin === String(m) ? "" : String(m))}
                   className="h-9 rounded-full px-5 text-[13px] font-medium transition-colors"
-                  style={{ background: estimateMin === String(m) ? "var(--accent)" : "var(--surface-raised)", color: estimateMin === String(m) ? "var(--text-primary)" : "var(--text-secondary)" }}
+                  style={{ background: estimateMin === String(m) ? "var(--accent)" : "var(--surface-raised)", color: estimateMin === String(m) ? "var(--accent-label, var(--text-primary))" : "var(--text-secondary)" }}
                 >
                   {m}m
                 </button>
@@ -777,7 +781,7 @@ export default function TimerPage() {
             project={activeProject}
             billable={session.billable}
             projects={projects}
-            activeMascot={preferences?.activeMascot || "kettle"}
+            activeMascot={resolvePetMascot(analog, preferences)}
             totalLoggedSeconds={
               sessions
                 .filter((item) => item.taskId === session.taskId && (item.state ?? "confirmed") === "confirmed")
@@ -833,6 +837,25 @@ export default function TimerPage() {
 }
 
 function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: { elapsed: number; estimateSec: number; remaining: number | null; isOvertime: boolean; isPaused: boolean }) {
+  const analog = useAnalog();
+  if (analog && !isPaused) {
+    const seconds = estimateSec === 0 ? elapsed : isOvertime ? elapsed - estimateSec : remaining ?? 0;
+    return (
+      <div className="z-10 flex flex-col items-center gap-2">
+        <span className={cn("relative font-mono text-[56px] font-semibold leading-none tabular-nums",
+          isOvertime ? "lcd-overtime bg-accent text-[var(--on-accent)]" : "text-text-primary")}>
+          <span aria-hidden="true" className="pointer-events-none absolute inset-0 text-right text-[var(--lcd-ghost)]">88:88:88</span>
+          <span className="relative">{formatHMS(seconds)}</span>
+        </span>
+        <span className="text-[14px] font-medium text-text-muted">
+          {estimateSec === 0 ? "Counting up · No estimate set" : isOvertime ? "Over" : "left"}
+        </span>
+        {estimateSec > 0 && <span className="text-[13px] text-text-faint">
+          {formatMinSec(elapsed)} {isOvertime ? "total" : "worked"} · {Math.round(estimateSec / 60)}m planned
+        </span>}
+      </div>
+    );
+  }
   if (isPaused) {
     return (
       <div className="z-10 flex flex-col items-center gap-2 text-center">
@@ -959,16 +982,15 @@ function FinishOverlay(props: {
 }) {
   const [finishNote, setFinishNote] = useState("");
 
-  // "sprite2" is a legacy persisted id for the female mascot.
-  const isFemale = props.activeMascot === "female" || props.activeMascot === "sprite2";
+  const isFemale = props.activeMascot === "female";
   const customSheet = useCustomMascotSheet(props.activeMascot);
-  const mascotKind = isFemale ? "female" : "kettle";
+  const mascotKind = isFemale ? "female" : props.activeMascot === "cat" ? "cat" : "kettle";
   const jumpClass = isFemale ? "animate-pet-jump-female" : "animate-pet-jump-kettle";
   const jumpScale = customSheet ? "scale-[0.55]" : isFemale ? "scale-[0.75]" : "scale-[0.55]";
 
   if (props.savedDraft) {
     return (
-      <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col items-center gap-4 rounded-2xl p-6 text-center shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+      <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col items-center gap-4 rounded-lg p-6 text-center shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
         <h3 className="text-[18px] font-semibold text-text-primary">Saved to Draft Work Log</h3>
         <p className="text-[13px] text-text-muted">Confirm it later before it counts in reports.</p>
         <Button variant="primary" onClick={() => window.location.reload()}>Start another session</Button>
@@ -998,12 +1020,12 @@ function FinishOverlay(props: {
   );
 
   return (
-    <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col gap-5 rounded-2xl p-6 shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+    <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col gap-5 rounded-lg p-6 shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
       <div className="relative flex items-center justify-center -mb-6 overflow-visible" aria-hidden>
         <div className="pet-stage pointer-events-none" data-mascot={mascotKind}>
-          <div
+          <PetSprite
             className={`${jumpClass} transform ${jumpScale} origin-bottom`}
-            style={customSheet ? { backgroundImage: `url("${customSheet}")` } : undefined}
+            sheet={mascotKind === "cat" ? "/pet/assets/analog-cat.png" : customSheet || (isFemale ? "/pet/assets/sprite-2-v2.clean.webp" : "/pet/assets/spritesheet.orig.webp")}
           />
           <div className="pet-shadow" />
         </div>
@@ -1069,7 +1091,7 @@ function FinishOverlay(props: {
         {props.notes.length > 0 && (
           <div className="max-h-[100px] overflow-y-auto flex flex-col gap-1.5 mb-1.5">
             {props.notes.map((note) => (
-              <div key={note.id} className="group flex items-center justify-between rounded bg-surface px-2.5 py-1.5 text-[12px] border border-border-subtle">
+              <div key={note.id} className="group flex items-center justify-between rounded-xs bg-surface px-2.5 py-1.5 text-[12px] border border-border-subtle">
                 <span className="text-text-secondary truncate">{note.text}</span>
                 <button
                   type="button"
@@ -1221,7 +1243,7 @@ function QuickPick({ tasks, projects, onStart }: { tasks: Task[]; projects: Proj
                 <span className="flex-1 truncate text-[14px] text-text-primary">{t.title}</span>
                 {t.estimateMinutes && <span className="text-[11px] text-text-faint tabular-nums">{t.estimateMinutes}m</span>}
                 <span className="text-[12px] text-text-muted">{proj?.name}</span>
-                <button onClick={() => onStart(t)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium opacity-0 transition-all group-hover:opacity-100" style={{ background: "var(--accent)", color: "var(--text-primary)" }}><Lightning size={11} />Start</button>
+                <button onClick={() => onStart(t)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium opacity-0 transition-all group-hover:opacity-100" style={{ background: "var(--accent)", color: "var(--accent-label, var(--text-primary))" }}><Lightning size={11} />Start</button>
               </div>
               {i < tasks.length - 1 && <div className="mx-5 h-px" style={{ background: "var(--border-subtle)" }} />}
             </div>
@@ -1358,11 +1380,10 @@ function AlarmModal({
   // Visual surface only — alarm audio and pet signals are owned by
   // DesktopShell, which keeps ringing until the alarm state clears.
   const preferences = useApp((s) => s.preferences);
-  const activeMascot = preferences?.activeMascot || "kettle";
-  // "sprite2" is a legacy persisted id for the female mascot.
-  const isFemale = activeMascot === "female" || activeMascot === "sprite2";
+  const activeMascot = resolvePetMascot(useAnalog(), preferences);
+  const isFemale = activeMascot === "female";
   const customSheet = useCustomMascotSheet(activeMascot);
-  const mascotKind = isFemale ? "female" : "kettle";
+  const mascotKind = isFemale ? "female" : activeMascot === "cat" ? "cat" : "kettle";
   const jumpClass = isFemale ? "animate-pet-jump-female" : "animate-pet-jump-kettle";
   const jumpScale = customSheet ? "scale-[0.6]" : isFemale ? "scale-[0.85]" : "scale-[0.6]";
 
@@ -1373,9 +1394,9 @@ function AlarmModal({
 
         <div className="relative flex items-center justify-center -mb-8 mt-2 overflow-visible">
           <div className="pet-stage pointer-events-none" data-mascot={mascotKind}>
-            <div
+            <PetSprite
               className={`${jumpClass} transform ${jumpScale} origin-bottom`}
-              style={customSheet ? { backgroundImage: `url("${customSheet}")` } : undefined}
+              sheet={mascotKind === "cat" ? "/pet/assets/analog-cat.png" : customSheet || (isFemale ? "/pet/assets/sprite-2-v2.clean.webp" : "/pet/assets/spritesheet.orig.webp")}
             />
             <div className="pet-shadow" />
           </div>

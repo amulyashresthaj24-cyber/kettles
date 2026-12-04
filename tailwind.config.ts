@@ -64,17 +64,18 @@ export default {
         },
       },
       borderRadius: {
-        xs: "4px",
-        sm: "6px",
+        xs: "var(--radius-xs)",
+        sm: "var(--radius-sm)",
         // 8px was the de-facto control radius across button/input/badge, but
         // only ever as an arbitrary rounded-[8px]. Name it.
-        control: "8px",
-        md: "12px",
-        lg: "16px",
-        xl: "20px",
-        full: "9999px",
+        control: "var(--radius-control)",
+        md: "var(--radius-md)",
+        lg: "var(--radius-lg)",
+        xl: "var(--radius-xl)",
+        full: "var(--radius-full)",
       },
       boxShadow: {
+        "elevation-small": "var(--elevation-small)",
         "elevation-1": "var(--elevation-1)",
         "elevation-2": "var(--elevation-2)",
         "elevation-3": "var(--elevation-3)",

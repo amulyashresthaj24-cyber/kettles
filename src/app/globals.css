@@ -1,8 +1,35 @@
+@import "../../public/pet/globals.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
+
+  --nf-highlight: rgba(51,133,255,0.4);
+  --nf-divider: rgba(51,133,255,0.18);
+  --nf-halo: rgba(0,102,255,0.06);
+  --drag-shadow: drop-shadow(0 16px 40px rgba(0,0,0,0.18));
+  --kettle-shadow: drop-shadow(0 4px 14px rgba(51,133,255,0.2));
+  --lost-kettle-halo: rgba(0,102,255,0.12);
+  --lost-kettle-shadow: drop-shadow(0 8px 24px rgba(0,102,255,0.28)) drop-shadow(0 2px 6px rgba(0,102,255,0.15));
+  --task-active-shadow: 0 4px 16px rgba(2,86,214,0.08);
+  --task-hover-shadow: 0 4px 16px rgba(0,0,0,0.06);
+  --urgency-high: #f59e0b;
+  --urgency-low: rgba(98,102,109,0.4);
+  --completed-wash: rgba(16,185,129,0.12);
+  --completed-line: rgba(16,185,129,0.2);
+  --queued-wash: rgba(148,163,184,0.12);
+  --queued-line: rgba(148,163,184,0.35);
+  --doing-wash: rgba(251,191,36,0.08);
+  --doing-line: rgba(251,191,36,0.4);
+  --done-wash: rgba(52,211,153,0.08);
+  --done-line: rgba(52,211,153,0.35);
+  --brand-highlight: #85c2ff;
+  --elevation-small: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --task-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  --brand-halo: rgba(59,130,246,0.15);
+  --brand-halo-soft: rgba(59,130,246,0.1);
 
   /* Backgrounds */
   --base: #eef1f6;
@@ -129,6 +156,15 @@
   --label-weight: 500;
   --label-line-height: 1.4;
 
+  --on-accent: #fff;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-control: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
   color-scheme: light;
 }
 
@@ -179,7 +215,89 @@
   --elevation-4: 0 16px 48px hsl(var(--shadow-color) / 0.65),
                  0 4px 12px hsl(var(--shadow-color) / 0.45);
 
+  --on-accent: #fff;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-control: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
   color-scheme: dark;
+}
+
+[data-analog] {
+  --nf-highlight: var(--border);
+  --nf-divider: var(--border-subtle);
+  --nf-halo: transparent;
+  --drag-shadow: none;
+  --kettle-shadow: none;
+  --lost-kettle-halo: transparent;
+  --lost-kettle-shadow: none;
+  --task-active-shadow: var(--elevation-2);
+  --task-hover-shadow: var(--elevation-2);
+  --urgency-high: var(--lcd-ink);
+  --urgency-low: var(--text-muted);
+  --completed-wash: var(--surface-mid);
+  --completed-line: var(--border-subtle);
+  --queued-wash: var(--surface-mid);
+  --queued-line: var(--border);
+  --doing-wash: var(--surface-mid);
+  --doing-line: var(--border);
+  --done-wash: var(--surface-mid);
+  --done-line: var(--border);
+  --brand-highlight: var(--lcd-ink);
+  --elevation-small: var(--elevation-1);
+  --task-shadow: none;
+  --brand-halo: transparent;
+  --brand-halo-soft: transparent;
+
+  --base: var(--lcd-screen);
+  --canvas: var(--lcd-screen);
+  --surface: color-mix(in srgb, var(--lcd-ink) 4%, var(--lcd-screen));
+  --surface-raised: var(--lcd-screen);
+  --surface-mid: color-mix(in srgb, var(--lcd-ink) 8%, var(--lcd-screen));
+  --surface-glass: var(--lcd-screen);
+
+  --border: color-mix(in srgb, var(--lcd-ink) 52%, var(--lcd-screen));
+  --border-subtle: color-mix(in srgb, var(--lcd-ink) 20%, var(--lcd-screen));
+
+  --text-primary: var(--lcd-ink);
+  --text-secondary: color-mix(in srgb, var(--lcd-ink) 88%, var(--lcd-screen));
+  --text-muted: color-mix(in srgb, var(--lcd-ink) 76%, var(--lcd-screen));
+  --text-faint: color-mix(in srgb, var(--lcd-ink) 70%, var(--lcd-screen));
+
+  --accent: var(--lcd-ink);
+  --accent-hover: color-mix(in srgb, var(--lcd-ink) 88%, var(--lcd-screen));
+  --accent-dim: color-mix(in srgb, var(--lcd-ink) 12%, var(--lcd-screen));
+  --on-accent: var(--lcd-screen);
+  --accent-label: var(--on-accent);
+  --focus-ring-color: var(--lcd-ink);
+
+  --card-gradient-start: var(--lcd-screen);
+  --card-gradient-mid: var(--lcd-screen);
+  --card-gradient-end: var(--lcd-screen);
+
+  --success: var(--lcd-ink);
+  --warning: var(--lcd-ink);
+  --error: var(--lcd-ink);
+  --info: var(--lcd-ink);
+
+  --elevation-1: none;
+  --elevation-2: 0 0 0 1px var(--border);
+  --elevation-3: 0 0 0 1px var(--border);
+  --elevation-4: 0 0 0 1px var(--border);
+
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-control: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-full: 2px;
+
+  --lcd-ghost: color-mix(in srgb, var(--lcd-ink) 7%, var(--lcd-screen));
 }
 
 * {
@@ -469,7 +587,7 @@ input[type="number"] {
  * drawn frames — the old -624px/steps(8) values sampled the 4-frame waving row
  * and left the mascot blank for half the loop. 0.75s keeps ~6.7fps cadence. */
 @keyframes kettle-jump {
-  100% { background-position-x: -960px; }
+  100% { background-position-x: -960px; mask-position-x: -960px; }
 }
 .animate-pet-jump-kettle {
   width: 192px;
@@ -485,7 +603,7 @@ input[type="number"] {
 /* Female mascot jump — live companion atlas is v2 1536x2288 (8x11 of
  * 192x208). Jump is row 4, 8 frames, matching public/pet/pet.js FEMALE_PRESET. */
 @keyframes female-jump {
-  100% { background-position-x: -1536px; }
+  100% { background-position-x: -1536px; mask-position-x: -1536px; }
 }
 .animate-pet-jump-female {
   width: 192px;
@@ -501,6 +619,15 @@ input[type="number"] {
 /* Stage wrapper for the inline celebration mascot: a soft ground shadow that
  * pulses in time with the jump cycle, so the sprite reads as airborne above a
  * floor instead of floating in the card. */
+[data-analog] .pet-stage .lcd-pet-sprite {
+  position: relative;
+  filter: none;
+  mask-position: 0 -832px;
+  mask-size: 1536px 1872px;
+}
+[data-analog] .pet-stage[data-mascot="cat"] .lcd-pet-sprite,
+[data-analog] .pet-stage .animate-pet-jump-female { mask-size: 1536px 2288px; }
+
 .pet-stage {
   position: relative;
   display: flex;
@@ -711,3 +838,78 @@ input[type="number"] {
 }
 
 
+
+
+/* Display treatments shared by app surfaces and protected UI primitives. */
+[data-analog] :is(.glass-surface, [class*="backdrop-blur"]) {
+  backdrop-filter: none;
+  background-color: var(--lcd-screen);
+}
+
+[data-analog] :is(.btn-interactive, .sidebar-link-interactive, [class*="hover:-translate-y"]):hover {
+  transform: none;
+}
+
+[data-analog] :is([class*="rounded-["], .rounded-3xl) { border-radius: 0; }
+[data-analog] :is([class*="shadow-sm"], [class*="shadow-md"], [style*="box-shadow"], [class*="shadow-["], [class*="shadow-xl"], [class*="shadow-2xl"]):not(:focus-visible) {
+  box-shadow: var(--elevation-2) !important;
+}
+
+[data-analog] :is(.bg-surface-raised.rounded-xl, .bg-surface.rounded-lg, section.rounded-xl, [class*="rounded-xl"][style*="--surface"]) {
+  outline: 1px solid var(--border-subtle);
+  outline-offset: -1px;
+}
+[data-analog] :is(input, select, textarea, button.border, [role="combobox"]) { border-color: var(--border); }
+[data-analog] :is([aria-current="page"], [role="tab"][aria-selected="true"], button[aria-pressed="true"], .analog-selected) {
+  background: var(--lcd-ink) !important;
+  color: var(--on-accent) !important;
+}
+[data-analog] :is([aria-current="page"], [aria-pressed="true"]) > svg { color: inherit; }
+[data-analog] [stroke="white"] { stroke: var(--on-accent); }
+[data-analog] img.object-cover { filter: grayscale(1); }
+[data-analog] .tabular-nums { font-family: var(--font-geist-mono), monospace; }
+[data-analog] .animate-banner-glow { animation: none; }
+[data-analog] :is(.task-finished-glow, .pet-shadow, [class*="gradient"], [style*="gradient"]) { background-image: none !important; }
+[data-analog] [style*="drop-shadow"] { filter: none !important; }
+[data-analog] :is(.bg-red-500, .bg-amber-400, .bg-amber-500, .bg-emerald-400, .bg-emerald-500) { background-color: var(--lcd-ink); }
+[data-analog] :is(.text-red-500, .text-amber-500, .text-emerald-500, [class*="hover:text-rose"]:hover) { color: var(--lcd-ink); }
+[data-analog] [class~="bg-red-500/10"] { background: var(--surface-mid); }
+[data-analog] button.text-error { outline: 1px solid var(--border); outline-offset: -1px; }
+[data-analog] [data-google-brand] path { fill: var(--lcd-ink); }
+
+/* Four discrete frames accumulate lit segments from the spout upwards. */
+@keyframes lcd-steam {
+  0% { fill: var(--lcd-ghost); }
+  25%, 100% { fill: var(--lcd-ink); }
+}
+[data-analog] .lcd-steam path { animation: lcd-steam 1.6s steps(1, end) infinite; }
+[data-analog] .lcd-steam path:nth-child(2) { animation-name: lcd-steam-middle; }
+[data-analog] .lcd-steam path:nth-child(3) { animation-name: lcd-steam-top; }
+@keyframes lcd-steam-middle { 0% { fill: var(--lcd-ghost); } 50%, 100% { fill: var(--lcd-ink); } }
+@keyframes lcd-steam-top { 0% { fill: var(--lcd-ghost); } 75%, 100% { fill: var(--lcd-ink); } }
+@media (prefers-reduced-motion: reduce) {
+  [data-analog] .lcd-steam path { animation: none; fill: var(--lcd-ink); }
+}
+
+[data-analog] .analog-empty-tasks > div:first-child { width: 96px; height: 96px; background: none; }
+
+[data-analog] .lcd-overtime {
+  --lcd-ghost: color-mix(in srgb, var(--lcd-screen) 7%, var(--lcd-ink));
+}
+[data-analog] [class*="ring-"] { --tw-ring-color: var(--focus-ring-color); }
+[data-analog] [data-calendar-event] {
+  background: var(--surface-mid) !important;
+  outline: 1px solid var(--border) !important;
+  outline-offset: -1px !important;
+  opacity: 1;
+}
+[data-analog] [data-calendar-event="active"] {
+  background: var(--lcd-ink) !important;
+  color: var(--on-accent) !important;
+}
+[data-analog] [data-calendar-event="active"] > div { color: inherit !important; }
+[data-analog] span:is(.text-success, .text-warning, .text-error)[class*="rounded"] {
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
+[data-analog] span.text-error[class*="rounded"] { background: var(--lcd-ink); color: var(--on-accent); }

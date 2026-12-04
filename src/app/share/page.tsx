@@ -20,6 +20,8 @@ import { KpiCard } from "@/components/report/KpiCard";
 import { ReportCard, ReportEmptyState } from "@/components/report/ReportCard";
 import { ProjectsTable } from "@/components/report/ProjectsTable";
 import { TimeLogTable } from "@/components/report/TimeLogTable";
+import { HATCH, INK, PatternSwatch } from "@/components/report/charts/chart-theme";
+import { useAnalog } from "@/lib/use-analog";
 import { TimeSeriesChart } from "@/components/report/charts/TimeSeriesChart";
 import { DistributionDonut } from "@/components/report/charts/DistributionDonut";
 import { formatCurrency, formatDuration } from "@/lib/format";
@@ -89,6 +91,7 @@ function readStoredToken(): string | null {
 
 export default function SharePage() {
   const { notify } = useNotification();
+  const analog = useAnalog();
   const [token, setToken] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [passwordInput, setPasswordInput] = useState("");
@@ -468,6 +471,7 @@ export default function SharePage() {
             {(["week", "month", "year"] as SharePeriodMode[]).map((m) => (
               <button
                 key={m}
+                aria-pressed={periodMode === m}
                 onClick={() => changeMode(m)}
                 className={cn(
                   "px-3 py-1.5 text-[12px] capitalize",
@@ -572,6 +576,10 @@ export default function SharePage() {
             <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-3">
               <ReportCard title={`Tracked time by ${data.seriesUnit}`}>
                 <TimeSeriesChart data={data.series} />
+                {analog && <div className="mt-2 flex gap-4 text-xs text-text-muted">
+                  <span className="flex items-center gap-1.5"><PatternSwatch fill={INK} />Billable</span>
+                  <span className="flex items-center gap-1.5"><PatternSwatch fill={HATCH} />Non-billable</span>
+                </div>}
               </ReportCard>
               <ReportCard title="Project distribution">
                 <DistributionDonut
@@ -591,7 +599,7 @@ export default function SharePage() {
         {tab === "projects" && (
           <ReportCard title="Project and task breakdown" flush>
             {data.projects.length === 0 ? (
-              <ReportEmptyState message="No sessions logged for this period." />
+              <ReportEmptyState spot="report" message="No sessions logged for this period." />
             ) : (
               <ProjectsTable projects={data.projects} totals={totals} groupByClient={false} />
             )}

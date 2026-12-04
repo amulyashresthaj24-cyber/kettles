@@ -1,5 +1,6 @@
 "use client";
 
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { cn } from "@/lib/utils";
 
 interface ReportCardProps {
@@ -31,6 +32,6 @@ export function ReportCard({ title, action, children, className, flush }: Report
   );
 }
 
-export function ReportEmptyState({ message }: { message: string }) {
-  return <div className="px-5 py-12 text-center text-[13px] text-text-muted">{message}</div>;
+export function ReportEmptyState({ message, spot }: { message: string; spot?: "sessions" | "report" }) {
+  return <div className="px-5 py-12 text-center text-[13px] text-text-muted">{spot && <AnalogSpot kind={spot} />}{message}</div>;
 }

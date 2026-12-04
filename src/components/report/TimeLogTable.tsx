@@ -32,7 +32,7 @@ export function TimeLogTable({
 }: TimeLogTableProps) {
   if (logs.length === 0) {
     return (
-      <ReportEmptyState message="No sessions for this period. Try Week/Month/Year, clear filters, or add an entry." />
+      <ReportEmptyState spot="sessions" message="No sessions for this period. Try Week/Month/Year, clear filters, or add an entry." />
     );
   }
 
@@ -108,12 +108,12 @@ export function TimeLogTable({
                 )}
                 <span className="text-[13px] text-text-primary truncate">{log.taskTitle}</span>
                 {log.billable && (
-                  <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium bg-[rgba(16,185,129,0.12)] text-success">
+                  <span className="shrink-0 px-1.5 py-0.5 rounded-xs text-[10px] font-medium bg-[var(--completed-wash)] text-success">
                     $
                   </span>
                 )}
                 {log.billed && (
-                  <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium bg-accent/[0.12] text-accent">
+                  <span className="shrink-0 px-1.5 py-0.5 rounded-xs text-[10px] font-medium bg-accent/[0.12] text-accent">
                     Billed
                   </span>
                 )}
@@ -139,7 +139,7 @@ export function TimeLogTable({
                   log.tags.slice(0, 3).map((tag) => (
                     <span
                       key={tag}
-                      className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-mid text-text-secondary truncate max-w-[80px]"
+                      className="px-1.5 py-0.5 rounded-xs text-[10px] font-medium bg-surface-mid text-text-secondary truncate max-w-[80px]"
                     >
                       {tag}
                     </span>

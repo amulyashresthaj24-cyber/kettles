@@ -161,7 +161,7 @@ body {
 }
 
 /* Soft ground shadow so the mascot doesn't float. Scales proportionally. */
-.mascot::after {
+:root:not([data-analog]) .mascot::after {
   content: "";
   position: absolute;
   left: 50%;
@@ -178,7 +178,7 @@ body {
 /* Picked up ΓÇö pause breathing, tilt into the drag direction, and shrink the
  * ground shadow so the pet visibly leaves the floor. */
 .shell.dragging .mascot { animation: none; cursor: grabbing; }
-.shell.dragging .mascot::after { transform: translateX(-50%) scaleX(0.6); opacity: 0.4; }
+:root:not([data-analog]) .shell.dragging .mascot::after { transform: translateX(-50%) scaleX(0.6); opacity: 0.4; }
 .shell.drag-left .mascot  { transform: translateZ(0) rotate(-6deg); }
 .shell.drag-right .mascot { transform: translateZ(0) rotate(6deg); }
 
@@ -985,6 +985,68 @@ body {
   /* Letter reveal is disabled in JS; hide caret if any residual paint. */
   .speech-caret { display: none; animation: none; }
 }
+
+.analog-phase { display: none; }
+[data-analog] .shell:not([data-phase="idle"])[data-collapsed="false"] .analog-phase {
+  display: block;
+  color: var(--text-muted);
+}
+
+/* Analog shares its two endpoints with the app. Window chrome stays transparent. */
+:root[data-analog] {
+  --font: var(--font-mono);
+  --surface: var(--lcd-screen);
+  --surface-2: var(--lcd-screen);
+  --surface-glass: var(--lcd-screen);
+  --text: var(--lcd-ink);
+  --text-highlight: var(--lcd-ink);
+  --text-muted: color-mix(in srgb, var(--lcd-ink) 78%, var(--lcd-screen));
+  --border: color-mix(in srgb, var(--lcd-ink) 65%, var(--lcd-screen));
+  --border-strong: var(--lcd-ink);
+  --border-glass: var(--border);
+  --accent: var(--lcd-ink);
+  --accent-glow: transparent;
+  --running: var(--lcd-ink);
+  --paused: var(--text-muted);
+  --idle: var(--text-muted);
+  --finished: var(--lcd-ink);
+  --btn-bg: var(--lcd-screen);
+  --btn-border: var(--border);
+  --btn-hover-bg: color-mix(in srgb, var(--lcd-ink) 12%, var(--lcd-screen));
+  --radius: 0px;
+}
+[data-analog] :is(.bubble, .notepad, .speech, .panel-switch, .bubble-toggle, .trail span) {
+  background: var(--lcd-screen);
+  border-color: var(--border);
+  backdrop-filter: none;
+  box-shadow: none;
+}
+[data-analog] .shell[data-phase] .bubble,
+[data-analog] .speech[data-kind],
+[data-analog] .btn:hover { border-color: var(--border); }
+[data-analog] :is(.bubble, .notepad, .speech, .panel-switch, .panel-switch-btn, .btn, .bubble-toggle, .trail span, .sync-dot) {
+  border-radius: 0;
+}
+[data-analog] .shell[data-phase] .btn-primary,
+[data-analog] .panel-switch-btn[aria-pressed="true"],
+[data-analog] .shell[data-agent-active="true"] #modeAi[aria-pressed="true"] {
+  background: var(--lcd-ink);
+  color: var(--lcd-screen);
+  border-color: var(--lcd-ink);
+  box-shadow: none;
+}
+[data-analog] .shell[data-agent-active="true"] #modeAi {
+  animation: none;
+  box-shadow: none;
+  border-bottom: 2px solid var(--lcd-ink);
+}
+[data-analog] .shell:not(.dragging) .mascot:hover { filter: none; }
+[data-analog] .confetti-piece { background: var(--lcd-ink); border-radius: 0; }
+[data-analog] :is(.kiss, .particle) { font-size: 0; filter: none; }
+[data-analog] :is(.kiss, .particle)::after { content: ""; display: block; width: 5px; height: 5px; background: var(--lcd-ink); }
+[data-analog] .sync-dot[data-sync] { background: var(--lcd-ink); }
+[data-analog] .sync-dot[data-sync="offline"] { background: var(--lcd-screen); border: 1px solid var(--lcd-ink); }
+[data-analog] .sync-dot[data-sync="blocked"] { transform: rotate(45deg); }
 
 /* ===================== notepad ============================================ */
 /* Opened by right-clicking the mascot (pet.js contextmenu handler). A proper

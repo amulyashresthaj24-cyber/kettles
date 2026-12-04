@@ -1,5 +1,7 @@
 "use client";
 
+import { AnalogSpot } from "@/components/AnalogSpot";
+import { useAnalog } from "@/lib/use-analog";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -79,6 +81,7 @@ function sessionReferenceTime(session: { startedAt: number; endedAt?: number; fr
 }
 
 export default function Dashboard() {
+  const analog = useAnalog();
   const router = useRouter();
   const user = useApp((s) => s.user);
   const tasks = useApp((s) => s.tasks);
@@ -290,10 +293,10 @@ export default function Dashboard() {
               </Button>
               <Link
                 href="/timer"
-                className="btn-interactive flex items-center gap-2 px-3 py-1.5 rounded-[8px] text-[13px] font-medium"
+                className="btn-interactive flex items-center gap-2 px-3 py-1.5 rounded-control text-[13px] font-medium"
                 style={{
                   background: "var(--accent)",
-                  color: "var(--text-primary)",
+                  color: "var(--accent-label, var(--text-primary))",
                 }}
               >
                 <Timer size={15} />
@@ -396,7 +399,8 @@ export default function Dashboard() {
 
               {initialLoadComplete && todayTasks.length === 0 && doneTasks.length === 0 && (
                 <EmptyState
-                  icon={<CheckCircle size={18} />}
+                  icon={<AnalogSpot kind="tasks"><CheckCircle size={18} /></AnalogSpot>}
+                  className="analog-empty-tasks"
                   title="No tasks for today"
                   description="Add a task to start tracking your work."
                   action={{ label: "Add task", onClick: () => setOpenAdd(true) }}
@@ -415,21 +419,21 @@ export default function Dashboard() {
                     )}
                     style={{ "--index": i } as React.CSSProperties}
                   >
-                    <div className="card-interactive flex items-start gap-3 px-5 py-3.5 group hover:bg-surface-mid rounded-[8px] mx-1">
+                    <div className="card-interactive flex items-start gap-3 px-5 py-3.5 group hover:bg-surface-mid rounded-control mx-1">
                       <button
                         onClick={() => handleCompleteTask(task.id)}
                         disabled={isCompleting}
                         className={cn(
                           "mt-0.5 shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition-all duration-150",
                           isCompleting
-                            ? "bg-success border-success shadow-sm animate-checkbox-pop"
+                            ? "bg-success border-success shadow-elevation-small animate-checkbox-pop"
                             : "border-border hover:border-text-secondary bg-surface text-text-faint hover:text-success"
                         )}
                         aria-label="Mark done"
                       >
                         {isCompleting && (
                           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <path d="M2 6L5 9L10 3" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                            <path d="M2 6L5 9L10 3" stroke="var(--on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                           </svg>
                         )}
                       </button>
@@ -465,7 +469,7 @@ export default function Dashboard() {
                             e.stopPropagation();
                             void handleFocusTask(task);
                           }}
-                          className="opacity-0 group-hover:opacity-100 flex items-center gap-1 text-[12px] px-2 py-1 rounded-[8px] bg-surface-raised text-text-muted hover:text-text-primary btn-interactive"
+                          className="opacity-0 group-hover:opacity-100 flex items-center gap-1 text-[12px] px-2 py-1 rounded-control bg-surface-raised text-text-muted hover:text-text-primary btn-interactive"
                           style={{ transition: `opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out)` }}
                         >
                           <Timer size={12} />
@@ -507,7 +511,7 @@ export default function Dashboard() {
                           >
                             {!isReopening && (
                               <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M2 6L5 9L10 3" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                                <path d="M2 6L5 9L10 3" stroke="var(--on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                               </svg>
                             )}
                           </button>
@@ -632,7 +636,7 @@ export default function Dashboard() {
                           className="h-full rounded-full progress-fill"
                           style={{
                             width: `${pct}%`,
-                            background: getProjectColor(proj.color).hex,
+                            background: getProjectColor(proj.color, analog),
                           }}
                         />
                       </div>
@@ -715,7 +719,7 @@ function TodayWorkLogCard({
           <Link
             href="/timer"
             className="btn-interactive flex h-8 items-center justify-center rounded-lg px-3 text-[12px] font-medium"
-            style={{ background: "var(--accent)", color: "var(--text-primary)" }}
+            style={{ background: "var(--accent)", color: "var(--accent-label, var(--text-primary))" }}
           >
             Review drafts
           </Link>

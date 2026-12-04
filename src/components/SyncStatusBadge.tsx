@@ -1,5 +1,6 @@
 "use client";
 
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { useCallback, useEffect, useState } from "react";
 import { getSyncEngine, type SyncDeadLetter, type SyncStatus } from "@/lib/sync-engine";
 
@@ -77,6 +78,7 @@ export function SyncStatusBadge() {
       }
     >
       <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+      {status === "offline" && <AnalogSpot kind="offline" />}
       {label}
       {blocked.length > 0 && (
         <button

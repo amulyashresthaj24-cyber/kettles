@@ -34,6 +34,9 @@ import { TimeLogTable } from "@/components/report/TimeLogTable";
 import { ExportDialog } from "@/components/report/ExportDialog";
 import { ShareReportDialog } from "@/components/report/ShareReportDialog";
 import { AddTimeLogDialog } from "@/components/report/AddTimeLogDialog";
+import { getProjectColor } from "@/lib/constants";
+import { HATCH, INK, PatternSwatch } from "@/components/report/charts/chart-theme";
+import { useAnalog } from "@/lib/use-analog";
 import { TimeSeriesChart } from "@/components/report/charts/TimeSeriesChart";
 import { DistributionDonut } from "@/components/report/charts/DistributionDonut";
 import { HourOfDayChart } from "@/components/report/charts/HourOfDayChart";
@@ -59,6 +62,7 @@ const TABS: { id: ReportTab; label: string }[] = [
 const DAY_MS = 86_400_000;
 
 export default function ReportPage() {
+  const analog = useAnalog();
   const sessions = useApp((s) => s.sessions);
   const projects = useApp((s) => s.projects);
   const clients = useApp((s) => s.clients);
@@ -259,6 +263,7 @@ export default function ReportPage() {
           {TABS.map((tab) => (
             <button
               key={tab.id}
+              aria-pressed={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={cn(
                 "px-2 py-3 text-[13px] font-medium transition-colors relative",
@@ -380,10 +385,11 @@ export default function ReportPage() {
 
             <ReportCard title="Top projects" flush>
               {data.projects.length === 0 ? (
-                <ReportEmptyState message="No sessions logged for this period." />
+                <ReportEmptyState spot="report" message="No sessions logged for this period." />
               ) : (
                 <div className="flex flex-col">
                   {data.projects.slice(0, 5).map((p) => {
+                    const color = analog ? getProjectColor(p.color, true) : p.color;
                     const pct = totals.totalSeconds > 0 ? (p.seconds / totals.totalSeconds) * 100 : 0;
                     return (
                       <div
@@ -392,7 +398,7 @@ export default function ReportPage() {
                         style={{ borderBottom: "1px solid var(--border-subtle)" }}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: p.color }} />
+                          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
                           <span className="text-[13px] font-medium text-text-primary truncate">{p.name}</span>
                           {p.clientName && (
                             <span className="text-[12px] text-text-faint truncate shrink-0">· {p.clientName}</span>
@@ -401,7 +407,7 @@ export default function ReportPage() {
                         <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--surface-mid)" }}>
                           <div
                             className="h-full rounded-full"
-                            style={{ width: `${pct}%`, backgroundColor: p.color }}
+                            style={{ width: `${pct}%`, backgroundColor: color }}
                           />
                         </div>
                         <span className="text-[13px] tabular-nums text-text-secondary text-right">
@@ -430,6 +436,7 @@ export default function ReportPage() {
             title="Project and task breakdown"
             action={
               <button
+                aria-pressed={groupByClient}
                 onClick={() => setGroupByClient((g) => !g)}
                 className={cn(
                   "px-2.5 py-1 rounded-md border text-[12px] transition-colors",
@@ -498,7 +505,7 @@ export default function ReportPage() {
 
             <ReportCard title="Time by tag">
               {data.tags.length === 0 ? (
-                <ReportEmptyState message="No sessions logged for this period." />
+                <ReportEmptyState spot="report" message="No sessions logged for this period." />
               ) : (
                 <div className="flex flex-col gap-3">
                   {data.tags.map((t) => {
@@ -525,10 +532,10 @@ export default function ReportPage() {
                             title={`Billable: ${formatDuration(t.billableSeconds)}`}
                           />
                           <div
-                            className={cn("h-full", isUntagged ? "bg-text-faint/40" : "bg-accent/60")}
+                            className={cn("h-full", !analog && (isUntagged ? "bg-text-faint/40" : "bg-accent/60"))}
                             style={{ width: `${(pct * (100 - bPct)) / 100}%` }}
                             title={`Non-billable: ${formatDuration(t.seconds - t.billableSeconds)}`}
-                          />
+                          >{analog && <PatternSwatch fill={HATCH} className="block h-full w-full" />}</div>
                         </div>
                       </div>
                     );
@@ -612,6 +619,7 @@ export default function ReportPage() {
                 {(["date_desc", "date_asc", "dur_desc"] as const).map((s) => (
                   <button
                     key={s}
+                    aria-pressed={timeLogSort === s}
                     onClick={() => setTimeLogSort(s)}
                     className={cn(
                       "px-2.5 py-1 rounded-md text-[12px] border transition-colors",
@@ -670,12 +678,13 @@ export default function ReportPage() {
 // ─── Small pieces ─────────────────────────────────────────────────────────────
 
 function LegendDot({ color, label, faded }: { color: string; label: string; faded?: boolean }) {
+  const analog = useAnalog();
   return (
     <span className="flex items-center gap-1.5 text-[12px] text-text-muted">
-      <span
+      {analog ? <PatternSwatch fill={faded ? HATCH : INK} /> : <span
         className="w-2.5 h-2.5 rounded-full inline-block"
         style={{ backgroundColor: color, opacity: faded ? 0.4 : 1 }}
-      />
+      />}
       {label}
     </span>
   );

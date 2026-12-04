@@ -89,10 +89,10 @@ export function TaskCard({
           "transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30",
           isActive
-            ? "border-transparent bg-accent/[0.06] shadow-[0_4px_16px_rgba(2,86,214,0.08)]"
+            ? "border-transparent bg-accent/[0.06] shadow-[var(--task-active-shadow)]"
             : isDone
-            ? "border-[--border-subtle] bg-[--surface-raised] opacity-55 hover:opacity-80 hover:border-[--border] hover:shadow-sm"
-            : "border-[--border-subtle] bg-[--surface-raised] hover:border-[--border] hover:shadow-[0_4px_16px_rgba(0,0,0,0.06)] hover:-translate-y-px",
+            ? "border-[--border-subtle] bg-[--surface-raised] opacity-55 hover:opacity-80 hover:border-[--border] hover:shadow-elevation-small"
+            : "border-[--border-subtle] bg-[--surface-raised] hover:border-[--border] hover:shadow-[var(--task-hover-shadow)] hover:-translate-y-px",
         ].join(" ")}
       >
         {/* Title + urgency */}

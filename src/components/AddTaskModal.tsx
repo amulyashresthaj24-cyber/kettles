@@ -252,7 +252,7 @@ export function AddTaskModal({
         {/* Body */}
         <div className="flex flex-col gap-md px-xl pt-xl pb-lg">
           {error && (
-            <div className="text-red-500 text-sm bg-red-500/10 px-3 py-2 rounded">
+            <div className="text-red-500 text-sm bg-red-500/10 px-3 py-2 rounded-xs">
               {error}
             </div>
           )}

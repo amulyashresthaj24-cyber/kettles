@@ -1,19 +1,18 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import { useState, useRef, useEffect } from "react";
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
 import { TagEditor } from "./TagEditor";
-import type { Task, ProjectColor } from "@/lib/types";
-import { PROJECT_COLOR_HEX } from "@/lib/constants";
+import type { Task } from "@/lib/types";
+import { getProjectColor, projectTint } from "@/lib/constants";
 import { ProjectMark } from "./ProjectMark";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 
-function getProjectColor(c: string) { return PROJECT_COLOR_HEX[c as ProjectColor] ?? "var(--text-muted)"; }
-
 const URGENCY_COLOR: Record<string, string> = {
   urgent: "var(--error)",
-  high: "#f59e0b",
+  high: "var(--urgency-high)",
   normal: "var(--success)",
   low: "var(--text-faint)",
 };
@@ -25,6 +24,7 @@ interface TaskDetailSidebarProps {
 }
 
 export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSidebarProps) {
+  const analog = useAnalog();
   const tasks = useApp((s) => s.tasks);
   const projects = useApp((s) => s.projects);
   const sessions = useApp((s) => s.sessions);
@@ -125,7 +125,7 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-[8px] shrink-0 hover:bg-[var(--surface-mid)] transition-colors"
+            className="w-8 h-8 flex items-center justify-center rounded-control shrink-0 hover:bg-[var(--surface-mid)] transition-colors"
             style={{ color: "var(--text-muted)" }}
             aria-label="Close panel"
           >
@@ -144,7 +144,7 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
               {isActive && (
                 <div
                   className="flex items-center gap-2.5 px-3 py-2 rounded-[10px]"
-                  style={{ background: "rgba(16,185,129,0.12)", border: "1px solid rgba(16,185,129,0.2)" }}
+                  style={{ background: "var(--completed-wash)", border: "1px solid var(--completed-line)" }}
                 >
                   <span className="w-2 h-2 rounded-full animate-slow-pulse shrink-0" style={{ background: "var(--success)" }} />
                   <span className="text-[12px] font-medium" style={{ color: "var(--success)" }}>
@@ -159,8 +159,8 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
                   <div
                     className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium"
                     style={{
-                      background: getProjectColor(project.color) + "22",
-                      color: getProjectColor(project.color),
+                      background: projectTint(getProjectColor(project.color, analog, "var(--text-muted)"), 13.3333),
+                      color: getProjectColor(project.color, analog, "var(--text-muted)"),
                     }}
                   >
                     <ProjectMark project={project} size={14} />
@@ -194,9 +194,10 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
                   {STATUS_OPTIONS.map(({ value, label }) => (
                     <button
                       key={value}
+                      aria-pressed={task.status === value}
                       onClick={() => setTaskStatus(task.id, value)}
                       className={cn(
-                        "flex-1 h-8 text-[12px] font-medium rounded-[8px] transition-all",
+                        "flex-1 h-8 text-[12px] font-medium rounded-control transition-all",
                         task.status === value
                           ? "text-[var(--text-primary)]"
                           : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -267,7 +268,7 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
         >
           <button
             onClick={onClose}
-            className="flex-1 h-9 rounded-[8px] text-[13px] font-medium transition-colors hover:opacity-80"
+            className="flex-1 h-9 rounded-control text-[13px] font-medium transition-colors hover:opacity-80"
             style={{ background: "var(--surface-mid)", color: "var(--text-secondary)" }}
           >
             Close
@@ -279,7 +280,7 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
                 onEditTask(task);
               }
             }}
-            className="flex-1 h-9 rounded-[8px] text-[13px] font-medium text-white transition-opacity hover:opacity-85"
+            className="flex-1 h-9 rounded-control text-[13px] font-medium text-[var(--on-accent)] transition-opacity hover:opacity-85"
             style={{ background: "var(--accent)" }}
           >
             Full editor →

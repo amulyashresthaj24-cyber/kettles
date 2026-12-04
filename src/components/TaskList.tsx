@@ -1,5 +1,6 @@
 "use client";
 
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { useRouter } from "next/navigation";
 import { Play, ArrowClockwise, CheckSquare, Archive, Trash, PencilSimple } from "@/components/ui/icon";
 import { useState } from "react";
@@ -64,6 +65,7 @@ export function TaskList({
   if (tasks.length === 0) {
     return (
       <div className="flex min-h-[40vh] flex-col items-center justify-center gap-md rounded-lg p-2xl text-center" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+        <AnalogSpot kind="tasks" />
         <p className="text-[16px] text-text-secondary">
           No tasks match this filter.
         </p>
@@ -153,14 +155,14 @@ export function TaskList({
                         className={cn(
                           "shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition-all duration-150",
                           isTaskDone
-                            ? "bg-success border-success shadow-sm"
+                            ? "bg-success border-success shadow-elevation-small"
                             : "border-border hover:border-text-secondary bg-surface",
                           isCompleting && "animate-checkbox-pop"
                         )}
                       >
                         {isTaskDone && (
                           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <path d="M2 6L5 9L10 3" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                            <path d="M2 6L5 9L10 3" stroke="var(--on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                           </svg>
                         )}
                       </button>

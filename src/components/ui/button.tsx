@@ -15,13 +15,13 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-accent text-white hover:bg-accent-hover shadow-sm hover:shadow-md",
+          "bg-accent text-[var(--on-accent)] hover:bg-accent-hover shadow-sm hover:shadow-md",
         secondary:
           "bg-surface-raised text-text-primary hover:bg-surface-mid border border-border-subtle hover:border-border",
         toolbar:
           "bg-surface-raised text-text-secondary hover:text-text-primary hover:bg-surface-mid border border-border-subtle hover:border-border",
         "primary-rounded":
-          "bg-accent text-white hover:bg-accent-hover shadow-sm hover:shadow-md",
+          "bg-accent text-[var(--on-accent)] hover:bg-accent-hover shadow-sm hover:shadow-md",
         "secondary-rounded":
           "bg-surface-raised text-text-primary hover:bg-surface-mid border border-border-subtle hover:border-border",
         ghost:

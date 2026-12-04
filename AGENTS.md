@@ -1,9 +1,9 @@
-# Flowmate / Kettles — Codex Guide
+# Flowmate / Kettles — Project Guide
 
 > Brand is **Kettles**, codebase is **Flowmate**. Both names are live; don't "fix" one to the other.
 > Product summary + locked decisions: [`Docs/system.md`](Docs/system.md)
 > Edge function patterns: [`supabase/functions/CLAUDE.md`](supabase/functions/CLAUDE.md)
-> This file and [`CLAUDE.md`](CLAUDE.md) are kept identical — edit both.
+> Keep [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md) identical.
 
 ## Stack
 
@@ -123,6 +123,7 @@ npm run validate:pet         # pet atlas geometry vs live config
 |-----|--------|
 | [`Docs/system.md`](Docs/system.md) | Product summary, locked decisions |
 | [`Docs/design.md`](Docs/design.md) | Design system — tokens, type scale, motion |
+| [`Docs/NOKIA/DESIGN.md`](Docs/NOKIA/DESIGN.md) | Analog display palette, controls, charts and assets |
 | [`Docs/LAYOUT_TOKEN_REFERENCE.md`](Docs/LAYOUT_TOKEN_REFERENCE.md) | Layout components + spacing tokens |
 | [`Docs/agent-tracking-plan.md`](Docs/agent-tracking-plan.md) | Agent tracking spec (mandatory read, see above) |
 | [`Docs/agent-hooks.md`](Docs/agent-hooks.md) | Agent bridge hook wiring |

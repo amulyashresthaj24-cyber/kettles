@@ -10,6 +10,9 @@
  * frame. Both keep it reliably painted on the Windows WebView2 compositor.
  */
 
+import { readAnalog, resolvePetMascot, subscribeDisplay, THEME_KEY } from "./display.js";
+import { inkSheet } from "./ink-sheet.js";
+
 const tauri = window.__TAURI__ || {};
 const listen = tauri.event?.listen || (async () => () => {});
 const emit = tauri.event?.emit || (async () => {});
@@ -295,6 +298,40 @@ const CUSTOM_V1_PRESET = {
 const GESTURE_INTERVALS = { off: 0, calm: 150000, normal: 60000, lively: 25000 };
 let gestureEveryMs = GESTURE_INTERVALS.normal;
 
+let renderedSheet;
+let renderedAnalog;
+
+function updateSprite() {
+  const source = cfg.spritesheet;
+  const analog = document.documentElement.hasAttribute("data-analog");
+  if (source === renderedSheet && analog === renderedAnalog) return;
+  renderedSheet = source;
+  renderedAnalog = analog;
+  el.mascot.toggleAttribute("data-cat", source === "assets/analog-cat.png");
+  const style = el.mascot.style;
+  style.backgroundImage = `url("${source}")`;
+  style.setProperty("--pet-sheet", style.backgroundImage);
+  style.removeProperty("--pet-ink-sheet");
+  if (analog) {
+    inkSheet(source).then((url) => {
+      if (source === renderedSheet && renderedAnalog) style.setProperty("--pet-ink-sheet", `url("${url}")`);
+    }).catch((error) => console.warn("[pet] Analog sprite unavailable", error));
+  }
+}
+
+function syncDisplay() {
+  const root = document.documentElement;
+  root.dataset.theme = localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+  const analog = readAnalog();
+  const changed = root.hasAttribute("data-analog") !== analog;
+  root.toggleAttribute("data-analog", analog);
+  if (changed && rawCfg) {
+    cfg = JSON.parse(JSON.stringify(rawCfg));
+    applyPreferences();
+    syncAnimToPhase(phase);
+  }
+}
+
 function applyPreferences() {
   if (!cfg) return;
   // No saved preferences (fresh install / cleared storage) still needs the
@@ -309,9 +346,13 @@ function applyPreferences() {
   //    while this one is open.
   let preset = null;
   let customSheet = null;
-  if (prefs.activeMascot === "female" || prefs.activeMascot === "sprite2") {
+  const selected = resolvePetMascot(readAnalog(), prefs);
+  if (selected === "cat") {
+    // The cat was drawn to the live stock grid, including its look directions.
+    cfg.spritesheet = "assets/analog-cat.png";
+  } else if (selected === "female") {
     preset = FEMALE_PRESET;
-  } else if (prefs.activeMascot === "custom") {
+  } else if (selected === "custom") {
     const custom = loadCustomMascot();
     if (custom) {
       preset = CUSTOM_V1_PRESET;
@@ -360,8 +401,9 @@ function applyPreferences() {
   el.mascot.style.width = `${cw}px`;
   el.mascot.style.height = `${ch}px`;
   el.mascot.style.marginLeft = `${-cw / 2}px`;
-  el.mascot.style.backgroundImage = `url("${cfg.spritesheet}")`;
+  updateSprite();
   el.mascot.style.backgroundSize = `${cfg.sheet.cols * cw}px ${cfg.sheet.rows * ch}px`;
+  el.mascot.style.maskSize = el.mascot.style.backgroundSize;
   
   // Clear layout cache to force re-render
   lastActiveScale = null;
@@ -374,6 +416,8 @@ function applyPreferences() {
 // ---------------------------------------------------------------------------
 
 async function boot() {
+  subscribeDisplay(syncDisplay);
+  syncDisplay();
   rawCfg = await fetch(configPath + "?t=" + Date.now()).then((r) => {
     if (!r.ok) throw new Error(`${configPath}: ${r.status}`);
     return r.json();
@@ -390,7 +434,7 @@ async function boot() {
 
   // Listen to Storage events to sync preferences dynamically!
   window.addEventListener("storage", (e) => {
-    if (e.key === "flowmate-supabase-session-store" || e.key === CUSTOM_MASCOT_KEY) {
+    if (e.key === "flowmate-supabase-session-store" || e.key === CUSTOM_MASCOT_KEY || e.key === null) {
       cfg = JSON.parse(JSON.stringify(rawCfg));
       applyPreferences();
       if (!dragging) {
@@ -1275,6 +1319,7 @@ function draw(now) {
     el.mascot.style.height = `${ch}px`;
     el.mascot.style.marginLeft = `${-cw / 2}px`;
     el.mascot.style.backgroundSize = `${cfg.sheet.cols * cw}px ${cfg.sheet.rows * ch}px`;
+    el.mascot.style.maskSize = el.mascot.style.backgroundSize;
 
     document.documentElement.style.setProperty('--mascot-width', `${cw}px`);
     document.documentElement.style.setProperty('--mascot-height', `${ch}px`);
@@ -1285,6 +1330,8 @@ function draw(now) {
   }
 
   const frameMs = 1000 / s.fps;
+  // Hold the first cat frame for its full interval, including short one-shots.
+  if (!lastTick && renderedSheet === "assets/analog-cat.png") lastTick = now;
 
   // At rest, loop states hold a still frame ΓÇö the overlay stays calm instead
   // of churning frames continuously (which reads as distracting). Only
@@ -1314,6 +1361,7 @@ function draw(now) {
   
   if (x !== lastX || y !== lastY) {
     el.mascot.style.backgroundPosition = `${x}px ${y}px`;
+    el.mascot.style.maskPosition = el.mascot.style.backgroundPosition;
     lastX = x;
     lastY = y;
   }
@@ -1718,7 +1766,7 @@ function wireInput() {
     // get a light reaction without stealing the AI path.
     if (dragging || dragged) return;
     const prefs = loadPreferences();
-    if (prefs?.activeMascot === "sprite2" || prefs?.activeMascot === "female") {
+    if (resolvePetMascot(readAnalog(), prefs) === "female") {
       flyKiss();
       if (cfg.states.waving) applyState("waving");
     }

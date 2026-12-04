@@ -10,7 +10,8 @@
       href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./pet.css?v=4.7" />
+    <link rel="stylesheet" href="./globals.css" />
+    <link rel="stylesheet" href="./pet.css?v=4.8" />
   </head>
   <body>
     <main
@@ -27,6 +28,7 @@
         <button type="button" id="hideToggle" class="bubble-toggle" aria-label="Hide timer" aria-expanded="true">
           <span class="chev" aria-hidden="true"></span>
         </button>
+        <span id="label" class="label analog-phase">Focus</span>
         <p id="task" class="task">Ready to focus</p>
         <!-- Sync state. Hidden while everything is saved; pet mode hides the
              main window, so this is the only sync signal during focus time. -->
@@ -46,7 +48,6 @@
         <!-- Kept in the DOM (hidden) so pet.js listeners don't crash. -->
         <header class="bubble-head" hidden>
           <span id="dot" class="dot" aria-hidden="true"></span>
-          <span id="label" class="label">Focus</span>
           <button type="button" id="collapse" class="collapse" aria-label="Collapse">
             <span class="chev" aria-hidden="true"></span>
           </button>
@@ -109,7 +110,7 @@
       <!-- Animated mascot sprite. -->
       <div
         id="mascot"
-        class="mascot"
+        class="mascot lcd-pet-sprite"
         role="button"
         tabindex="0"
         aria-label="Open pet chat"
@@ -142,6 +143,6 @@
         <span class="chev down" aria-hidden="true"></span>
       </button>
     </main>
-    <script src="./pet.js?v=4.6"></script>
+    <script type="module" src="./pet.js?v=4.8"></script>
   </body>
 </html>
