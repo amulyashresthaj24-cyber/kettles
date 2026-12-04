@@ -41,26 +41,24 @@ def draw_cat(row, frame):
     jumping = row == 4
     walking = row in (1, 2)
     sleep = row == 6
-    glance_x = glance_y = 0
+    eye_x = eye_y = 0
     if row >= 9:
         angle = ((row - 9) * 8 + frame) * pi / 8
-        glance_x, glance_y = round(sin(angle)), -round(cos(angle))
+        eye_x = round(2 * sin(angle))
+        eye_y = -round(2 * cos(angle))
     lift = (1, -2, -4, -3, 1)[frame] if jumping else 0
     if walking:
         lift = -(frame % 4 == 1)
     nod = 2 if row in (7, 8) and frame in (2, 3) else 0
     if sleep:
         nod += 3
-    head_x = glance_x + (1 if row == 8 else 0)
+    head_x = 1 if row == 8 else 0
     head_y = lift + nod
     if row == 5:  # Flinch, duck, then peek up after an abandoned session.
         head_y += (0, 1, 3, 5, 5, 4, 2, 1)[frame]
-    if row >= 9:
-        head_x = round(2 * sin(angle))
-        head_y = -round(2 * cos(angle))
 
     # A hooked tail, with just the tip cut back into the paper.
-    sway = (0, 1, 2, 1, 0, -1, -2, -1)[frame] if row < 9 else -glance_x
+    sway = (0, 1, 2, 1, 0, -1, -2, -1)[frame] if row < 9 else 0
     tail = [(28, 45), (34, 45), (38, 41), (39, 36),
             (37+sway, 31), (38+sway, 28), (40+sway, 27), (41+sway, 29)]
     tp = [(x, y+lift) for x, y in tail]
@@ -75,7 +73,10 @@ def draw_cat(row, frame):
              (18,42),(16,39),(13,37),(13,34)], PAPER)
     draw.line([(28,38+lift),(26,40+lift),(25,44+lift)], PAPER, 1)
     stepping = (0,1,2,1,0,-1,-2,-1)[frame] if walking else 0
+    paw_raised = row in (3, 7)
     for x,dy in [(12,stepping),(20,-stepping)]:
+        if paw_raised and x == 12:
+            continue
         y = 44 + lift - max(0,dy) - (1 if jumping and lift<0 else 0)
         draw.rounded_rectangle((x,y,x+5,y+3),radius=1,fill=PAPER)
         draw.point((x+2,y+3), INK)
@@ -90,16 +91,16 @@ def draw_cat(row, frame):
     face([(18,14),(21,13),(21,16),(19,19),(18,23),(22,25),(26,25),
           (29,26),(25,29),(21,30),(17,30),(12,28),(9,25),(13,25),
           (16,23),(18,20)], PAPER)
-    # Head turns carry the entire eye silhouette and its glint together.
-    shut = (sleep and frame in (2, 3, 4)) or (row == 0 and frame == 4) or (row == 5 and frame in (3, 4))
-    draw_eyes(draw, head_x, head_y, shut)
     face([(17,25),(19,25),(18,26)], INK)
     for x,y in [(14,26),(23,26),(17,28),(19,28),(18,27)]:
         draw.point((x+head_x,y+head_y),INK)
-    if row in (3,7):
+    # The crescents and glints track the pointer together inside the face.
+    shut = (sleep and frame in (2, 3, 4)) or (row == 0 and frame == 4) or (row == 5 and frame in (3, 4))
+    draw_eyes(draw, head_x + eye_x, head_y + eye_y, shut)
+    if paw_raised:
         # Wave and work lift one white mitten clear of the bib.
         paw_y = ((38,34,31,35) if row==3 else (41,40,38,39,41,42))[frame] + lift
-        draw.line([(12,43+lift),(9,paw_y+2),(6,paw_y)],INK,5)
+        draw.line([(13,36+lift),(10,paw_y+1),(7,paw_y)],INK,5)
         draw.rounded_rectangle((4,paw_y-2,9,paw_y+2),radius=1,fill=INK)
         draw.rectangle((5,paw_y-1,8,paw_y+1),fill=PAPER)
     if walking and row == 1:
