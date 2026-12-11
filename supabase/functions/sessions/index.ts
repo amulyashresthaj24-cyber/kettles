@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { getSupabaseClient } from '../_shared/supabase.ts';
-import { corsHeaders, handleCors } from '../_shared/cors.ts';
+import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
 import {
   validateUUID,
   sanitizeData,
@@ -24,7 +24,7 @@ function sessionResponse(data: any) {
   return response;
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
 
@@ -70,6 +70,15 @@ serve(async (req) => {
         const taskId = url.searchParams.get('taskId');
         const projectId = url.searchParams.get('projectId');
         const activeOnly = url.searchParams.get('active') === 'true';
+        // Incremental read: only rows changed at or after this time (ms), plus
+        // the user's total row count so the client can tell whether its cache
+        // still matches (a delete elsewhere, a lost cache) and read in full if
+        // not. Only for the unfiltered list, which is what the client caches.
+        const updatedSinceRaw = url.searchParams.get('updatedSince');
+        const updatedSince =
+          updatedSinceRaw && /^\d{1,15}$/.test(updatedSinceRaw) && !taskId && !projectId && !activeOnly
+            ? Number(updatedSinceRaw)
+            : null;
 
         // Paged: a single request stops at max_rows (1000), and past that
         // older sessions silently dropped out of reports.
@@ -81,15 +90,30 @@ serve(async (req) => {
           if (taskId && validateUUID(taskId)) query = query.eq('task_id', taskId);
           if (projectId && validateUUID(projectId)) query = query.eq('project_id', projectId);
           if (activeOnly) query = query.is('ended_at', null);
+          if (updatedSince !== null) query = query.gte('updated_at', new Date(updatedSince).toISOString());
           return query
             .order('started_at', { ascending: false })
             .order('id', { ascending: true })
             .range(from, to);
         });
 
-        return new Response(JSON.stringify({ sessions: data.map(formatEntityResponse) }), {
-          headers: jsonHeaders,
-        });
+        let total: number | undefined;
+        if (updatedSince !== null) {
+          const { count, error: countError } = await supabase
+            .from('sessions')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', user.id);
+          if (countError) throw countError;
+          total = count ?? 0;
+        }
+
+        return new Response(
+          JSON.stringify({
+            sessions: data.map(formatEntityResponse),
+            ...(total !== undefined ? { total } : {}),
+          }),
+          { headers: jsonHeaders }
+        );
       }
 
       case 'POST': {
@@ -316,4 +340,4 @@ serve(async (req) => {
       headers: jsonHeaders,
     });
   }
-});
+}));

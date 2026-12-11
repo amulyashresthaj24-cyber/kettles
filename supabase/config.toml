@@ -41,7 +41,7 @@ port = 54323
 # External URL of the API server that frontend connects to. Must be reachable from the browser.
 api_url = "http://localhost:54321"
 
-[inbucket]
+[local_smtp]
 enabled = true
 # Port to use for the email testing server.
 port = 54324

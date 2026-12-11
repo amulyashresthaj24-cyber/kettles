@@ -137,7 +137,7 @@ export function TaskList({
                     key={task.id}
                     onClick={() => handleStart(task.id)}
                     className={cn(
-                      "group flex items-center gap-3 px-4 py-3 transition-all hover:bg-surface-raised cursor-pointer",
+                      "group flex items-center gap-3 px-4 py-3 transition hover:bg-surface-raised cursor-pointer",
                       !isLast && "border-b border-border-subtle",
                       (isCompleting || isReopening) && "task-row-completing"
                     )}
@@ -151,7 +151,7 @@ export function TaskList({
                         }}
                         disabled={isCompleting || isReopening}
                         className={cn(
-                          "shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition-all duration-150",
+                          "shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition duration-fast",
                           isTaskDone
                             ? "bg-success border-success shadow-sm"
                             : "border-border hover:border-text-secondary bg-surface",
@@ -169,7 +169,7 @@ export function TaskList({
 
                       <span
                         className={cn(
-                          "text-[14px] font-medium truncate transition-all duration-300",
+                          "text-[14px] font-medium truncate transition duration-slow",
                           isTaskDone
                             ? "text-text-muted line-through"
                             : "text-text-primary"

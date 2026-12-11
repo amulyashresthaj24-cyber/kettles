@@ -30,7 +30,7 @@ import {
   WarningOctagon,
   X,
   DownloadSimple,
-} from "@phosphor-icons/react";
+} from "@/components/marketing/icons";
 import "./landing.css";
 
 /* ============================================================================

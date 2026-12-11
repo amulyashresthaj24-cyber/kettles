@@ -220,6 +220,19 @@ body {
   font-family: var(--font-urbanist);
 }
 
+@layer base {
+  /* Keyboard focus for every interactive element that does not style its own.
+     130-odd plain <button>s carried no focus treatment, so keyboard users got
+     the browser default on some controls and the app ring on others. Drawn as
+     an outline so it never fights an element's own box-shadow, and wrapped in
+     :where() so it has no specificity: .focus-ring and the form primitives
+     still win wherever they are used. */
+  :where(button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+  }
+}
+
 @layer utilities {
   .scrollbar-hide::-webkit-scrollbar {
     display: none;

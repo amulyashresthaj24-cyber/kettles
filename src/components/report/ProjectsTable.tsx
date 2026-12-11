@@ -88,7 +88,7 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
                     <CaretDown
                       size={14}
                       className={cn(
-                        "text-text-faint transition-transform duration-200 shrink-0",
+                        "text-text-faint transition-transform duration-base shrink-0",
                         isExpanded ? "rotate-0" : "-rotate-90"
                       )}
                     />

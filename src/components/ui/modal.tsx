@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 
-type ModalVariant = "dialog" | "sheet";
+type ModalVariant = "dialog" | "sheet" | "palette";
 
 interface ModalProps {
   open: boolean;
@@ -12,13 +13,43 @@ interface ModalProps {
   title?: string;
   children: React.ReactNode;
   className?: string;
-  /** "dialog" centres; "sheet" slides in from the right edge, full height. */
+  /**
+   * "dialog" centres; "sheet" slides in from the right edge, full height;
+   * "palette" sits in the upper third, where a search-first popup belongs.
+   */
   variant?: ModalVariant;
   /** Focused on open. Without it the first focusable element wins. */
   initialFocusRef?: React.RefObject<HTMLElement>;
   /** Set while a destructive action is in flight, to block accidental dismissal. */
   dismissible?: boolean;
+  /** Accessible name when the dialog draws its own header instead of `title`. */
+  ariaLabel?: string;
 }
+
+/**
+ * Open dialogs, counted so stacked ones (a confirm over a form) unlock page
+ * scroll only when the last one closes.
+ */
+let openModalCount = 0;
+
+function useBodyScrollLock(active: boolean) {
+  React.useEffect(() => {
+    if (!active) return;
+    openModalCount += 1;
+    if (openModalCount === 1) document.body.style.overflow = "hidden";
+    return () => {
+      openModalCount -= 1;
+      if (openModalCount === 0) document.body.style.overflow = "";
+    };
+  }, [active]);
+}
+
+/**
+ * The one dialog surface. Every popup — confirm, form, sheet — is built on
+ * this, so they share the backdrop, radius, border, shadow, motion, Escape,
+ * focus trap and scroll lock. Forms with their own header pass `ariaLabel`
+ * and override padding/width through `className`.
+ */
 
 export function Modal({
   open,
@@ -29,6 +60,7 @@ export function Modal({
   variant = "dialog",
   initialFocusRef,
   dismissible = true,
+  ariaLabel,
 }: ModalProps) {
   const panelRef = React.useRef<HTMLDivElement>(null);
   // Kept mounted for one exit animation after `open` flips false. Without this
@@ -64,15 +96,25 @@ export function Modal({
     initialFocusRef,
   });
 
-  if (!mounted) return null;
+  // The page behind must not scroll under the backdrop.
+  useBodyScrollLock(open);
+
+  if (!mounted || typeof document === "undefined") return null;
 
   const isSheet = variant === "sheet";
 
-  return (
+  // Rendered into <body>: a dialog opened from inside a transformed ancestor
+  // (a draggable kanban card, a hover-lifted row) was positioned against that
+  // ancestor instead of the window — squeezed into the card, no backdrop.
+  return createPortal(
     <div
       className={cn(
         "fixed inset-0 z-modal flex",
-        isSheet ? "justify-end" : "items-center justify-center p-lg"
+        isSheet
+          ? "justify-end"
+          : variant === "palette"
+            ? "items-start justify-center px-lg pt-[18vh]"
+            : "items-center justify-center p-lg"
       )}
     >
       <div
@@ -87,13 +129,14 @@ export function Modal({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-label={ariaLabel ?? title}
         tabIndex={-1}
         className={cn(
           "relative z-10 bg-surface-raised outline-none",
           isSheet
             ? "h-full w-full max-w-[420px] border-l border-border-subtle p-2xl shadow-elevation-4 overflow-y-auto"
-            : "w-full max-w-md rounded-xl p-2xl shadow-elevation-3",
+            : // Scrolls inside itself on short windows rather than running off-screen.
+              "max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-border-subtle p-2xl shadow-elevation-3",
           isSheet
             ? exiting
               ? "animate-sheet-out"
@@ -111,6 +154,7 @@ export function Modal({
         )}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

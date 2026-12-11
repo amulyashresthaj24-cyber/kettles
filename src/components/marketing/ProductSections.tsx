@@ -26,7 +26,7 @@ import {
   ArrowsClockwise,
   Plus,
   ArrowUpRight,
-} from "@phosphor-icons/react";
+} from "@/components/marketing/icons";
 
 const DOT: Record<string, string> = {
   c1: "var(--k-c1)",

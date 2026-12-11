@@ -7,7 +7,7 @@ import { Spinner } from "@/components/ui/icon";
 
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap font-medium rounded-control font-sans select-none " +
-  "transition-[background,color,border-color,opacity,transform,box-shadow] duration-fast ease-out-soft " +
+  "transition-[background-color,color,border-color,opacity,transform] duration-fast ease-out-soft " +
   "focus-ring " +
   "disabled:pointer-events-none disabled:opacity-40 " +
   "active:scale-[0.97]",
@@ -15,13 +15,13 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-accent text-white hover:bg-accent-hover shadow-sm hover:shadow-md",
+          "bg-accent text-white hover:bg-accent-hover shadow-sm",
         secondary:
           "bg-surface-raised text-text-primary hover:bg-surface-mid border border-border-subtle hover:border-border",
         toolbar:
           "bg-surface-raised text-text-secondary hover:text-text-primary hover:bg-surface-mid border border-border-subtle hover:border-border",
         "primary-rounded":
-          "bg-accent text-white hover:bg-accent-hover shadow-sm hover:shadow-md",
+          "bg-accent text-white hover:bg-accent-hover shadow-sm",
         "secondary-rounded":
           "bg-surface-raised text-text-primary hover:bg-surface-mid border border-border-subtle hover:border-border",
         ghost:

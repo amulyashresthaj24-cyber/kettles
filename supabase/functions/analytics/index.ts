@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { getSupabaseClient } from '../_shared/supabase.ts';
-import { corsHeaders, handleCors } from '../_shared/cors.ts';
+import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
 import { rateDollars, publicErrorMessage } from '../_shared/validators.ts';
 
 /**
@@ -40,7 +40,7 @@ function earningsCents(seconds: number, dollarsPerHour: number): number {
   return Math.round(dollarsPerHour * 100 * (seconds / 3600));
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
 
@@ -234,4 +234,4 @@ serve(async (req) => {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
-});
+}));

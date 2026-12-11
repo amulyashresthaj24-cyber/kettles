@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState, forwardRef } from "react";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 interface AnimatedGradientBackgroundProps {

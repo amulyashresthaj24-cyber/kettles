@@ -87,7 +87,7 @@ function KanbanColumn({
     <div
       ref={setNodeRef}
       id={id}
-      className="flex flex-col gap-3 rounded-xl p-3 transition-all duration-300"
+      className="flex flex-col gap-3 rounded-xl p-3 transition duration-slow"
       style={{
         background: isOver ? glow : "var(--surface)",
         border: `1px solid ${isOver ? ring : "var(--border-subtle)"}`,
@@ -124,7 +124,7 @@ function KanbanColumn({
           {tasks.length === 0 ? (
             <button
               onClick={() => onAddTask(id)}
-              className="group flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed py-6 text-[12px] transition-all duration-200"
+              className="group flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed py-6 text-[12px] transition duration-base"
               style={{
                 borderColor: isOver ? ring : "var(--border-subtle)",
                 color: isOver ? "var(--accent)" : "var(--text-faint)",
@@ -156,7 +156,7 @@ function KanbanColumn({
       {tasks.length > 0 && (
         <button
           onClick={() => onAddTask(id)}
-          className="flex items-center gap-1.5 self-start rounded-md px-2 py-1 text-[12px] font-medium text-text-faint transition-all duration-150 hover:bg-[--surface-mid] hover:text-text-secondary"
+          className="flex items-center gap-1.5 self-start rounded-md px-2 py-1 text-[12px] font-medium text-text-faint transition duration-fast hover:bg-[--surface-mid] hover:text-text-secondary"
         >
           <Plus size={11} />
           Add task
@@ -197,7 +197,7 @@ function SortableTaskCard({
       <div
         ref={setNodeRef}
         style={style}
-        className="rounded-xl border border-dashed border-accent/20 bg-accent/[0.03] min-h-[100px] transition-all duration-200"
+        className="rounded-xl border border-dashed border-accent/20 bg-accent/[0.03] min-h-[100px] transition duration-base"
       />
     );
   }

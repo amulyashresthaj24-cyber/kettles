@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { getSupabaseClient, getServiceRoleClient } from '../_shared/supabase.ts';
-import { corsHeaders, handleCors } from '../_shared/cors.ts';
+import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
 import { readJsonBody, publicErrorMessage } from '../_shared/validators.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
@@ -438,7 +438,7 @@ async function resolveGoogleAccountEmail(
   }
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
 
@@ -877,4 +877,4 @@ serve(async (req) => {
     }
     return json({ error: publicErrorMessage(error) }, 500);
   }
-});
+}));

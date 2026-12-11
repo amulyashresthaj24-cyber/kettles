@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { FilePdf, FileXls, Spinner } from "@/components/ui/icon";
+import { FilePdf, FileXls } from "@/components/ui/icon";
 import { useNotification } from "@/components/ui/notification";
 import { cn } from "@/lib/utils";
 import type { DateRange } from "@/lib/report-dates";
@@ -194,8 +194,7 @@ export function ExportDialog({ open, onClose, getData }: ExportDialogProps) {
           <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" size="sm" onClick={handleExport} disabled={busy} className="gap-1.5">
-            {busy && <Spinner size={14} className="animate-spin" />}
+          <Button variant="primary" size="sm" onClick={handleExport} loading={busy} className="gap-1.5">
             {busy ? "Generating…" : `Save ${format === "excel" ? "Excel" : "PDF"}…`}
           </Button>
         </div>

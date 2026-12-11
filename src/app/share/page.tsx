@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useNotification } from "@/components/ui/notification";
 import { KettleLoader } from "@/components/KettleLoader";
+import { useNow } from "@/lib/use-now";
 import { KpiCard } from "@/components/report/KpiCard";
 import { ReportCard, ReportEmptyState } from "@/components/report/ReportCard";
 import { ProjectsTable } from "@/components/report/ProjectsTable";
@@ -117,12 +118,11 @@ export default function SharePage() {
     errorCodeRef.current = errorCode;
   }, [errorCode]);
 
-  // Keep "Updated Xs ago" fresh without refetching
+  // Keep "Updated Xs ago" fresh without refetching (paused while hidden)
+  const clockNow = useNow(5_000, !!lastUpdatedAt);
   useEffect(() => {
-    if (!lastUpdatedAt) return;
-    const id = window.setInterval(() => setClock((n) => n + 1), 5_000);
-    return () => clearInterval(id);
-  }, [lastUpdatedAt]);
+    setClock((n) => n + 1);
+  }, [clockNow]);
 
   useEffect(() => {
     const t = readStoredToken();
@@ -384,7 +384,7 @@ export default function SharePage() {
   if (!report || !data) {
     return (
       <div className="min-h-screen bg-base flex items-center justify-center">
-        <KettleLoader message="Loading shared report…" />
+        <KettleLoader message="Loading shared report…" onRetry={() => void load()} />
       </div>
     );
   }

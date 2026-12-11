@@ -8,6 +8,7 @@
  */
 
 import { isOnline, onConnectionChange } from "./desktop";
+import { reportStorageWrite } from "./storage-health";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -682,8 +683,10 @@ class SyncEngine {
     if (typeof window === "undefined") return;
     try {
       localStorage.setItem(DEAD_LETTER_KEY, JSON.stringify(this.deadLetters));
+      reportStorageWrite(true);
     } catch {
-      // Storage full or unavailable
+      // Storage full or unavailable. The letters stay in memory; the badge says so.
+      reportStorageWrite(false);
     }
   }
 
@@ -727,8 +730,11 @@ class SyncEngine {
     if (typeof window === "undefined") return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.queue));
+      reportStorageWrite(true);
     } catch {
-      // Storage full or unavailable
+      // Storage full or unavailable. The queue still flushes from memory, but
+      // would not survive a restart — the sync badge tells the user.
+      reportStorageWrite(false);
     }
   }
 

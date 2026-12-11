@@ -13,6 +13,7 @@ import { ProjectOptionLabel } from "@/components/ProjectMark";
 import { PageLayout, PageHeader, PageToolbar, PageContent } from "@/components/layout";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import type { Task, TaskStatus, Urgency } from "@/lib/types";
+import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 
 const NO_PROJECT = "__none__";
 
@@ -190,11 +191,13 @@ export default function TasksPage() {
         {/* Tasks are not persisted locally — without this gate every cold load
             flashes "No tasks match this filter" before data arrives. */}
         {!initialLoadComplete ? (
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <SkeletonRows key={i} rows={3} rowClassName="h-24 rounded-xl" />
-            ))}
-          </div>
+          <WorkspaceLoading>
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <SkeletonRows key={i} rows={3} rowClassName="h-24 rounded-xl" />
+              ))}
+            </div>
+          </WorkspaceLoading>
         ) : showArchived ? (
           <TaskArchive tasks={filteredTasks} />
         ) : view === "kanban" ? (

@@ -1,0 +1,904 @@
+/** The timer: session lifecycle, idle recovery, agent runs, manual entries. */
+
+import { appendSegment, closeSegment, draftFromRun, openSegment } from "../../agent-runs";
+import { uid } from "../../format";
+import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdleRecoveryPatch } from "../../idle-recovery";
+import { TIMELINE_VERSION, durationAtIdleStart, idleStartedAt } from "../../session-timeline";
+import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
+import { elapsedFor, isRemoteId, normalizeSession } from "../model";
+import type { GetState, SetState, State } from "../types";
+import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, queueMutation, queueSessionPatch, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
+
+export type SessionsSlice = Pick<
+  State,
+  | "startSession"
+  | "startDraftSession"
+  | "beginAgentRun"
+  | "endAgentRun"
+  | "pauseSessionForIdle"
+  | "markIdleReturn"
+  | "resolveIdleRecovery"
+  | "pauseSession"
+  | "markCompletionAlarm"
+  | "dismissCompletionAlarm"
+  | "extendSession"
+  | "resumeSession"
+  | "finishSession"
+  | "resumeFromFinishing"
+  | "confirmSession"
+  | "saveSessionAsDraft"
+  | "reviewDraftSession"
+  | "discardSession"
+  | "classifyDraftSession"
+  | "addSessionNote"
+  | "updateSessionNote"
+  | "deleteSessionNote"
+  | "stopSession"
+  | "adjustSessionDuration"
+  | "addManualSession"
+  | "updateManualSession"
+>;
+
+export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice => ({
+  startSession: async (taskId, billable, estimateMinutes) => {
+    if (get().activeSessionId) return null;
+    const task = get().tasks.find((t) => t.id === taskId);
+    if (!task) return null;
+    
+    const project = get().projects.find((p) => p.id === task.projectId);
+
+    const payload = {
+      taskId,
+      projectId: task.projectId,
+      billable: billable ?? project?.billable ?? false,
+      startedAt: Date.now(),
+      durationSeconds: 0,
+      paused: false,
+      state: "running" as const,
+      isDraft: false,
+      notes: [],
+      timelineVersion: TIMELINE_VERSION,
+    };
+
+    // The timer runs from the click, not from the server's answer. Offline it
+    // runs too: the create queues and replays on reconnect like every write.
+    const local = {
+      ...normalizeSession({ ...payload, projectId: payload.projectId ?? "", id: uid() }),
+      estimateMinutes: estimateMinutes ?? task.estimateMinutes,
+    };
+    set({
+      sessions: [...get().sessions, local],
+      activeSessionId: local.id,
+      error: null,
+    });
+
+    let created: Session | null;
+    try {
+      created = await serialWrite("sessions", () =>
+        writeEntity<Session>("sessions", "create", local.id, { ...payload })
+      );
+    } catch (error) {
+      // The server refused the timer outright. Take it back off the screen.
+      set({
+        sessions: get().sessions.filter((s) => s.id !== local.id),
+        activeSessionId: get().activeSessionId === local.id ? null : get().activeSessionId,
+        error: error instanceof Error ? error.message : "Failed to start session",
+      });
+      return null;
+    }
+    if (created) adoptServerSessionId(local.id, created, set, get);
+
+    // Auto-update task status to doing if it was todo. Its failure is reported
+    // by setTaskStatus and must not undo a timer that is already running.
+    if (task.status === "todo") {
+      await get().setTaskStatus(taskId, "doing").catch(() => undefined);
+    }
+
+    return get().sessions.find((s) => s.id === resolveSessionId(local.id)) ?? local;
+  },
+
+  startDraftSession: async (projectId = "", billable = false, estimateMinutes) => {
+    if (get().activeSessionId) return null;
+    const session: Session = {
+      id: uid(),
+      taskId: "",
+      projectId,
+      billable,
+      startedAt: Date.now(),
+      durationSeconds: 0,
+      paused: false,
+      state: "running",
+      isDraft: true,
+      notes: [],
+      estimateMinutes,
+      timelineVersion: TIMELINE_VERSION,
+    };
+    set({
+      sessions: [...get().sessions, session],
+      activeSessionId: session.id,
+    });
+    return session;
+  },
+
+  beginAgentRun: (run) => {
+    if (!run.runId || !run.agent) return;
+    const now = Date.now();
+    // Duplicate start with same runId renews the open segment, no second row.
+    const existing = get().agentRuns[run.runId];
+    const opened = existing
+      ? {
+          ...existing,
+          agent: run.agent || existing.agent,
+          label: run.label ?? existing.label,
+          status: "running" as const,
+        }
+      : openSegment(run, now);
+    set({
+      agentRuns: { ...get().agentRuns, [run.runId]: opened },
+    });
+  },
+
+  endAgentRun: (runId, status) => {
+    if (!runId) return;
+    const live = get().agentRuns[runId];
+    if (!live) return;
+
+    const now = Date.now();
+    const closed = closeSegment(live, status, now);
+
+    const { [runId]: _removed, ...rest } = get().agentRuns;
+    set({ agentRuns: rest });
+
+    const activeId = get().activeSessionId;
+    const active = activeId
+      ? get().sessions.find((s) => s.id === activeId)
+      : undefined;
+    const activeState = active ? normalizeSession(active).state : null;
+    const attachToSession =
+      !!active &&
+      !!activeId &&
+      (activeState === "running" ||
+        activeState === "paused" ||
+        activeState === "finishing");
+
+    if (attachToSession && active && activeId) {
+      const agentSegments = appendSegment(active.agentSegments, closed);
+      const patch: Partial<Session> = {
+        agentSegments,
+        updatedAt: now,
+      };
+      set({
+        sessions: get().sessions.map((s) =>
+          s.id === activeId ? { ...s, ...patch } : s
+        ),
+      });
+      void (async () => {
+        try {
+          await persistSessionPatch(activeId, { agentSegments });
+        } catch (error) {
+          handleSessionApiError(
+            activeId,
+            error,
+            "Failed to save agent segment",
+            set,
+            get
+          );
+        }
+      })();
+      return;
+    }
+
+    const draftBody = draftFromRun(closed, now);
+    if (!draftBody) return;
+
+    const draft: Session = { ...draftBody, id: uid() };
+    set({ sessions: [...get().sessions, draft] });
+
+    void (async () => {
+      try {
+        const created = await writeEntity<Session>(
+          "sessions",
+          "create",
+          draft.id,
+          draft as unknown as Record<string, unknown>
+        );
+        if (created) {
+          set({
+            sessions: get().sessions.map((s) =>
+              s.id === draft.id ? { ...draft, ...created } : s
+            ),
+          });
+        }
+      } catch (error) {
+        set({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Failed to save agent draft",
+        });
+      }
+    })();
+  },
+
+  pauseSessionForIdle: async (idleSeconds) => {
+    const id = get().activeSessionId;
+    if (!id) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const normalized = normalizeSession(session);
+    if (normalized.state !== "running") return;
+    if (normalized.pendingIdleRecovery?.status === "pending") return;
+
+    const now = Date.now();
+    const startedIdleAt = idleStartedAt(now, idleSeconds);
+    const durationSeconds = durationAtIdleStart(normalized, now, idleSeconds);
+    const recovery: IdleRecovery = {
+      id: uid(),
+      detectedAt: now,
+      idleStartedAt: startedIdleAt,
+      idleSeconds,
+      status: "pending",
+    };
+    const patch: Partial<Session> = {
+      paused: true,
+      state: "paused",
+      durationSeconds,
+      frozenAt: startedIdleAt,
+      pendingIdleRecovery: recovery,
+    };
+
+    set({
+      sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+      pendingIdleRecoverySessionId: id,
+    });
+    try {
+      await persistSessionPatch(id, patch);
+    } catch (error) {
+      handleSessionApiError(id, error, "Failed to pause for idle", set, get);
+    }
+  },
+
+  markIdleReturn: (awaySeconds) => {
+    const id = get().pendingIdleRecoverySessionId ?? get().activeSessionId;
+    if (!id) return;
+    const session = get().sessions.find((s) => s.id === id);
+    const recovery = session?.pendingIdleRecovery;
+    if (!isResolvable(recovery) || recovery.returnedAt) return;
+
+    const now = Date.now();
+    const byReading = recovery.idleStartedAt + Math.max(0, awaySeconds) * 1000;
+    const returnedAt = Math.max(now, byReading);
+    const pendingIdleRecovery = { ...recovery, returnedAt };
+
+    set({
+      sessions: get().sessions.map((s) =>
+        s.id === id ? { ...s, pendingIdleRecovery } : s
+      ),
+      pendingIdleRecoverySessionId: id,
+    });
+    queueSessionPatch(id, { pendingIdleRecovery });
+  },
+
+  resolveIdleRecovery: async (action: IdleRecoveryAction) => {
+    const id = get().pendingIdleRecoverySessionId;
+    if (!id) return null;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) {
+      set({ pendingIdleRecoverySessionId: null });
+      return null;
+    }
+    const normalized = normalizeSession(session);
+    const recovery = normalized.pendingIdleRecovery;
+    if (!isResolvable(recovery)) {
+      set({ pendingIdleRecoverySessionId: null });
+      return null;
+    }
+
+    const now = Date.now();
+    const resolution = resolveIdleRecoveryPatch(normalized, recovery, action, now);
+    const { patch, clearsActiveSession: clearActive } = resolution;
+    const draft: Session | null = resolution.draft
+      ? { ...resolution.draft, id: uid() }
+      : null;
+
+    set({
+      sessions: [
+        ...get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+        ...(draft ? [draft] : []),
+      ],
+      pendingIdleRecoverySessionId: null,
+      ...(clearActive ? { activeSessionId: null } : {}),
+    });
+
+    try {
+      await persistSessionPatch(id, patch);
+
+      if (draft) {
+        const created = await writeEntity<Session>(
+          "sessions",
+          "create",
+          draft.id,
+          draft as unknown as Record<string, unknown>
+        );
+        if (created) {
+          set({
+            sessions: get().sessions.map((s) => (s.id === draft.id ? { ...draft, ...created } : s)),
+          });
+        }
+      }
+    } catch (error) {
+      handleSessionApiError(id, error, "Failed to resolve idle time", set, get);
+    }
+
+    return describeIdleResolution(resolution, normalized, recovery, now);
+  },
+
+  pauseSession: async () => {
+    const id = get().activeSessionId;
+    if (!id) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const normalized = normalizeSession(session);
+    if (!normalized || normalized.state !== "running") return;
+
+    const duration = elapsedFor(normalized);
+    // Stamp when active work stopped so reports don't use a later confirm time as endedAt.
+    const frozenAt = Date.now();
+    const patch = { paused: true as const, state: "paused" as const, durationSeconds: duration, frozenAt };
+
+    await applySessionPatch(id, patch, "Failed to pause session", set, get);
+  },
+
+  markCompletionAlarm: (sessionId, estimateMinutes) => {
+    set({
+      sessions: get().sessions.map((s) =>
+        s.id === sessionId ? { ...s, completionAckMinutes: estimateMinutes } : s
+      ),
+      completionAlarmSessionId: sessionId,
+    });
+  },
+
+  dismissCompletionAlarm: () => {
+    if (get().completionAlarmSessionId) set({ completionAlarmSessionId: null });
+  },
+
+  extendSession: async (minutes) => {
+    const id = get().activeSessionId;
+    if (!id || !minutes || minutes <= 0) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const normalized = normalizeSession(session);
+    if (normalized.state !== "running" && normalized.state !== "paused") return;
+
+    const task = get().tasks.find((t) => t.id === normalized.taskId);
+    const base =
+      normalized.estimateMinutes ??
+      task?.estimateMinutes ??
+      Math.ceil(elapsedFor(normalized) / 60);
+
+    // estimateMinutes stays local-only (matches startSession); the new target
+    // exceeds completionAckMinutes, so the completion detector re-arms.
+    set({
+      sessions: get().sessions.map((s) =>
+        s.id === id ? { ...s, estimateMinutes: base + minutes } : s
+      ),
+      completionAlarmSessionId: null,
+    });
+
+    if (normalized.state === "paused") await get().resumeSession();
+  },
+
+  resumeSession: async () => {
+    const id = get().activeSessionId;
+    if (!id) return;
+    
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const normalized = normalizeSession(session);
+    if (normalized.state !== "paused") return;
+    // `startedAt` is the immutable first start (session-timeline.ts). The new
+    // running stretch goes in `resumedAt`, or elapsed re-counts the pause.
+    const patch = {
+      paused: false as const,
+      state: "running" as const,
+      resumedAt: Date.now(),
+      frozenAt: undefined,
+    };
+    await applySessionPatch(id, patch, "Failed to resume session", set, get);
+  },
+
+  finishSession: async () => {
+    const id = get().activeSessionId;
+    if (!id) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const normalized = normalizeSession(session);
+    if (normalized.state !== "running" && normalized.state !== "paused") return;
+    // If already paused, keep the pause timestamp — don't stretch endedAt to "now".
+    const durationSeconds =
+      normalized.state === "paused" ? normalized.durationSeconds : elapsedFor(normalized);
+    const frozenAt =
+      normalized.state === "paused"
+        ? (normalized.frozenAt ??
+            Math.min(Date.now(), normalized.startedAt + durationSeconds * 1000))
+        : Date.now();
+    const patch: Partial<Session> = {
+      state: "finishing",
+      paused: true,
+      frozenAt,
+      durationSeconds,
+    };
+
+    await applySessionPatch(id, patch, "Failed to finish session", set, get);
+  },
+
+  resumeFromFinishing: async () => {
+    const id = get().activeSessionId;
+    if (!id) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const normalized = normalizeSession(session);
+    if (normalized.state !== "finishing") return;
+    const patch: Partial<Session> = {
+      state: "running",
+      paused: false,
+      resumedAt: Date.now(),
+      frozenAt: undefined,
+    };
+
+    await applySessionPatch(id, patch, "Failed to resume session", set, get);
+  },
+
+  confirmSession: async (adjustedSeconds) => {
+    const id = get().activeSessionId;
+    if (!id) return null;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return null;
+    const normalized = normalizeSession(session);
+    const durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
+    // Prefer freeze/pause time; never keep an endedAt that stretches past active work.
+    const rawEndedAt = normalized.frozenAt ?? Date.now();
+    const wallSec = Math.max(0, Math.round((rawEndedAt - normalized.startedAt) / 1000));
+    const endedAt =
+      wallSec > durationSeconds + 45
+        ? Math.max(normalized.startedAt + 1000, normalized.startedAt + durationSeconds * 1000)
+        : rawEndedAt;
+    const patch: Partial<Session> = {
+      state: "confirmed",
+      paused: true,
+      endedAt,
+      durationSeconds,
+      isDraft: false,
+      frozenAt: undefined,
+    };
+
+    // Banked on screen at once; the write follows in the session lane.
+    const updated: Session = { ...normalized, ...patch };
+    set({
+      sessions: get().sessions.map((s) => (s.id === id ? updated : s)),
+      activeSessionId: null,
+      error: null,
+    });
+    if (!normalized.taskId || !normalized.projectId) return updated;
+
+    try {
+      // A local row is created now. If its create is already queued (timer
+      // started offline), writeEntity replaces that create instead of making
+      // the row twice. Confirming is the moment the work is banked, so a dead
+      // network queues it rather than failing. Local-vs-remote is decided in
+      // the lane: a create still in flight may have minted the id by then.
+      const remote = await serialWrite("sessions", () => {
+        const target = resolveSessionId(id);
+        return isRemoteId(target)
+          ? writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>)
+          : writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
+      });
+      if (!remote) return get().sessions.find((s) => s.id === resolveSessionId(id)) ?? updated;
+      const banked = normalizeSession({
+        ...remote,
+        state: "confirmed",
+        paused: true,
+        isDraft: false,
+        notes: normalized.notes,
+      });
+      const targetId = resolveSessionId(id);
+      set({
+        sessions: get()
+          .sessions.filter((s) => s.id !== banked.id || s.id === id || s.id === targetId)
+          .map((s) => (s.id === id || s.id === targetId ? banked : s)),
+      });
+      return banked;
+    } catch (error) {
+      // Refused: reopen the timer exactly as it was, unless it moved on.
+      const targetId = resolveSessionId(id);
+      set({
+        sessions: get().sessions.map((s) =>
+          (s.id === id || s.id === targetId) && s === updated ? session : s
+        ),
+        ...(get().activeSessionId === null ? { activeSessionId: session.id } : {}),
+      });
+      handleSessionApiError(targetId, error, "Failed to confirm session", set, get);
+      return null;
+    }
+  },
+
+  saveSessionAsDraft: async () => {
+    const id = get().activeSessionId;
+    if (!id) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const normalized = normalizeSession(session);
+    const patch: Partial<Session> = {
+      state: "draft",
+      isDraft: true,
+      paused: true,
+      durationSeconds: elapsedFor(normalized),
+      frozenAt: normalized.frozenAt ?? Date.now(),
+    };
+    await applySessionPatch(id, patch, "Failed to save session as draft", set, get, {
+      clearActive: true,
+    });
+  },
+
+  reviewDraftSession: (id) => {
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    set({
+      sessions: get().sessions.map((s) =>
+        s.id === id
+          ? { ...s, state: "finishing", paused: true, isDraft: true, frozenAt: s.frozenAt ?? Date.now() }
+          : s
+      ),
+      activeSessionId: id,
+    });
+  },
+
+  discardSession: async () => {
+    const id = get().activeSessionId;
+    if (!id) return;
+    const session = get().sessions.find((s) => s.id === id);
+    set({ sessions: get().sessions.filter((s) => s.id !== id), activeSessionId: null });
+    if (!session) return;
+    // A timer started offline has its create queued; the delete cancels it.
+    // Without that the create replays on reconnect and the timer comes back.
+    // In the session lane, so a create still in flight lands first and the
+    // delete goes out under the id it minted.
+    set({ error: null });
+    try {
+      await serialWrite("sessions", () => writeEntity("sessions", "delete", resolveSessionId(id), {}));
+    } catch (error) {
+      // The row is already gone from the screen; keep retrying the delete.
+      const target = resolveSessionId(id);
+      if (isRemoteId(target)) queueMutation("sessions", "delete", target, {});
+      set({ error: error instanceof Error ? error.message : "Failed to discard session" });
+    }
+  },
+
+  classifyDraftSession: (taskId, projectId, billable) => {
+    const id = get().activeSessionId;
+    if (!id) return;
+    set({
+      sessions: get().sessions.map((s) =>
+        s.id === id ? { ...s, taskId, projectId, billable, isDraft: false } : s
+      ),
+    });
+  },
+
+  addSessionNote: (text) => {
+    const trimmed = text.trim();
+    const id = get().activeSessionId;
+    if (!id || !trimmed) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const note = { id: uid(), timestamp: elapsedFor(session), text: trimmed };
+    const notes = [...(session.notes ?? []), note];
+    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
+    persistSessionPatch(id, { notes }).catch(() => undefined);
+  },
+
+  updateSessionNote: (noteId, text) => {
+    const trimmed = text.trim();
+    const id = get().activeSessionId;
+    if (!id || !trimmed) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const notes = (session.notes ?? []).map((note) => (note.id === noteId ? { ...note, text: trimmed } : note));
+    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
+    persistSessionPatch(id, { notes }).catch(() => undefined);
+  },
+
+  deleteSessionNote: (noteId) => {
+    const id = get().activeSessionId;
+    if (!id) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const notes = (session.notes ?? []).filter((note) => note.id !== noteId);
+    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
+    persistSessionPatch(id, { notes }).catch(() => undefined);
+  },
+
+  stopSession: async () => {
+    const id = get().activeSessionId;
+    if (!id) return null;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return null;
+
+    const normalized = normalizeSession(session);
+    const final = elapsedFor(normalized);
+
+    const patch: Partial<Session> = {
+      durationSeconds: final,
+      endedAt: Date.now(),
+      paused: true,
+      state: "confirmed",
+      isDraft: false,
+    };
+
+    // Local-only and offline rows still have to be closed locally, or the row
+    // stays "running" with no endedAt and gets re-adopted as active on reload.
+    // Closed on screen now; the write follows in the session lane.
+    const updated = normalizeSession({ ...normalized, ...patch });
+    set({
+      sessions: get().sessions.map((s) => (s.id === id ? updated : s)),
+      activeSessionId: null,
+      error: null,
+    });
+
+    try {
+      const remote = await serialWrite("sessions", () =>
+        writeEntity<Session>("sessions", "update", resolveSessionId(id), patch as Record<string, unknown>)
+      );
+      if (!remote) return updated;
+      const stopped = normalizeSession({ ...remote });
+      const targetId = resolveSessionId(id);
+      set({
+        sessions: get().sessions.map((s) => (s.id === id || s.id === targetId ? stopped : s)),
+      });
+      return stopped;
+    } catch (error) {
+      // Refused: put the timer back the way it was, unless it moved on.
+      const targetId = resolveSessionId(id);
+      set({
+        sessions: get().sessions.map((s) =>
+          (s.id === id || s.id === targetId) && s === updated ? session : s
+        ),
+        ...(get().activeSessionId === null ? { activeSessionId: session.id } : {}),
+        error: error instanceof Error ? error.message : "Failed to stop session",
+      });
+      return null;
+    }
+  },
+
+  adjustSessionDuration: async (id, seconds) => {
+    const previous = get().sessions.find((s) => s.id === id);
+    const patch = { durationSeconds: seconds };
+    set({
+      error: null,
+      sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    });
+    try {
+      const updated = await serialWrite("sessions", () =>
+        writeEntity<Session>("sessions", "update", resolveSessionId(id), patch)
+      );
+      if (updated) set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
+    } catch (error) {
+      if (previous) rollbackSessionPatch(id, patch, previous, set, get);
+      set({ error: error instanceof Error ? error.message : 'Failed to adjust session' });
+      throw error;
+    }
+  },
+
+  addManualSession: async (input) => {
+    const project = get().projects.find((p) => p.id === input.projectId);
+    if (!project) {
+      set({ error: "Project not found" });
+      return null;
+    }
+    if (!input.startedAt || !input.endedAt || input.endedAt <= input.startedAt) {
+      set({ error: "End time must be after start time" });
+      return null;
+    }
+
+    set({ isLoading: true, error: null });
+    try {
+      let taskId = input.taskId ?? "";
+      if (!taskId) {
+        const title = (input.taskTitle ?? "").trim();
+        if (!title) {
+          set({ error: "Task is required" });
+          return null;
+        }
+        const task = await get().addTask({
+          title,
+          projectId: input.projectId,
+          urgency: "normal",
+        });
+        taskId = task.id;
+      } else {
+        const existing = get().tasks.find((t) => t.id === taskId);
+        if (!existing) {
+          set({ error: "Task not found" });
+          return null;
+        }
+        const nextTitle = input.taskTitle?.trim();
+        if (nextTitle && nextTitle !== existing.title) {
+          await get().updateTask(taskId, { title: nextTitle });
+        }
+      }
+
+      const durationSeconds = Math.max(1, Math.round((input.endedAt - input.startedAt) / 1000));
+      const notes =
+        input.description?.trim()
+          ? [{ id: uid(), timestamp: input.startedAt, text: input.description.trim() }]
+          : [];
+      const payload = {
+        taskId,
+        projectId: input.projectId,
+        billable: input.billable ?? project.billable ?? false,
+        startedAt: input.startedAt,
+        endedAt: input.endedAt,
+        durationSeconds,
+        paused: true,
+        state: "confirmed" as const,
+        isDraft: false,
+        notes,
+        updatedAt: Date.now(),
+      };
+
+      const local = normalizeSession({ ...payload, id: uid() });
+      const created = await writeEntity<Session>("sessions", "create", local.id, { ...payload });
+      if (!created) {
+        set({ sessions: [...get().sessions, local] });
+        return local;
+      }
+
+      const session = normalizeSession({
+        ...created,
+        state: "confirmed",
+        paused: true,
+        isDraft: false,
+        notes: created.notes?.length ? created.notes : notes,
+        endedAt: created.endedAt ?? input.endedAt,
+        durationSeconds: created.durationSeconds || durationSeconds,
+      });
+      set({ sessions: [...get().sessions, session] });
+      return session;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : "Failed to add time entry" });
+      return null;
+    } finally {
+      set({ isLoading: false });
+    }
+  },
+
+  updateManualSession: async (id, input) => {
+    const existing = get().sessions.find((s) => s.id === id);
+    if (!existing) {
+      set({ error: "Session not found" });
+      return null;
+    }
+    const project = get().projects.find((p) => p.id === input.projectId);
+    if (!project) {
+      set({ error: "Project not found" });
+      return null;
+    }
+    if (!input.startedAt || !input.endedAt || input.endedAt <= input.startedAt) {
+      set({ error: "End time must be after start time" });
+      return null;
+    }
+
+    set({ isLoading: true, error: null });
+    try {
+      let taskId = input.taskId ?? existing.taskId ?? "";
+      if (input.taskTitle?.trim() && !input.taskId) {
+        const task = await get().addTask({
+          title: input.taskTitle.trim(),
+          projectId: input.projectId,
+          urgency: "normal",
+        });
+        taskId = task.id;
+      } else if (taskId) {
+        const t = get().tasks.find((x) => x.id === taskId);
+        if (!t) {
+          set({ error: "Task not found" });
+          return null;
+        }
+        const nextTitle = input.taskTitle?.trim();
+        const taskPatch: { title?: string; projectId?: string } = {};
+        if (nextTitle && nextTitle !== t.title) taskPatch.title = nextTitle;
+        // Keep task ↔ project consistent when the entry moves projects.
+        if (t.projectId !== input.projectId) taskPatch.projectId = input.projectId;
+        if (Object.keys(taskPatch).length > 0) {
+          await get().updateTask(taskId, taskPatch);
+        }
+      } else {
+        set({ error: "Task is required" });
+        return null;
+      }
+
+      const durationSeconds = Math.max(1, Math.round((input.endedAt - input.startedAt) / 1000));
+      const notes =
+        input.description !== undefined
+          ? input.description.trim()
+            ? [{ id: uid(), timestamp: input.startedAt, text: input.description.trim() }]
+            : []
+          : existing.notes ?? [];
+
+      const patch = {
+        taskId,
+        projectId: input.projectId,
+        billable: input.billable ?? existing.billable,
+        startedAt: input.startedAt,
+        endedAt: input.endedAt,
+        durationSeconds,
+        paused: true,
+        state: "confirmed" as const,
+        isDraft: false,
+        notes,
+        updatedAt: Date.now(),
+      };
+
+      // Local-only ids must be created on the server (same as confirmSession),
+      // otherwise edits only live in memory and vanish after restart.
+      if (!isRemoteId(id)) {
+        // With a create already queued, writeEntity replaces it rather than
+        // creating the row a second time.
+        const created = await writeEntity<Session>("sessions", "create", id, { ...patch });
+        if (created) {
+          const session = normalizeSession({
+            ...created,
+            ...patch,
+            notes: created.notes?.length ? created.notes : notes,
+          });
+          set({ sessions: get().sessions.map((s) => (s.id === id ? session : s)) });
+          return session;
+        }
+        const updated = normalizeSession({ ...existing, ...patch, id });
+        set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
+        return updated;
+      }
+
+      const remote = await writeEntity<Session>("sessions", "update", id, { ...patch });
+      if (!remote) {
+        const updated = normalizeSession({ ...existing, ...patch, id });
+        set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
+        return updated;
+      }
+      // Trust what the server actually stored — overlaying `patch` last hid
+      // partial writes (e.g. startedAt only in JSONB) until the next reload.
+      const session = normalizeSession({
+        ...existing,
+        ...remote,
+        // Keep client-only latches the API does not round-trip.
+        estimateMinutes: existing.estimateMinutes,
+        completionAckMinutes: existing.completionAckMinutes,
+        notes: Array.isArray(remote.notes) && remote.notes.length ? remote.notes : notes,
+        state: "confirmed",
+        paused: true,
+        isDraft: false,
+      });
+
+      const startedDrift =
+        typeof session.startedAt === "number" &&
+        Math.abs(session.startedAt - patch.startedAt) > 60_000;
+      const endedDrift =
+        typeof session.endedAt === "number" &&
+        Math.abs((session.endedAt ?? 0) - patch.endedAt) > 60_000;
+      if (startedDrift || endedDrift) {
+        set({
+          error:
+            "Server did not persist the new time range. Redeploy the sessions edge function, then try again.",
+        });
+        return null;
+      }
+
+      set({ sessions: get().sessions.map((s) => (s.id === id ? session : s)) });
+      return session;
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : "Failed to update time entry" });
+      return null;
+    } finally {
+      set({ isLoading: false });
+    }
+  },
+});

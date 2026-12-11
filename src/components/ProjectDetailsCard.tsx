@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useApp } from "@/lib/store-supabase";
 import { projectBudgetHealth } from "@/lib/budget";
 import { formatCurrency, formatDuration } from "@/lib/format";
 import { PencilSimple, Archive, Trash, CalendarBlank, CurrencyDollar } from "@/components/ui/icon";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 import type { Project, ProjectStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ProjectMark } from "@/components/ProjectMark";
@@ -55,9 +56,20 @@ export function ProjectDetailsCard({
     }
   };
 
+  // The app's own dialog, not the browser's confirm(): that one is unstyled,
+  // freezes the page while open, and can't show progress.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
   const handleDelete = async () => {
-    if (confirm("Are you sure you want to delete this project?")) {
+    setDeleting(true);
+    try {
       await deleteProject(project.id);
+      setConfirmingDelete(false);
+    } catch {
+      // The store reports the failure; keep the dialog open to try again.
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -116,9 +128,10 @@ export function ProjectDetailsCard({
             <Archive size={18} />
           </button>
           <button
-            onClick={handleDelete}
-            className="p-2 rounded-lg hover:bg-surface-raised transition-colors text-text-secondary hover:text-rose-400"
+            onClick={() => setConfirmingDelete(true)}
+            className="p-2 rounded-lg hover:bg-surface-raised transition-colors text-text-secondary hover:text-error"
             title="Delete project"
+            aria-label="Delete project"
           >
             <Trash size={18} />
           </button>
@@ -256,6 +269,16 @@ export function ProjectDetailsCard({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmingDelete}
+        title="Delete project?"
+        description={`"${project.name}" and all of its tasks will be deleted. Time already logged is kept but no longer linked to a project. This can't be undone.`}
+        confirmLabel="Delete project"
+        pending={deleting}
+        onConfirm={handleDelete}
+        onClose={() => setConfirmingDelete(false)}
+      />
     </div>
   );
 }

@@ -411,6 +411,9 @@ function SettingsContent() {
 
   const handleResetCache = () => {
     if (typeof window !== "undefined") {
+      // Through the persist API: it also drops a store write still waiting to
+      // be flushed, which would otherwise put the cache straight back.
+      useApp.persist.clearStorage();
       window.localStorage.removeItem("flowmate-supabase-session-store");
       notify({
         title: "Cache cleared",
@@ -481,7 +484,7 @@ function SettingsContent() {
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    "flex items-center gap-3 px-3 py-2 text-[14px] font-medium rounded-lg text-left whitespace-nowrap transition-all duration-120",
+                    "flex items-center gap-3 px-3 py-2 text-[14px] font-medium rounded-lg text-left whitespace-nowrap transition duration-fast",
                     isActive
                       ? "bg-surface-mid text-text-primary"
                       : "text-text-muted hover:text-text-primary hover:bg-surface-raised/40"
@@ -654,7 +657,7 @@ function SettingsContent() {
                       type="button"
                       onClick={() => handleThemeChange("light")}
                       className={cn(
-                        "relative flex flex-col gap-3 rounded-xl p-md text-left transition-all border-2",
+                        "relative flex flex-col gap-3 rounded-xl p-md text-left transition border-2",
                         currentTheme === "light"
                           ? "border-accent bg-surface-mid ring-2 ring-accent/15"
                           : "border-border-subtle bg-surface hover:border-border"
@@ -672,7 +675,7 @@ function SettingsContent() {
                       type="button"
                       onClick={() => handleThemeChange("dark")}
                       className={cn(
-                        "relative flex flex-col gap-3 rounded-xl p-md text-left transition-all border-2",
+                        "relative flex flex-col gap-3 rounded-xl p-md text-left transition border-2",
                         currentTheme === "dark"
                           ? "border-accent bg-surface-mid ring-2 ring-accent/15"
                           : "border-border-subtle bg-surface hover:border-border"
@@ -1215,7 +1218,7 @@ function SettingsContent() {
                             aria-pressed={isSelected}
                             aria-label={`${m.name} mascot${isSelected ? ", selected" : ""}`}
                             className={cn(
-                              "relative flex flex-col gap-3 rounded-xl p-md text-left transition-all border-2",
+                              "relative flex flex-col gap-3 rounded-xl p-md text-left transition border-2",
                               isSelected
                                 ? "border-accent bg-surface-mid ring-2 ring-accent/15"
                                 : "border-border-subtle bg-surface hover:border-border"
@@ -1419,7 +1422,7 @@ function SettingsContent() {
               value={clientNotes}
               onChange={(e) => setClientNotes(e.target.value)}
               placeholder="Net 30 terms, sends monthly invoices"
-              className="flex w-full min-h-[72px] rounded-lg bg-surface-mid px-3 py-2 text-[14px] text-text-primary font-sans border-0 outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:bg-surface-raised transition-all resize-none"
+              className="flex w-full min-h-[72px] rounded-lg bg-surface-mid px-3 py-2 text-[14px] text-text-primary font-sans border-0 outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:bg-surface-raised transition resize-none"
               disabled={clientFormLoading}
             />
           </div>

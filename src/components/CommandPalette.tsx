@@ -14,6 +14,7 @@ import {
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
 import { ProjectMark } from "./ProjectMark";
+import { Modal } from "@/components/ui/modal";
 
 type Item = {
   id: string;
@@ -170,25 +171,17 @@ export function CommandPalette({
     el?.scrollIntoView({ block: "nearest" });
   }, [cursor]);
 
-  if (!open) return null;
-
   let flatIdx = 0;
 
   return (
-    <div className="fixed inset-0 z-modal flex items-start justify-center pt-[18vh]">
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-base/50 backdrop-blur-sm animate-fade-in"
-        onClick={onClose}
-      />
-
-      {/* Palette */}
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Command palette"
-        className="animate-modal-in relative w-full max-w-[580px] mx-lg bg-surface-raised border border-border rounded-xl shadow-elevation-3 overflow-hidden flex flex-col"
-      >
+    <Modal
+      open={open}
+      onClose={onClose}
+      variant="palette"
+      ariaLabel="Command palette"
+      initialFocusRef={inputRef}
+      className="flex max-w-[580px] flex-col overflow-hidden p-0"
+    >
 
         {/* Search input */}
         <div className="flex items-center gap-md px-lg py-md border-b border-border-subtle">
@@ -265,7 +258,6 @@ export function CommandPalette({
             </div>
           ))}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

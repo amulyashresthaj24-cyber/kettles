@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useApp } from "@/lib/store-supabase";
+import { useNow } from "@/lib/use-now";
 import { formatDuration } from "@/lib/format";
 import { idleGapSeconds } from "@/lib/session-timeline";
 import type { IdleRecoveryAction } from "@/lib/types";
@@ -21,7 +22,9 @@ export function IdleRecoveryCard() {
   const sessionId = useApp((s) => s.pendingIdleRecoverySessionId);
   const session = useApp((s) => s.sessions.find((x) => x.id === s.pendingIdleRecoverySessionId));
   const resolveIdleRecovery = useApp((s) => s.resolveIdleRecovery);
-  const isLoading = useApp((s) => s.isLoading);
+  // Only this card's own answer disables its buttons. It used to follow the
+  // store-wide loading flag, so any unrelated save greyed them out.
+  const [resolving, setResolving] = useState(false);
 
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const recovery = session?.pendingIdleRecovery;
@@ -30,12 +33,7 @@ export function IdleRecoveryCard() {
   // at render would understate it for as long as the card sits there. Ticks
   // only when there is an unresolved gap and no recorded return.
   const isOpen = !!recovery && recovery.status === "pending" && !recovery.returnedAt;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!isOpen) return;
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, [isOpen]);
+  const now = useNow(30_000, isOpen);
 
   // Briefly state what the answer did before the card goes away. The user just
   // edited billable time; they should see the resulting number, not a blank.
@@ -84,12 +82,16 @@ export function IdleRecoveryCard() {
           <button
             key={action}
             type="button"
-            disabled={isLoading}
+            disabled={resolving}
+            aria-busy={resolving}
             title={hint}
             onClick={() => {
-              void resolveIdleRecovery(action).then((summary) => {
-                if (summary) setConfirmation(summary);
-              });
+              setResolving(true);
+              void resolveIdleRecovery(action)
+                .then((summary) => {
+                  if (summary) setConfirmation(summary);
+                })
+                .finally(() => setResolving(false));
             }}
             className="rounded-lg border border-border-subtle px-3 py-1.5 text-[13px] font-medium text-text-primary transition-colors hover:bg-surface-2 disabled:opacity-50"
           >

@@ -12,14 +12,14 @@
 - **Auth + DB:** Supabase (auth, postgres, edge functions)
 - **State:** Zustand via `src/lib/store-supabase.ts`
 - **Styling:** Tailwind CSS v3 + CSS variables in `src/app/globals.css`
-- **Icons:** Custom SVG components in `src/components/ui/icon.tsx`
+- **Icons:** `src/components/ui/icon.tsx`, which re-exports `@phosphor-icons/react`. Marketing-only icons live in `src/components/marketing/icons.ts` (icon.tsx ships on every page)
 - **Tests:** Vitest, `environment: "node"`, `src/**/*.test.ts` only. **No jsdom — do not write component tests.**
 
 ## Key Files
 
 | File | Purpose |
 |------|---------|
-| `src/lib/store-supabase.ts` | Primary Zustand store — tasks, projects, sessions, clients, agent runs |
+| `src/lib/store-supabase.ts` | `useApp` — assembles the Zustand store from `src/lib/store/slices/*`. Write path and ordered write lanes in `src/lib/store/writes.ts`; session read/merge (incremental) in `src/lib/store/session-sync.ts` |
 | `src/lib/supabase.ts` | Supabase client + `api` helper functions |
 | `src/lib/sync-engine.ts` | Offline mutation queue + reconnect flush |
 | `src/lib/types.ts` | All shared TypeScript types |
@@ -96,7 +96,11 @@ loadAll() / loadTasks() / loadProjects() / loadClients() / loadSessions()
 - New pages: `src/app/<route>/page.tsx` + nav entry in `Sidebar.tsx`. A route with no nav entry isn't done
 - New components: `src/components/MyComponent.tsx`, `"use client"` if interactive
 - Colors: CSS vars (`--accent`, `--surface-2`, …), never hardcoded hex, never `#000`
-- Icons: add to `src/components/ui/icon.tsx`. No external icon libs, no emojis in UI
+- Icons: add to `src/components/ui/icon.tsx` (Phosphor). No other icon libs, no emojis in UI
+- Popups: build on `src/components/ui/modal.tsx` (`dialog` / `sheet` / `palette`). Never `window.confirm/prompt/alert`
+- Store actions update the screen first, then persist through `serialWrite` + `writeEntity`, and roll back only when the server refuses (a network failure queues)
+- Live clocks: `useNow()` in the leaf that shows the time, never a page-level tick
+- Motion: `duration-fast|base|slow|slower` tokens, never raw `duration-NNN`; no `transition-all`
 - Auth guard: wrap protected pages with `<AuthGuard>`
 - Loading states: `<KettleLoader>` (branded spinner)
 - Layout: compose `PageLayout` / `PageHeader` / `PageToolbar` / `PageContent` from `src/components/layout/`
@@ -127,6 +131,7 @@ npm run validate:pet         # pet atlas geometry vs live config
 | [`Docs/agent-tracking-plan.md`](Docs/agent-tracking-plan.md) | Agent tracking spec (mandatory read, see above) |
 | [`Docs/agent-hooks.md`](Docs/agent-hooks.md) | Agent bridge hook wiring |
 | [`Docs/release.md`](Docs/release.md) | Web + desktop release channels |
+| [`Docs/product-quality-plan.md`](Docs/product-quality-plan.md) | Performance, stuck-UI, popup, motion, security and stability work — what changed and the deploy steps |
 | [`Docs/pet-design-system.md`](Docs/pet-design-system.md) | Pet rules — moments, budget, animation vocabulary, tokens. **Read before any pet change.** |
 | [`Docs/pet-mascot-kit.md`](Docs/pet-mascot-kit.md) | Pet sprite contract; kit assets in `Docs/pet-kit/` |
 | [`Docs/marketing/`](Docs/marketing/) | Landing PRD, brand assets, build brief |
@@ -137,7 +142,7 @@ that the edge function **shallow**-merges: send complete arrays, not partial one
 
 ## Current State (August 2026)
 
-- Version 1.1.3. Web on Vercel, desktop shipped as a self-updating Windows installer
+- Version 1.1.6. Web on Vercel, desktop shipped as a self-updating Windows installer
 - Edge functions live: `sessions`, `tasks`, `projects`, `clients`, `analytics`, `report-shares`, `google-calendar`
 - Auth: email + Sign in with Google (PKCE, openid/email/profile only)
 - Google Calendar overlay is built and parked (`GOOGLE_CALENDAR_ENABLED = false`) until brand verification

@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { Checks, ArrowClockwise, PencilSimple, Archive, Trash, Spinner } from "@/components/ui/icon";
 import { Badge } from "@/components/ui/badge";
 import type { Task } from "@/lib/types";
@@ -150,7 +150,7 @@ export function FloatingMockDashboard() {
 }
 
 // ----- Hero Redesign Flanking Cards (Linkd reference) ---------------------
-import { User, Clock, Terminal, Globe, Lock, Shield, Cpu, CalendarBlank, Key, Crosshair, Tag, Plus, CheckCircle, Pause, Stop, ChartBar } from "@phosphor-icons/react";
+import { User, Clock, Terminal, Globe, Lock, Shield, Cpu, CalendarBlank, Key, Crosshair, Tag, Plus, CheckCircle, Pause, Stop, ChartBar } from "@/components/marketing/icons";
 
 export function HeroVisuals() {
   return (

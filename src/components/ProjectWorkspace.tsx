@@ -20,6 +20,7 @@ import {
   User,
 } from "@/components/ui/icon";
 import type { Client, Project, ProjectStatus, Session, Task, TaskStatus } from "@/lib/types";
+import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
 import { budgetBarClass, lifetimeBudgetHealth } from "@/lib/budget";
 import { earningsCents, formatHourlyRate, parseRateInput, resolveHourlyRate } from "@/lib/rates";
@@ -70,7 +71,9 @@ const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 };
 
 export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspaceProps) {
-  const { updateProject, clients, user } = useApp();
+  const { updateProject, clients, user } = useApp(
+    useShallow((s) => ({ updateProject: s.updateProject, clients: s.clients, user: s.user }))
+  );
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [addTaskOpen, setAddTaskOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -203,7 +206,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
           </button>
         ))}
         <span
-          className="absolute bottom-0 h-0.5 bg-accent transition-all duration-300 ease-out"
+          className="absolute bottom-0 h-0.5 bg-accent transition duration-slow ease-out"
           style={{
             left: `${indicatorStyle.left}px`,
             width: `${indicatorStyle.width}px`,
@@ -629,7 +632,7 @@ function BillingPanel({
                   />
                   <span className="text-xs text-text-muted">/hr</span>
                 </span>
-                <Button size="sm" onClick={save} disabled={saving}>
+                <Button size="sm" onClick={save} loading={saving}>
                   {saving ? "Saving..." : "Save"}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
@@ -787,7 +790,7 @@ function ProgressRow({
         <span className="text-text-muted">{count}</span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-surface-mid">
-        <div className={cn("h-full rounded-full transition-all", tone)} style={{ width: `${width}%` }} />
+        <div className={cn("h-full rounded-full transition-[width] duration-slower ease-out-soft", tone)} style={{ width: `${width}%` }} />
       </div>
     </div>
   );

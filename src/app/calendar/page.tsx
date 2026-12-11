@@ -372,7 +372,7 @@ export default function CalendarPage() {
                 <button
                   key={id}
                   onClick={() => setFilterStatus(id)}
-                  className="px-3 h-7 text-[12px] font-medium rounded-[6px] transition-all"
+                  className="px-3 h-7 text-[12px] font-medium rounded-[6px] transition"
                   style={{
                     background: filterStatus === id ? "var(--surface-mid)" : "transparent",
                     color: filterStatus === id ? "var(--text-primary)" : "var(--text-muted)",
@@ -441,7 +441,7 @@ export default function CalendarPage() {
                 key={id}
                 onClick={() => changeView(id)}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-7 text-[12px] font-medium rounded-[8px] transition-all",
+                  "flex items-center gap-1.5 px-3 h-7 text-[12px] font-medium rounded-[8px] transition",
                   view === id
                     ? "text-[var(--text-primary)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -1127,7 +1127,7 @@ function DayView({
               return (
                 <div
                   key={ev.task.id}
-                  className="absolute rounded-md px-2 py-1.5 cursor-pointer transition-all hover:brightness-110 overflow-hidden group"
+                  className="absolute rounded-md px-2 py-1.5 cursor-pointer transition hover:brightness-110 overflow-hidden group"
                   style={{
                     ...posStyle,
                     background: ev.color + "1F",

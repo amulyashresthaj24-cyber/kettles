@@ -7,7 +7,7 @@ import { TagEditor } from "./TagEditor";
 import type { Task, ProjectColor } from "@/lib/types";
 import { PROJECT_COLOR_HEX } from "@/lib/constants";
 import { ProjectMark } from "./ProjectMark";
-import { useFocusTrap } from "@/lib/use-focus-trap";
+import { Modal } from "@/components/ui/modal";
 
 function getProjectColor(c: string) { return PROJECT_COLOR_HEX[c as ProjectColor] ?? "var(--text-muted)"; }
 
@@ -30,10 +30,14 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
   const sessions = useApp((s) => s.sessions);
   const activeSessionId = useApp((s) => s.activeSessionId);
   const setTaskStatus = useApp((s) => s.setTaskStatus);
-  const panelRef = useRef<HTMLDivElement>(null);
   const updateTask = useApp((s) => s.updateTask);
 
-  const task = tasks.find((t) => t.id === taskId) ?? null;
+  // While the sheet animates out (taskId already null) keep showing the task
+  // it was showing, instead of flashing an empty "Loading…" panel.
+  const liveTask = tasks.find((t) => t.id === taskId) ?? null;
+  const lastTask = useRef<Task | null>(liveTask);
+  if (liveTask) lastTask.current = liveTask;
+  const task = taskId ? liveTask : lastTask.current;
   const project = task ? projects.find((p) => p.id === task.projectId) : null;
   const activeTaskId = sessions.find((s) => s.id === activeSessionId)?.taskId ?? null;
   const isActive = task?.id === activeTaskId;
@@ -52,9 +56,7 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
     if (editingTitle) inputRef.current?.focus();
   }, [editingTitle]);
 
-  // Escape + Tab confinement + focus restore. Tab used to walk straight out of
-  // the panel and into the page behind it.
-  useFocusTrap({ active: Boolean(taskId), containerRef: panelRef, onEscape: onClose });
+  // Escape, Tab confinement, focus restore and scroll lock come from Modal.
 
   function commitTitle() {
     if (!task) return;
@@ -70,29 +72,14 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
     { value: "done", label: "Done" },
   ];
 
-  if (!taskId) return null;
-
   return (
-    <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 z-overlay"
-        onClick={onClose}
-        aria-hidden
-      />
-
-      {/* Panel */}
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Task details"
-        className="fixed right-0 top-0 bottom-0 w-96 z-modal flex flex-col overflow-hidden panel-animate shadow-elevation-4"
-        style={{
-          background: "var(--surface-raised)",
-          borderLeft: "1px solid var(--border-subtle)",
-        }}
-      >
+    <Modal
+      open={Boolean(taskId)}
+      onClose={onClose}
+      variant="sheet"
+      ariaLabel="Task details"
+      className="flex max-w-[384px] flex-col overflow-hidden p-0"
+    >
         {/* Header */}
         <div
           className="flex items-start justify-between p-6 shrink-0 gap-3"
@@ -144,7 +131,7 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
               {isActive && (
                 <div
                   className="flex items-center gap-2.5 px-3 py-2 rounded-[10px]"
-                  style={{ background: "rgba(16,185,129,0.12)", border: "1px solid rgba(16,185,129,0.2)" }}
+                  style={{ background: "var(--success-subtle)", border: "1px solid var(--success-border)" }}
                 >
                   <span className="w-2 h-2 rounded-full animate-slow-pulse shrink-0" style={{ background: "var(--success)" }} />
                   <span className="text-[12px] font-medium" style={{ color: "var(--success)" }}>
@@ -196,7 +183,7 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
                       key={value}
                       onClick={() => setTaskStatus(task.id, value)}
                       className={cn(
-                        "flex-1 h-8 text-[12px] font-medium rounded-[8px] transition-all",
+                        "flex-1 h-8 text-[12px] font-medium rounded-[8px] transition",
                         task.status === value
                           ? "text-[var(--text-primary)]"
                           : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -285,7 +272,6 @@ export function TaskDetailSidebar({ taskId, onClose, onEditTask }: TaskDetailSid
             Full editor →
           </button>
         </div>
-      </div>
-    </>
+    </Modal>
   );
 }

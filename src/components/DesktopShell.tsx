@@ -61,6 +61,9 @@ function sessionElapsed(s: Session): number {
   return elapsedSecondsFor(s);
 }
 
+/** How often an unchanged pet status is re-sent to heal a newly opened pet. */
+const PET_STATUS_HEARTBEAT_MS = 5000;
+
 /**
  * DesktopShell – Hooks into Tauri desktop features:
  *   • Global shortcut events from Rust
@@ -786,6 +789,7 @@ export function DesktopShell() {
   // timer rather than only on session identity changes — but only while a
   // session is live, and only when the value actually changed.
   const lastTrayRef = useRef<string>("");
+  const lastPetStatusRef = useRef<{ key: string; at: number }>({ key: "", at: 0 });
   useEffect(() => {
     if (!isDesktop()) return;
 
@@ -943,6 +947,18 @@ export function DesktopShell() {
   useEffect(() => {
     if (!isDesktop()) return;
 
+    // An unchanged status (paused, idle) goes out again only every few seconds:
+    // often enough to heal a pet window opened mid-state, without an IPC round
+    // trip every second. Changes and one-off events always go out at once.
+    const sendPetStatus = (signal: Parameters<typeof petSignal>[0]) => {
+      const key = JSON.stringify(signal);
+      const sentAt = Date.now();
+      const last = lastPetStatusRef.current;
+      if (!signal.event && key === last.key && sentAt - last.at < PET_STATUS_HEARTBEAT_MS) return;
+      lastPetStatusRef.current = { key, at: sentAt };
+      void petSignal(signal);
+    };
+
     const syncPetStatus = () => {
       const now = Date.now();
       const isRunning = activeSession && activeSession.state === "running" && !activeSession.paused;
@@ -1041,7 +1057,7 @@ export function DesktopShell() {
       if (!activeSession) {
         const doingCount = tasks.filter((task) => task.status === "doing").length;
         // M2: with no session, surface agent presence on the clock card.
-        petSignal({
+        sendPetStatus({
           phase: agentActive ? "running" : "idle",
           source:
             activeMsg ||
@@ -1081,7 +1097,7 @@ export function DesktopShell() {
         detailStr = formatHMS(elapsed);
       }
 
-      petSignal({
+      sendPetStatus({
         phase: isComplete ? "finished" : isPaused ? "paused" : "running",
         source: activeMsg || (task?.title || "Focus session"),
         detail: detailStr,

@@ -79,7 +79,7 @@ export function Checkbox({
           viewBox="0 0 12 12"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
-          className="transition-transform duration-150"
+          className="transition-transform duration-fast"
         >
           {indeterminate ? (
             <path

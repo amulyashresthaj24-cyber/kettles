@@ -1,0 +1,173 @@
+/**
+ * Reading sessions from the server and merging them with the local cache:
+ * incremental reads, pending-write overlays, and deletes made elsewhere.
+ */
+
+import { api } from "../supabase";
+import { getSyncEngine } from "../sync-engine";
+import type { Session, Task } from "../types";
+import { isRemoteId, normalizeSession } from "./model";
+import type { State } from "./types";
+
+export function mergeSessionLists(remoteSessions: Session[], localSessions: Session[]) {
+  const localSessionsMap = new Map(localSessions.map((s) => [s.id, s]));
+  const remoteIds = new Set(remoteSessions.map((session) => session.id));
+  const pendingUpdates = getSyncEngine().getPendingUpdates("sessions");
+
+  const mergedRemote = remoteSessions.map((remote) => {
+    const pending = pendingUpdates.get(remote.id);
+    if (pending) {
+      return normalizeSession({ ...remote, ...(pending as Partial<Session>) });
+    }
+
+    const local = localSessionsMap.get(remote.id);
+    if (!local) return remote;
+
+    // Prefer a newer local edit (offline / pre-sync) over a stale remote row.
+    const localUpdated = local.updatedAt ?? 0;
+    const remoteUpdated = remote.updatedAt ?? 0;
+    if (localUpdated > remoteUpdated) {
+      return normalizeSession({
+        ...remote,
+        ...local,
+        estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
+        completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
+      });
+    }
+
+    if (local.estimateMinutes || local.completionAckMinutes) {
+      return {
+        ...remote,
+        estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
+        completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
+      };
+    }
+    return remote;
+  });
+
+  // Repair for rows left behind before id remaps were applied: a replayed
+  // offline create reached the server, but its local copy kept the local id and
+  // was billed again beside the server row. A local id with nothing queued or
+  // parked, whose start (to the millisecond) and duration match a server row,
+  // is that copy. Duration has to match too: a local row that differs is not a
+  // duplicate, and dropping it would lose the hours it holds.
+  const replayKey = (session: Session) => `${session.startedAt}:${session.durationSeconds ?? 0}`;
+  const remoteKeys = new Set(remoteSessions.map(replayKey));
+  const parked = new Set(getSyncEngine().getDeadLetters().map((op) => op.entityId));
+  const isReplayedCopy = (session: Session) =>
+    !isRemoteId(session.id) &&
+    !pendingUpdates.has(session.id) &&
+    !parked.has(session.id) &&
+    remoteKeys.has(replayKey(session));
+
+  // Keep local-only sessions (including confirmed offline entries) until the
+  // server list includes them. Dropping confirmed locals made time logs vanish.
+  const pendingDeletes = getSyncEngine().getPendingDeletes("sessions");
+  const localOnly = localSessions.filter(
+    (session) =>
+      !remoteIds.has(session.id) && !pendingDeletes.has(session.id) && !isReplayedCopy(session)
+  );
+  return [...mergedRemote, ...localOnly].map(normalizeSession);
+}
+
+/** A complete read happens at least this often, whatever the counts say. */
+export const FULL_SESSION_SYNC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Re-read this much before the cursor. A row committed late with an earlier
+ * `updated_at` than rows already seen would otherwise fall between two reads.
+ */
+export const SESSION_CURSOR_OVERLAP_MS = 5 * 60 * 1000;
+
+/** The server's paging ceiling; a list this long may be cut short. */
+export const MAX_REMOTE_SESSIONS = 50_000;
+
+export type RemoteSessions = {
+  /** Every session the server holds, as far as this read can tell. */
+  sessions: Session[];
+  /** True when `sessions` is the server's complete list, read just now. */
+  complete: boolean;
+  /** When the read started (local clock). */
+  startedAt: number;
+};
+
+/**
+ * The server's sessions, read incrementally when the cache allows.
+ *
+ * Every load used to download every session the account ever logged, a
+ * thousand at a time in sequence, so startup slowed as history grew. Sessions
+ * are already cached locally, so normally only rows changed since the last
+ * read (`sessionsCursor`, server clock) are fetched, together with the total
+ * row count. The cache plus the changes must add up to that total; if not —
+ * a session deleted on another device, a cache that lost rows — this falls
+ * back to a complete read. So does a cache that has not been checked against
+ * a complete read in a day, and a server that does not support delta reads.
+ */
+export async function fetchRemoteSessions(state: State): Promise<RemoteSessions> {
+  const startedAt = Date.now();
+  const deleted = getSyncEngine().getPendingDeletes("sessions");
+  const cached = state.sessions.filter((s) => isRemoteId(s.id) && !deleted.has(s.id));
+  const cursor = state.sessionsCursor;
+  const checkedRecently =
+    state.sessionsFullSyncAt !== undefined &&
+    startedAt - state.sessionsFullSyncAt < FULL_SESSION_SYNC_MAX_AGE_MS;
+
+  if (cursor !== undefined && checkedRecently && cached.length > 0) {
+    const delta = await api.sessions.list({ updatedSince: Math.max(0, cursor - SESSION_CURSOR_OVERLAP_MS) });
+    if (typeof delta.total !== "number") {
+      // A server without delta support answered with the whole list.
+      return { sessions: (delta.sessions ?? []).map(normalizeSession), complete: true, startedAt };
+    }
+    const byId = new Map(cached.map((s) => [s.id, s]));
+    for (const row of delta.sessions ?? []) byId.set(row.id, normalizeSession(row));
+    if (byId.size === delta.total) {
+      return { sessions: Array.from(byId.values()), complete: false, startedAt };
+    }
+  }
+
+  const { sessions } = await api.sessions.list();
+  return { sessions: (sessions ?? []).map(normalizeSession), complete: true, startedAt };
+}
+
+/**
+ * After a complete read, drop cached sessions the server no longer has: they
+ * were deleted on another device. They used to stay in the cache, and in the
+ * reports, forever. Never dropped: local rows not created yet, rows with a
+ * queued or parked write, the open timer, and anything written in the last
+ * minute (its create may have landed after the read began).
+ */
+export function dropDeletedElsewhere(merged: Session[], remote: RemoteSessions, activeId: string | null): Session[] {
+  if (!remote.complete || remote.sessions.length >= MAX_REMOTE_SESSIONS) return merged;
+  const remoteIds = new Set(remote.sessions.map((s) => s.id));
+  const engine = getSyncEngine();
+  const pending = engine.getPendingUpdates("sessions");
+  const parked = new Set(engine.getDeadLetters().map((op) => op.entityId));
+  const recent = remote.startedAt - 60_000;
+  return merged.filter(
+    (s) =>
+      !isRemoteId(s.id) ||
+      remoteIds.has(s.id) ||
+      pending.has(s.id) ||
+      parked.has(s.id) ||
+      s.id === activeId ||
+      (s.updatedAt ?? 0) >= recent
+  );
+}
+
+/** Cursor bookkeeping for a successful read. */
+export function sessionSyncMarks(remote: RemoteSessions): Partial<State> {
+  const newest = remote.sessions.reduce((max, s) => Math.max(max, s.updatedAt ?? 0), 0);
+  return {
+    ...(newest > 0 ? { sessionsCursor: newest } : {}),
+    ...(remote.complete ? { sessionsFullSyncAt: remote.startedAt } : {}),
+  };
+}
+
+export function applyPendingTaskUpdates(tasks: Task[]): Task[] {
+  const pending = getSyncEngine().getPendingUpdates("tasks");
+  if (pending.size === 0) return tasks;
+  return tasks.map((task) => {
+    const patch = pending.get(task.id);
+    return patch ? ({ ...task, ...(patch as Partial<Task>) } as Task) : task;
+  });
+}

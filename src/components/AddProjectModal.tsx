@@ -15,7 +15,7 @@ import { ProjectBillingSection } from "./ProjectBillingSection";
 import { ClientNameField } from "./ClientSelector";
 import { parseRateInput } from "@/lib/rates";
 import { findClientByNormalizedName } from "@/lib/clients";
-import { useFocusTrap } from "@/lib/use-focus-trap";
+import { Modal } from "@/components/ui/modal";
 
 const PROJECT_STATUSES: { label: string; value: ProjectStatus }[] = [
   { label: "Active",     value: "active" },
@@ -98,7 +98,6 @@ export function AddProjectModal({
   const updateProject = useApp((s) => s.updateProject);
   const resolveProjectClientLink = useApp((s) => s.resolveProjectClientLink);
   const clients = useApp((s) => s.clients);
-  const panelRef = useRef<HTMLDivElement>(null);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -192,9 +191,8 @@ export function AddProjectModal({
     }
   }, [name, description, color, icon, billable, status, budget, hourlyRate, clientName, addProject, updateProject, resolveProjectClientLink, onClose, logo.file, createdId]);
 
-  // Escape and the focus trap come from useFocusTrap; this only adds the
-  // Cmd/Ctrl+Enter submit shortcut.
-  useFocusTrap({ active: open, containerRef: panelRef, onEscape: onClose });
+  // Escape, the focus trap and scroll lock come from Modal; this only adds
+  // the Cmd/Ctrl+Enter submit shortcut.
 
   useEffect(() => {
     if (!open) return;
@@ -205,16 +203,14 @@ export function AddProjectModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, handleSubmit]);
 
-  if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-modal flex items-center justify-center p-lg">
-      <div
-        className="absolute inset-0 bg-base/60 backdrop-blur-sm animate-fade-in"
-        onClick={onClose}
-      />
-
-      <div ref={panelRef} role="dialog" aria-modal="true" className="animate-modal-in relative w-full max-w-[560px] bg-surface-raised rounded-xl shadow-elevation-3 flex flex-col overflow-visible border border-border-subtle">
+    <Modal
+      open={open}
+      onClose={onClose}
+      ariaLabel={"New project"}
+      className="flex max-w-[560px] flex-col overflow-visible p-0"
+    >
         <div className="flex items-center justify-between px-xl py-md border-b border-border-subtle">
           <h2 className="text-[13px] text-text-secondary font-medium">
             New project
@@ -296,13 +292,13 @@ export function AddProjectModal({
               variant="primary"
               size="sm"
               onClick={() => void handleSubmit()}
-              disabled={!name.trim() || isSubmitting}
+              disabled={!name.trim()}
+              loading={isSubmitting}
             >
               {isSubmitting ? "Creating..." : "Create project"}
             </Button>
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

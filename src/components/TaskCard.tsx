@@ -86,13 +86,13 @@ export function TaskCard({
         aria-label={`${task.title} — click to start timer`}
         className={[
           "group flex flex-col gap-2.5 rounded-xl border p-3.5 cursor-pointer",
-          "transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]",
+          "transition duration-base ease-[cubic-bezier(0.16,1,0.3,1)]",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30",
           isActive
             ? "border-transparent bg-accent/[0.06] shadow-[0_4px_16px_rgba(2,86,214,0.08)]"
             : isDone
             ? "border-[--border-subtle] bg-[--surface-raised] opacity-55 hover:opacity-80 hover:border-[--border] hover:shadow-sm"
-            : "border-[--border-subtle] bg-[--surface-raised] hover:border-[--border] hover:shadow-[0_4px_16px_rgba(0,0,0,0.06)] hover:-translate-y-px",
+            : "border-[--border-subtle] bg-[--surface-raised] hover:border-[--border] hover:shadow-elevation-1 hover:-translate-y-px",
         ].join(" ")}
       >
         {/* Title + urgency */}
@@ -145,7 +145,7 @@ export function TaskCard({
         <div
           className={[
             "flex items-center gap-0.5 border-t border-[--border-subtle] pt-2.5",
-            "transition-all duration-150",
+            "transition duration-fast",
             "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
             isActive && "opacity-100",
           ].join(" ")}

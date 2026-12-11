@@ -64,7 +64,7 @@ function DayPicker({
               onChange(selected ? value.filter((d) => d !== day) : [...value, day])
             }
             className={cn(
-              "h-7 w-7 rounded-full text-[11px] font-semibold transition-all shrink-0",
+              "h-7 w-7 rounded-full text-[11px] font-semibold transition shrink-0",
               selected
                 ? "bg-accent text-white"
                 : "bg-surface-mid text-text-muted hover:text-text-primary hover:bg-surface-raised"

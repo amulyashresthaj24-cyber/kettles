@@ -39,6 +39,7 @@ import {
   filterSpansBySessionIds,
   type AppUsageSpan,
 } from "@/lib/app-usage";
+import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 
 const URGENCY_ORDER: Record<Urgency, number> = {
   urgent: 0,
@@ -109,18 +110,19 @@ export default function Dashboard() {
         : preferences?.defaultFocusDuration && preferences.defaultFocusDuration > 0
           ? preferences.defaultFocusDuration
           : undefined;
-    // startSession resolves to null on failure. Navigating regardless dropped
-    // the user on an empty timer with no idea why.
-    const session = await startSession(task.id, undefined, planned);
+    // The timer is on screen as soon as startSession is called, so go to it
+    // straight away rather than after the server answers. startSession resolves
+    // to null if the server refused it (the timer is then taken back down).
+    const starting = startSession(task.id, undefined, planned);
+    if (useApp.getState().activeSessionId) router.push("/timer");
+    const session = await starting;
     if (!session) {
       notify({
         title: "Couldn't start the timer",
         description: `"${task.title}" was not started. Check your connection and try again.`,
         tone: "error",
       });
-      return;
     }
-    router.push("/timer");
   };
 
   const handleCompleteTask = (taskId: string) => {
@@ -178,10 +180,19 @@ export default function Dashboard() {
       });
     };
     load();
-    const id = window.setInterval(load, 15_000);
+    // Nothing to refresh while the window is hidden (mini mode, minimised):
+    // skip those ticks and catch up the moment it is visible again.
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 15_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [desktopAvailable, todayStart, todayEnd]);
 
@@ -391,7 +402,9 @@ export default function Dashboard() {
                   lands this list is empty and would flash "No tasks for today"
                   at every user on every cold start. */}
               {!initialLoadComplete && (
-                <SkeletonRows rows={3} className="px-5 py-4" rowClassName="h-12" />
+                <WorkspaceLoading>
+                  <SkeletonRows rows={3} className="px-5 py-4" rowClassName="h-12" />
+                </WorkspaceLoading>
               )}
 
               {initialLoadComplete && todayTasks.length === 0 && doneTasks.length === 0 && (
@@ -420,7 +433,7 @@ export default function Dashboard() {
                         onClick={() => handleCompleteTask(task.id)}
                         disabled={isCompleting}
                         className={cn(
-                          "mt-0.5 shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition-all duration-150",
+                          "mt-0.5 shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition duration-fast",
                           isCompleting
                             ? "bg-success border-success shadow-sm animate-checkbox-pop"
                             : "border-border hover:border-text-secondary bg-surface text-text-faint hover:text-success"
@@ -435,7 +448,7 @@ export default function Dashboard() {
                       </button>
                       <div className="flex-1 min-w-0 flex flex-col gap-1">
                         <p className={cn(
-                          "text-[14px] font-medium truncate text-text-primary transition-all duration-300",
+                          "text-[14px] font-medium truncate text-text-primary transition duration-slow",
                           isCompleting && "text-text-muted line-through"
                         )}>
                           {task.title}
@@ -492,13 +505,13 @@ export default function Dashboard() {
                     const proj = projects.find((p) => p.id === task.projectId);
                     const isReopening = reopeningTasks[task.id];
                     return (
-                      <div key={task.id} className={cn(isReopening && "opacity-50 transition-opacity duration-300")}>
+                      <div key={task.id} className={cn(isReopening && "opacity-50 transition-opacity duration-slow")}>
                         <div className="flex items-start gap-3 px-5 py-3">
                           <button
                             onClick={() => handleReopenTask(task.id)}
                             disabled={isReopening}
                             className={cn(
-                              "mt-0.5 shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition-all duration-150",
+                              "mt-0.5 shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition duration-fast",
                               isReopening
                                 ? "border-border bg-surface"
                                 : "border-success bg-success animate-checkbox-pop"

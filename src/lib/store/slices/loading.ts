@@ -1,0 +1,252 @@
+/** Loading the workspace from the server, daily housekeeping, sign-out reset. */
+
+import { api } from "../../supabase";
+import { getSyncEngine } from "../../sync-engine";
+import type { Session } from "../../types";
+import { freezeStaleRunning, normalizeSession, reconcileSessionTasks, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
+import { cancelPreferencesPush } from "../preferences-push";
+import { applyPendingTaskUpdates, dropDeletedElsewhere, fetchRemoteSessions, mergeSessionLists, sessionSyncMarks } from "../session-sync";
+import type { GetState, SetState, State } from "../types";
+import { clearSessionAliases, serialWrite, writeEntity } from "../writes";
+import { DEFAULT_PREFERENCES } from "../defaults";
+
+export type LoadingSlice = Pick<
+  State,
+  | "loadClients"
+  | "loadProjects"
+  | "loadTasks"
+  | "loadSessions"
+  | "loadAll"
+  | "performDailyArchive"
+  | "clearAll"
+>;
+
+export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice => ({
+  loadClients: async () => {
+    try {
+      const { clients } = await api.clients.list();
+      const deletedClients = getSyncEngine().getPendingDeletes("clients");
+      set({ clients: (clients || []).filter((c) => !deletedClients.has(c.id)) });
+    } catch (error) {
+      console.error('Failed to load clients:', error);
+    }
+  },
+
+  loadProjects: async () => {
+    try {
+      const { projects } = await api.projects.list();
+      const deletedProjects = getSyncEngine().getPendingDeletes("projects");
+      set({ projects: withProjectDisplayFallbacks(projects || []).filter((p) => !deletedProjects.has(p.id)) });
+    } catch (error) {
+      console.error('Failed to load projects:', error);
+    }
+  },
+
+  loadTasks: async () => {
+    try {
+      const { tasks } = await api.tasks.list();
+      const deletedTasks = getSyncEngine().getPendingDeletes("tasks");
+      set({ tasks: withTaskDisplayFallbacks(tasks || []).filter((t) => !deletedTasks.has(t.id)) });
+    } catch (error) {
+      console.error('Failed to load tasks:', error);
+    }
+  },
+
+  loadSessions: async () => {
+    try {
+      // Push queued edits before reading so a restart cannot reload stale rows.
+      try {
+        await getSyncEngine().flush();
+      } catch (error) {
+        console.warn("Sync flush before loadSessions failed:", error);
+      }
+
+      const remote = await fetchRemoteSessions(get());
+      const deletedSessions = getSyncEngine().getPendingDeletes("sessions");
+      const remoteSessionsFiltered = remote.sessions.filter((s) => !deletedSessions.has(s.id));
+      const merged = dropDeletedElsewhere(
+        mergeSessionLists(remoteSessionsFiltered, get().sessions.filter((s) => !deletedSessions.has(s.id))),
+        remote,
+        get().activeSessionId
+      );
+      const mergedSessions = freezeStaleRunning(repairStaleResumedAt(merged));
+      set({ sessions: mergedSessions, ...sessionSyncMarks(remote) });
+
+      // Check for active session (not ended)
+      const activeSession = mergedSessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state));
+      set({ activeSessionId: activeSession?.id ?? null });
+    } catch (error) {
+      console.error('Failed to load sessions:', error);
+    }
+  },
+
+  loadAll: async () => {
+    set({ isLoading: true, error: null, initialLoadError: null });
+    try {
+      // Flush offline edits first — otherwise loadAll overwrites them with
+      // stale server data and time-entry changes look like they "reverted".
+      try {
+        await getSyncEngine().flush();
+      } catch (error) {
+        console.warn("Sync flush before loadAll failed:", error);
+      }
+
+      // Profile carries preferences, which must reconcile on every sign-in so
+      // settings follow the user across devices. Kept off the destructured
+      // results because loadProfile handles its own failure and returns null.
+      void get().loadProfile();
+
+      const [clientsResult, projectsResult, tasksResult, remoteSessions] = await Promise.all([
+        api.clients.list(),
+        api.projects.list(),
+        api.tasks.list(),
+        fetchRemoteSessions(get()),
+      ]);
+
+      const syncEngine = getSyncEngine();
+      const deletedSessions = syncEngine.getPendingDeletes("sessions");
+      const deletedTasks = syncEngine.getPendingDeletes("tasks");
+      const deletedProjects = syncEngine.getPendingDeletes("projects");
+      const deletedClients = syncEngine.getPendingDeletes("clients");
+
+      const remoteSessionsFiltered = remoteSessions.sessions.filter((s) => !deletedSessions.has(s.id));
+
+      const sessions = freezeStaleRunning(
+        repairStaleResumedAt(
+          dropDeletedElsewhere(
+            mergeSessionLists(remoteSessionsFiltered, get().sessions.filter((s) => !deletedSessions.has(s.id))),
+            remoteSessions,
+            get().activeSessionId
+          )
+        )
+      );
+
+      const remoteTasksFiltered = applyPendingTaskUpdates(
+        (tasksResult.tasks || []).filter((t) => !deletedTasks.has(t.id))
+      );
+
+      const tasks = reconcileSessionTasks(withTaskDisplayFallbacks(remoteTasksFiltered), sessions);
+
+      const remoteProjectsFiltered = withProjectDisplayFallbacks(projectsResult.projects || [])
+        .filter((p) => !deletedProjects.has(p.id));
+
+      const remoteClientsFiltered = (clientsResult.clients || [])
+        .filter((c) => !deletedClients.has(c.id));
+
+      set({
+        clients: remoteClientsFiltered,
+        projects: remoteProjectsFiltered,
+        tasks,
+        sessions,
+        activeSessionId: sessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state))?.id ?? null,
+        initialLoadComplete: true,
+        initialLoadError: null,
+        ...sessionSyncMarks(remoteSessions),
+      });
+
+      // Housekeeping. It used to hold the loading state open while it wrote
+      // every archived row, one request each.
+      void get().performDailyArchive();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      set({ error: message, initialLoadError: message });
+    } finally {
+      set({ isLoading: false });
+    }
+  },
+
+  performDailyArchive: async () => {
+    const today = new Date().toISOString().split('T')[0];
+    const lastArchiveDate = get().lastDailyArchiveDate;
+    
+    if (lastArchiveDate === today) {
+      return;
+    }
+
+    const todayStart = new Date(today).getTime();
+    const tasksToArchive = get().tasks.filter(
+      (t) => t.status === "done" && t.completedAt && t.completedAt < todayStart && !t.archived
+    );
+
+    const projectsToArchive = get().projects.filter(
+      (p) => p.status === "completed" && p.completedAt && p.completedAt < todayStart && !p.archived && !p.archivedAt
+    );
+
+    if (tasksToArchive.length === 0 && projectsToArchive.length === 0) {
+      set({ lastDailyArchiveDate: today });
+      return;
+    }
+
+    const now = Date.now();
+    const taskIds = new Set(tasksToArchive.map((t) => t.id));
+    const projectIds = new Set(projectsToArchive.map((p) => p.id));
+    // Archive on screen first; the writes follow, each in its entity's lane.
+    set({
+      tasks: get().tasks.map((t) => (taskIds.has(t.id) ? { ...t, archived: true, archivedAt: now } : t)),
+      projects: get().projects.map((p) =>
+        projectIds.has(p.id) ? { ...p, archived: true, archivedAt: now, status: "archived" } : p
+      ),
+      lastDailyArchiveDate: today,
+    });
+
+    await Promise.all([
+      ...tasksToArchive.map((task) =>
+        serialWrite("tasks", () =>
+          writeEntity("tasks", "update", task.id, taskUpdatePayload(task, { archived: true, archivedAt: now }))
+        ).catch((error) => {
+          console.error(`Failed to archive task ${task.id}:`, error);
+        })
+      ),
+      ...projectsToArchive.map((project) =>
+        serialWrite("projects", () =>
+          writeEntity("projects", "update", project.id, { archived: true, archivedAt: now, status: "archived" })
+        ).catch((error) => {
+          console.error(`Failed to archive project ${project.id}:`, error);
+        })
+      ),
+    ]);
+  },
+
+  clearAll: () => {
+    // A debounced push firing after sign-out would write under whatever token
+    // is current by then. AuthProvider.signOut flushes before signing out.
+    cancelPreferencesPush();
+    clearSessionAliases();
+    set({
+      clients: [],
+      projects: [],
+      tasks: [],
+      sessions: [],
+      activeSessionId: null,
+      pendingIdleRecoverySessionId: null,
+      agentRuns: {},
+      completionAlarmSessionId: null,
+      selectedProjectId: null,
+      selectedTaskId: null,
+      user: null,
+      error: null,
+      lastDailyArchiveDate: undefined,
+      initialLoadComplete: false,
+      initialLoadError: null,
+      // The next account starts from a full read of its own sessions.
+      sessionsCursor: undefined,
+      sessionsFullSyncAt: undefined,
+      reportShares: [],
+      reportSharesLoaded: false,
+      profile: null,
+      profileLoaded: false,
+      // Preferences are per account. Keeping them let the next account on this
+      // device inherit them, app-usage tracking consent included, and a dirty
+      // flag pushed them into that account's profile. Sign-in reloads them.
+      preferences: { ...DEFAULT_PREFERENCES },
+      preferencesUpdatedAt: undefined,
+      preferencesDirty: false,
+      googleCalendar: undefined,
+      googleCalendarLoaded: false,
+      googleEvents: [],
+      googleEventsRange: undefined,
+      googleEventsLoading: false,
+      googleCalendarError: undefined,
+    });
+  },
+});

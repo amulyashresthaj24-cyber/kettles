@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { getSupabaseClient, getServiceRoleClient } from '../_shared/supabase.ts';
-import { corsHeaders, handleCors } from '../_shared/cors.ts';
+import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
+import { MemoryThrottle } from '../_shared/throttle.ts';
 import {
   validateUUID,
   rateDollars,
@@ -55,8 +56,8 @@ function publicSiteUrl(req: Request): string {
   return DEFAULT_PUBLIC_SITE_URL;
 }
 
-// In-memory throttle (best-effort per isolate). Key = shareId|ip
-const passwordFails = new Map<string, { count: number; resetAt: number }>();
+// Fallback only; see passwordAttemptAllowed.
+const memoryThrottle = new MemoryThrottle(THROTTLE_WINDOW_MS, THROTTLE_MAX_FAILS);
 
 // ─── Crypto ──────────────────────────────────────────────────────────────────
 
@@ -271,23 +272,46 @@ function clientIp(req: Request): string {
   );
 }
 
-function checkThrottle(key: string): boolean {
-  const now = Date.now();
-  const entry = passwordFails.get(key);
-  if (!entry || entry.resetAt < now) {
-    passwordFails.set(key, { count: 0, resetAt: now + THROTTLE_WINDOW_MS });
-    return true;
-  }
-  return entry.count < THROTTLE_MAX_FAILS;
+/**
+ * Password-attempt limit per share and caller, counted in Postgres so it
+ * survives cold starts and holds across instances (report_share_password_attempts).
+ * The caller is identified by a hash of the IP; the raw address is never stored.
+ * If the database call fails (say, the migration is not applied yet) the
+ * in-memory counter takes over, so the limit never disappears.
+ */
+async function throttleClientKey(ip: string): Promise<string> {
+  return await sha256Hex(`report-share|${ip}`);
 }
 
-function recordFail(key: string) {
-  const now = Date.now();
-  const entry = passwordFails.get(key);
-  if (!entry || entry.resetAt < now) {
-    passwordFails.set(key, { count: 1, resetAt: now + THROTTLE_WINDOW_MS });
-  } else {
-    entry.count += 1;
+async function passwordAttemptAllowed(service: any, shareId: string, clientKey: string): Promise<boolean> {
+  try {
+    const { data, error } = await service.rpc('report_share_password_allowed', {
+      p_share_id: shareId,
+      p_client_key: clientKey,
+      p_window_seconds: THROTTLE_WINDOW_MS / 1000,
+      p_max_fails: THROTTLE_MAX_FAILS,
+    });
+    if (error) throw error;
+    return data !== false;
+  } catch (e) {
+    console.error('report_share_password_allowed failed; using in-memory limit', e);
+    return memoryThrottle.allowed(`${shareId}|${clientKey}`);
+  }
+}
+
+async function recordPasswordFailure(service: any, shareId: string, clientKey: string): Promise<void> {
+  // Counted in memory too, so a database outage between check and record
+  // cannot hand out unlimited attempts.
+  memoryThrottle.recordFailure(`${shareId}|${clientKey}`);
+  try {
+    const { error } = await service.rpc('record_report_share_password_failure', {
+      p_share_id: shareId,
+      p_client_key: clientKey,
+      p_window_seconds: THROTTLE_WINDOW_MS / 1000,
+    });
+    if (error) throw error;
+  } catch (e) {
+    console.error('record_report_share_password_failure failed', e);
   }
 }
 
@@ -742,9 +766,8 @@ async function handleView(req: Request) {
     return err(400, 'invalid_period', 'Invalid period');
   }
 
-  const ip = clientIp(req);
-  const throttleKey = `${share.id}|${ip}`;
-  if (!checkThrottle(throttleKey)) {
+  const clientKey = await throttleClientKey(clientIp(req));
+  if (share.password_hash && !(await passwordAttemptAllowed(service, share.id, clientKey))) {
     return err(429, 'rate_limited', 'Too many attempts. Try again later.');
   }
 
@@ -757,7 +780,7 @@ async function handleView(req: Request) {
       share.password_iters || PBKDF2_ITERS
     );
     if (!ok) {
-      recordFail(throttleKey);
+      await recordPasswordFailure(service, share.id, clientKey);
       return err(403, 'wrong_password', 'Incorrect password');
     }
   }
@@ -817,7 +840,7 @@ async function requireUser(req: Request) {
   return { supabase, user } as const;
 }
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   const corsResponse = handleCors(req);
   if (corsResponse) {
     return new Response(corsResponse.body, {
@@ -1078,4 +1101,4 @@ serve(async (req) => {
     console.error('report-shares error', e);
     return err(500, 'validation_error', e?.message || 'Internal error');
   }
-});
+}));

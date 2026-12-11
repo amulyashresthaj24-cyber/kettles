@@ -8,7 +8,7 @@
  * When idle: compact row + manual toggle for tools without hooks.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Robot } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
 import {
@@ -23,6 +23,7 @@ import {
 import { isDesktop, setManualAgentActive } from "@/lib/desktop";
 import { formatHMS } from "@/lib/format";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
+import { useNow } from "@/lib/use-now";
 
 export function AgentPresenceBar() {
   const agentRuns = useApp((s) => s.agentRuns);
@@ -32,7 +33,6 @@ export function AgentPresenceBar() {
   const beginAgentRun = useApp((s) => s.beginAgentRun);
   const endAgentRun = useApp((s) => s.endAgentRun);
   const [busy, setBusy] = useState(false);
-  const [, setTick] = useState(0);
 
   const live = listLiveAgents(agentRuns);
   const detected = listDetectedAgents(agentRuns);
@@ -54,19 +54,15 @@ export function AgentPresenceBar() {
     || live[0]?.label
     || undefined;
 
-  // Tick while AI is working so clocks stay live.
-  useEffect(() => {
-    if (!aiWorking) return;
-    const id = window.setInterval(() => setTick((n) => n + 1), 1000);
-    return () => window.clearInterval(id);
-  }, [aiWorking]);
-
-  const now = Date.now();
+  // Tick while AI is working so clocks stay live; otherwise read the clock
+  // whenever something else re-renders this bar.
+  const tickNow = useNow(1000, aiWorking);
+  const now = aiWorking ? tickNow : Date.now();
   const sessionElapsed =
     session && (session.state === "running" || session.state === "paused" || session.state === "finishing")
       ? session.paused || session.state === "paused"
         ? session.durationSeconds || 0
-        : elapsedSecondsFor(session)
+        : elapsedSecondsFor(session, now)
       : null;
 
   // Primary clock: session timer if one is open, else longest live agent span.

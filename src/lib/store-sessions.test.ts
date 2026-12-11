@@ -73,6 +73,26 @@ let apiCalls: Array<{ method: string; id?: string; payload?: unknown }> = [];
 let remoteSessions: Session[] = [];
 /** Session writes fail the way `edgeFunction` does when the server can't be reached. */
 let apiNetworkDown = false;
+/** False to play a server deployed before incremental session reads. */
+let serverSupportsDelta = true;
+/** Session updates are refused by the server (a 4xx, not an outage). */
+let apiRefusesUpdates = false;
+/**
+ * When set, every session create/update/delete waits on this before answering,
+ * so a test can act while a request is still on the wire.
+ */
+let holdSessionWrites: Promise<void> | null = null;
+
+function holdWrites() {
+  let release!: () => void;
+  holdSessionWrites = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return () => {
+    holdSessionWrites = null;
+    release();
+  };
+}
 
 function networkError() {
   const error = new Error("Can't reach the server");
@@ -88,18 +108,31 @@ vi.mock("./supabase", () => ({
     sessions: {
       create: async (payload: Record<string, unknown>) => {
         apiCalls.push({ method: "create", payload });
+        if (holdSessionWrites) await holdSessionWrites;
         return { ...payload, id: REMOTE_ID };
       },
       update: async (id: string, payload: Record<string, unknown>) => {
         apiCalls.push({ method: "update", id, payload });
+        if (holdSessionWrites) await holdSessionWrites;
         if (apiNetworkDown) throw networkError();
+        if (apiRefusesUpdates) throw new Error("400: refused");
         return { id, ...payload };
       },
       delete: async (id: string) => {
         apiCalls.push({ method: "delete", id });
+        if (holdSessionWrites) await holdSessionWrites;
         return { success: true };
       },
-      list: async () => ({ sessions: remoteSessions }),
+      list: async (filters?: { updatedSince?: number }) => {
+        apiCalls.push({ method: "list", payload: filters });
+        if (filters?.updatedSince === undefined) return { sessions: remoteSessions };
+        if (!serverSupportsDelta) return { sessions: remoteSessions };
+        const since = filters.updatedSince;
+        return {
+          sessions: remoteSessions.filter((s) => (s.updatedAt ?? 0) >= since),
+          total: remoteSessions.length,
+        };
+      },
     },
     tasks: {
       create: async (payload: Record<string, unknown>) => {
@@ -108,6 +141,7 @@ vi.mock("./supabase", () => ({
       },
       update: async (id: string, payload: Record<string, unknown>) => {
         apiCalls.push({ method: "tasks.update", id, payload });
+        if (apiRefusesUpdates) throw new Error("400: refused");
         return { id, ...payload };
       },
       delete: async (id: string) => {
@@ -122,7 +156,13 @@ vi.mock("./supabase", () => ({
 }));
 
 // vi.mock calls above are hoisted, so a plain import still gets the stubs.
-import { DEFAULT_PREFERENCES, remapStoreIds, repairStaleResumedAt, useApp } from "./store-supabase";
+import {
+  DEFAULT_PREFERENCES,
+  remapStoreIds,
+  repairStaleResumedAt,
+  settleWrites,
+  useApp,
+} from "./store-supabase";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -159,6 +199,10 @@ beforeEach(() => {
   apiCalls = [];
   remoteSessions = [];
   apiNetworkDown = false;
+  apiRefusesUpdates = false;
+  holdSessionWrites = null;
+  serverSupportsDelta = true;
+  useApp.setState({ sessionsCursor: undefined, sessionsFullSyncAt: undefined });
   vi.useRealTimers();
   useApp.setState({ sessions: [], activeSessionId: null, tasks: [], projects: [], error: null });
   seedTask();
@@ -639,5 +683,242 @@ describe("writeEntity", () => {
     expect(queued).toContainEqual(
       expect.objectContaining({ entity: "sessions", action: "update", entityId: id })
     );
+  });
+});
+
+// ─── Optimistic timer actions ────────────────────────────────────────────────
+
+/** Let queued microtasks and zero-delay timers run. */
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("timer actions update the screen before the server answers", () => {
+  it("shows a running timer while its create is still on the wire", async () => {
+    const release = holdWrites();
+    const starting = useApp.getState().startSession(TASK_ID);
+    expect(active().state).toBe("running");
+    release();
+    const started = await starting;
+    expect(started?.id).toBe(REMOTE_ID);
+    expect(active().id).toBe(REMOTE_ID);
+  });
+
+  it("shows a pause at once and persists it afterwards", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    const release = holdWrites();
+    const pausing = useApp.getState().pauseSession();
+    expect(active().state).toBe("paused");
+    release();
+    await pausing;
+    expect(apiCalls.filter((c) => c.method === "update")).toHaveLength(1);
+  });
+
+  it("sends a quick pause and resume in the order they happened", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    const release = holdWrites();
+    void useApp.getState().pauseSession();
+    void useApp.getState().resumeSession();
+    await tick();
+    // Only the pause is on the wire. The resume waits its turn in the lane.
+    expect(apiCalls.filter((c) => c.method === "update")).toHaveLength(1);
+    release();
+    await settleWrites("sessions");
+    const states = apiCalls
+      .filter((c) => c.method === "update")
+      .map((c) => (c.payload as { state: string }).state);
+    expect(states).toEqual(["paused", "running"]);
+    expect(active().state).toBe("running");
+  });
+
+  it("sends a pause made during the create under the id the server minted", async () => {
+    const release = holdWrites();
+    const starting = useApp.getState().startSession(TASK_ID);
+    const pausing = useApp.getState().pauseSession();
+    expect(active().state).toBe("paused");
+    release();
+    await Promise.all([starting, pausing]);
+    expect(apiCalls.find((c) => c.method === "update")?.id).toBe(REMOTE_ID);
+    expect(active().id).toBe(REMOTE_ID);
+    expect(active().state).toBe("paused");
+  });
+
+  it("deletes the server row of a timer discarded during its create", async () => {
+    const release = holdWrites();
+    const starting = useApp.getState().startSession(TASK_ID);
+    const discarding = useApp.getState().discardSession();
+    expect(useApp.getState().activeSessionId).toBeNull();
+    release();
+    await Promise.all([starting, discarding]);
+    expect(apiCalls.find((c) => c.method === "delete")?.id).toBe(REMOTE_ID);
+    expect(useApp.getState().sessions).toHaveLength(0);
+    expect(useApp.getState().activeSessionId).toBeNull();
+  });
+
+  it("does not create a timer twice when it is confirmed during its create", async () => {
+    const release = holdWrites();
+    const starting = useApp.getState().startSession(TASK_ID);
+    const finishing = useApp.getState().finishSession();
+    const confirming = useApp.getState().confirmSession();
+    expect(useApp.getState().activeSessionId).toBeNull();
+    release();
+    await Promise.all([starting, finishing, confirming]);
+    expect(apiCalls.filter((c) => c.method === "create")).toHaveLength(1);
+    const confirmed = useApp.getState().sessions.filter((s) => s.state === "confirmed");
+    expect(confirmed).toHaveLength(1);
+    expect(confirmed[0].id).toBe(REMOTE_ID);
+  });
+
+  it("puts a pause back when the server refuses it", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    apiRefusesUpdates = true;
+    await useApp.getState().pauseSession();
+    expect(active().state).toBe("running");
+    expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("reopens the timer when the server refuses a stop", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    apiRefusesUpdates = true;
+    const result = await useApp.getState().stopSession();
+    expect(result).toBeNull();
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(active().state).toBe("running");
+  });
+
+  it("reopens the timer when the server refuses a confirm", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await useApp.getState().finishSession();
+    apiRefusesUpdates = true;
+    const result = await useApp.getState().confirmSession();
+    expect(result).toBeNull();
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(active().state).toBe("finishing");
+  });
+});
+
+describe("task writes update the screen before the server answers", () => {
+  const REMOTE_TASK = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+  beforeEach(() => {
+    useApp.setState({
+      tasks: [
+        {
+          id: REMOTE_TASK,
+          title: "Ship it",
+          projectId: PROJECT_ID,
+          status: "doing",
+          tags: [],
+          createdAt: Date.now(),
+        } as never,
+      ],
+    });
+  });
+
+  it("shows a status change at once", async () => {
+    const pending = useApp.getState().setTaskStatus(REMOTE_TASK, "done");
+    expect(useApp.getState().tasks[0].status).toBe("done");
+    await pending;
+    expect(useApp.getState().tasks[0].status).toBe("done");
+  });
+
+  it("puts the status back when the server refuses it", async () => {
+    apiRefusesUpdates = true;
+    const pending = useApp.getState().setTaskStatus(REMOTE_TASK, "done");
+    expect(useApp.getState().tasks[0].status).toBe("done");
+    await expect(pending).rejects.toThrow("refused");
+    expect(useApp.getState().tasks[0].status).toBe("doing");
+    expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("puts an archived task back when the server refuses the archive", async () => {
+    apiRefusesUpdates = true;
+    await expect(useApp.getState().archiveTask(REMOTE_TASK)).rejects.toThrow("refused");
+    expect(useApp.getState().tasks[0].archived).toBeFalsy();
+  });
+});
+
+// ─── Incremental session sync ────────────────────────────────────────────────
+
+describe("incremental session sync", () => {
+  const T0 = Date.UTC(2026, 0, 1, 9, 0, 0);
+  const remoteRow = (n: number, updatedAt: number): Session =>
+    ({
+      id: `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`,
+      taskId: TASK_ID,
+      projectId: PROJECT_ID,
+      billable: true,
+      startedAt: T0 + n * MIN,
+      endedAt: T0 + n * MIN + 30_000,
+      durationSeconds: 30,
+      paused: true,
+      state: "confirmed",
+      isDraft: false,
+      notes: [],
+      updatedAt,
+    }) as Session;
+  const listCalls = () => apiCalls.filter((c) => c.method === "list");
+
+  it("reads everything the first time and remembers where it got to", async () => {
+    remoteSessions = [remoteRow(1, T0 + 1000), remoteRow(2, T0 + 2000)];
+    await useApp.getState().loadSessions();
+    expect(listCalls()[0].payload).toBeUndefined();
+    expect(useApp.getState().sessions).toHaveLength(2);
+    expect(useApp.getState().sessionsCursor).toBe(T0 + 2000);
+    expect(useApp.getState().sessionsFullSyncAt).toBeTypeOf("number");
+  });
+
+  it("then reads only what changed, a few minutes back from the cursor", async () => {
+    remoteSessions = [remoteRow(1, T0 + 1000), remoteRow(2, T0 + 2000)];
+    await useApp.getState().loadSessions();
+    apiCalls = [];
+
+    const edited = { ...remoteRow(2, T0 + 60 * MIN), durationSeconds: 99 };
+    remoteSessions = [remoteRow(1, T0 + 1000), edited];
+    await useApp.getState().loadSessions();
+
+    expect(listCalls()).toHaveLength(1);
+    expect((listCalls()[0].payload as { updatedSince: number }).updatedSince).toBe(T0 + 2000 - 5 * MIN);
+    const row = useApp.getState().sessions.find((s) => s.id === edited.id);
+    expect(row?.durationSeconds).toBe(99);
+    expect(useApp.getState().sessions).toHaveLength(2);
+    expect(useApp.getState().sessionsCursor).toBe(T0 + 60 * MIN);
+  });
+
+  it("falls back to a complete read when a session was deleted elsewhere, and drops it", async () => {
+    remoteSessions = [remoteRow(1, T0 + 1000), remoteRow(2, T0 + 2000)];
+    await useApp.getState().loadSessions();
+    apiCalls = [];
+
+    remoteSessions = [remoteRow(1, T0 + 1000)];
+    await useApp.getState().loadSessions();
+
+    expect(listCalls()).toHaveLength(2);
+    expect(listCalls()[1].payload).toBeUndefined();
+    expect(useApp.getState().sessions.map((s) => s.id)).toEqual([remoteRow(1, 0).id]);
+  });
+
+  it("keeps a session that only exists on this device through a complete read", async () => {
+    remoteSessions = [remoteRow(1, T0 + 1000)];
+    const local = { ...remoteRow(9, 0), id: uid() };
+    useApp.setState({ sessions: [local] });
+    await useApp.getState().loadSessions();
+    expect(useApp.getState().sessions.map((s) => s.id)).toContain(local.id);
+  });
+
+  it("treats a server without delta support as a complete read", async () => {
+    remoteSessions = [remoteRow(1, T0 + 1000)];
+    await useApp.getState().loadSessions();
+    serverSupportsDelta = false;
+    remoteSessions = [remoteRow(1, T0 + 1000), remoteRow(3, T0 + 3000)];
+    await useApp.getState().loadSessions();
+    expect(useApp.getState().sessions).toHaveLength(2);
+  });
+
+  it("reads everything again once a day has passed since the last complete read", async () => {
+    remoteSessions = [remoteRow(1, T0 + 1000)];
+    await useApp.getState().loadSessions();
+    useApp.setState({ sessionsFullSyncAt: Date.now() - 25 * 60 * MIN });
+    apiCalls = [];
+    await useApp.getState().loadSessions();
+    expect(listCalls()[0].payload).toBeUndefined();
   });
 });

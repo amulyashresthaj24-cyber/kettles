@@ -1,0 +1,286 @@
+/**
+ * The write path: every create/update/delete goes through `writeEntity`, in
+ * an ordered lane per entity type, and the optimistic helpers built on it.
+ */
+
+import { isOnline } from "../desktop";
+import { api, isNetworkError } from "../supabase";
+import { getSyncEngine } from "../sync-engine";
+import type { Session } from "../types";
+import { isRemoteId, normalizeSession, remapStoreIds } from "./model";
+import type { State, SyncAction, SyncEntity } from "./types";
+
+/** Push a mutation onto the offline sync queue (replayed when back online). */
+export function queueMutation(
+  entity: SyncEntity,
+  action: SyncAction,
+  entityId: string,
+  payload: Record<string, unknown>
+) {
+  getSyncEngine().enqueue({ entity, action, entityId, payload });
+}
+
+export function handleSessionApiError(
+  id: string,
+  error: unknown,
+  defaultMessage: string,
+  set: (patch: Partial<State>) => void,
+  get: () => State
+) {
+  const msg = error instanceof Error ? error.message : String(error);
+  const isNotFound = msg.includes('404') ||
+                     msg.toLowerCase().includes('not found') ||
+                     msg.includes('PGRST116') ||
+                     msg.includes('no rows returned') ||
+                     msg.includes('multiple or no rows');
+  if (isNotFound) {
+    set({
+      sessions: get().sessions.filter((s: Session) => s.id !== id),
+      activeSessionId: null,
+      error: "Session not found on server. Cleared locally.",
+    });
+  } else {
+    set({ error: msg || defaultMessage });
+  }
+}
+
+/**
+ * The one write path for clients, projects, tasks and sessions. Every write
+ * lands in exactly one of four places:
+ *
+ * - **Send now.** Online, and nothing is queued for this row. Returns the
+ *   server's response.
+ * - **Queue.** Offline, the server can't be reached, or an earlier write for
+ *   this row is still queued (sending this one first would let the older one
+ *   land last). Returns `null`.
+ * - **Fold into the queued create.** A local row whose create hasn't gone out
+ *   yet. The sync engine merges the patch into the create, or cancels both on
+ *   delete. Sending it directly would hit the server with a local id it has
+ *   never seen ("Invalid task ID"). Returns `null`.
+ * - **Skip.** A local row with no queued create (a draft) exists only on this
+ *   device. Returns `null`.
+ *
+ * Callers apply their own local state change when this returns `null`. That
+ * cannot race the id remap: a remap waits on a network response, and the
+ * caller's continuation runs as a microtask before any of that.
+ */
+export async function writeEntity<T>(
+  entity: SyncEntity,
+  action: SyncAction,
+  id: string,
+  payload: Record<string, unknown>
+): Promise<T | null> {
+  const engine = getSyncEngine();
+  // The engine may already hold the server id for a row the store still knows
+  // by its local one (the remap reaches the store when the flush ends). A
+  // create for such a row already landed, so it becomes an update.
+  const target = engine.resolveId(entity, id);
+  if (action === "create" && target !== id) action = "update";
+  const queued = engine.hasPending(entity, target);
+
+  if (action !== "create" && !isRemoteId(target) && !queued) return null;
+
+  if (isOnline() && !queued) {
+    try {
+      if (action === "create") {
+        const { id: _localId, ...body } = payload;
+        return (await api[entity].create(body)) as T;
+      }
+      if (action === "update") return (await api[entity].update(target, payload)) as T;
+      return (await api[entity].delete(target)) as T;
+    } catch (error) {
+      // Never reached the server, so nothing was rejected: queue it instead.
+      if (!isNetworkError(error)) throw error;
+    }
+  }
+
+  queueMutation(entity, action, target, payload);
+  return null;
+}
+
+/**
+ * One write lane per entity type. Actions update the screen first and persist
+ * afterwards, so two quick clicks (pause, resume) can both be on the wire at
+ * once. The edge functions keep whichever write lands last, so a later write
+ * must never overtake an earlier one: each lane sends one request at a time,
+ * in the order the actions ran.
+ */
+export const writeLanes: Record<SyncEntity, Promise<unknown>> = {
+  clients: Promise.resolve(),
+  projects: Promise.resolve(),
+  tasks: Promise.resolve(),
+  sessions: Promise.resolve(),
+};
+
+export function serialWrite<T>(entity: SyncEntity, run: () => Promise<T>): Promise<T> {
+  const next = writeLanes[entity].then(run, run);
+  writeLanes[entity] = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+/** Resolves once every write already started for this entity type has settled. */
+export function settleWrites(entity: SyncEntity): Promise<void> {
+  return writeLanes[entity].then(() => undefined);
+}
+
+/**
+ * Local id → server id for timers whose create was sent directly rather than
+ * queued. A timer is on screen before its create returns, so a pause clicked
+ * in that window is issued against the local id. It waits in the session lane
+ * behind the create and has to go out under the id the server minted.
+ * (Queued creates are remapped by the sync engine instead; see `resolveId`.)
+ */
+export const sessionAliases = new Map<string, string>();
+
+export function resolveSessionId(id: string): string {
+  return sessionAliases.get(id) ?? id;
+}
+
+/**
+ * Queue a session patch without trying the network first. For writes made from
+ * a path that must not wait on a request (idle detection, unload).
+ */
+export function queueSessionPatch(id: string, patch: Partial<Session>) {
+  const engine = getSyncEngine();
+  const target = engine.resolveId("sessions", resolveSessionId(id));
+  if (!isRemoteId(target) && !engine.hasPendingCreate("sessions", target)) return;
+  queueMutation("sessions", "update", target, patch as Record<string, unknown>);
+}
+
+/** Persist a session patch in the session lane, under the server id if one is known. */
+export async function persistSessionPatch(id: string, patch: Partial<Session>) {
+  await serialWrite("sessions", () =>
+    writeEntity("sessions", "update", resolveSessionId(id), patch as Record<string, unknown>)
+  );
+}
+
+/**
+ * Undo an optimistic session patch the server refused, unless something newer
+ * already changed those fields (a later action's own write is then in charge).
+ */
+export function rollbackSessionPatch(
+  id: string,
+  patch: Partial<Session>,
+  previous: Session,
+  set: (patch: Partial<State>) => void,
+  get: () => State
+) {
+  const targetId = resolveSessionId(id);
+  const keys = Object.keys(patch) as (keyof Session)[];
+  set({
+    sessions: get().sessions.map((s) => {
+      if (s.id !== id && s.id !== targetId) return s;
+      if (!keys.every((key) => s[key] === patch[key])) return s;
+      const restored = { ...s } as Record<string, unknown>;
+      for (const key of keys) {
+        if (key in previous) restored[key] = previous[key];
+        else delete restored[key];
+      }
+      return restored as unknown as Session;
+    }),
+  });
+}
+
+/**
+ * The common shape of a timer action: show the change now, persist it in the
+ * session lane, and take it back if the server refuses it. A network failure is
+ * not a refusal — `writeEntity` queues those — so the screen only reverts when
+ * the server actually said no.
+ *
+ * `clearActive` also closes the timer locally (stop, save as draft); a refused
+ * write reopens it.
+ */
+export async function applySessionPatch(
+  id: string,
+  patch: Partial<Session>,
+  failureMessage: string,
+  set: (patch: Partial<State>) => void,
+  get: () => State,
+  options: { clearActive?: boolean } = {}
+): Promise<boolean> {
+  const previous = get().sessions.find((s) => s.id === id);
+  set({
+    error: null,
+    sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    ...(options.clearActive ? { activeSessionId: null } : {}),
+  });
+  try {
+    await persistSessionPatch(id, patch);
+    return true;
+  } catch (error) {
+    if (previous) {
+      rollbackSessionPatch(id, patch, previous, set, get);
+      const targetId = resolveSessionId(id);
+      if (options.clearActive && get().activeSessionId === null && get().sessions.some((s) => s.id === targetId)) {
+        set({ activeSessionId: targetId });
+      }
+    }
+    handleSessionApiError(resolveSessionId(id), error, failureMessage, set, get);
+    return false;
+  }
+}
+
+/**
+ * The server minted its own id for a timer that was already on screen under a
+ * local one. Swap every reference over, keeping the local fields: anything the
+ * user did while the create was in flight is newer than the create's echo.
+ */
+export function adoptServerSessionId(
+  localId: string,
+  server: Session,
+  set: (patch: Partial<State>) => void,
+  get: () => State
+) {
+  if (server.id === localId) return;
+  sessionAliases.set(localId, server.id);
+  const state = get();
+  const current = state.sessions.find((s) => s.id === localId);
+  const remapped = remapStoreIds(state, { entity: "sessions", localId, remoteId: server.id });
+  if (current && remapped.sessions) {
+    remapped.sessions = remapped.sessions.map((s) =>
+      s.id === server.id ? normalizeSession({ ...server, ...current, id: server.id }) : s
+    );
+  }
+  set(remapped);
+}
+
+/**
+ * Apply a row change on screen now, persist it in the entity's lane, and put
+ * the row back if the server refuses the write. Returns what the server sent
+ * back, or null when the write was queued or skipped.
+ */
+export async function optimisticRowWrite<T extends { id: string }>(
+  entity: "tasks" | "projects" | "clients",
+  id: string,
+  apply: (rows: T[]) => T[],
+  write: () => Promise<T | null>,
+  failureMessage: string,
+  set: (patch: Partial<State>) => void,
+  get: () => State
+): Promise<T | null> {
+  const rowsOf = () => get()[entity] as unknown as T[];
+  const previous = rowsOf().find((row) => row.id === id);
+  const previousIndex = rowsOf().findIndex((row) => row.id === id);
+  set({ error: null, [entity]: apply(rowsOf()) } as Partial<State>);
+  try {
+    return await serialWrite(entity, write);
+  } catch (error) {
+    if (previous) {
+      const rows = rowsOf();
+      const restored = rows.some((row) => row.id === id)
+        ? rows.map((row) => (row.id === id ? previous : row))
+        : [...rows.slice(0, previousIndex), previous, ...rows.slice(previousIndex)];
+      set({ [entity]: restored } as Partial<State>);
+    }
+    set({ error: error instanceof Error ? error.message : failureMessage });
+    throw error;
+  }
+}
+
+/** Forget local→server timer ids. On sign-out, with the rest of the account. */
+export function clearSessionAliases() {
+  sessionAliases.clear();
+}

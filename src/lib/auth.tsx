@@ -10,6 +10,7 @@ import {
   GOOGLE_SIGNIN_SCOPES,
   verifyPassword,
 } from "./supabase";
+import { useShallow } from "zustand/react/shallow";
 import { useApp } from "./store-supabase";
 import { getSyncEngine } from "./sync-engine";
 
@@ -33,7 +34,11 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const { setUser: setStoreUser, loadAll, clearAll } = useApp();
+  // Actions only. Subscribing to the whole store re-rendered this provider, and
+  // with it every useAuth() consumer, on every store change.
+  const { setUser: setStoreUser, loadAll, clearAll } = useApp(
+    useShallow((s) => ({ setUser: s.setUser, loadAll: s.loadAll, clearAll: s.clearAll }))
+  );
 
   useEffect(() => {
     let supabase;

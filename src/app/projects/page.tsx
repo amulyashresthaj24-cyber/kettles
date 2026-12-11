@@ -26,6 +26,7 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { PageLayout, PageHeader, PageToolbar, PageContent } from "@/components/layout";
 import type { Project } from "@/lib/types";
 import { ProjectMark } from "@/components/ProjectMark";
+import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 
 const errorMessage = (err: unknown, fallback: string) =>
   err instanceof Error && err.message ? err.message : fallback;
@@ -203,7 +204,9 @@ export default function ProjectsPage() {
         {/* Projects are not persisted locally, so without this gate a cold load
             flashes "No projects yet" at users who have plenty. */}
         {!initialLoadComplete ? (
-          <SkeletonRows rows={4} className="p-4" rowClassName="h-16" />
+          <WorkspaceLoading>
+            <SkeletonRows rows={4} className="p-4" rowClassName="h-16" />
+          </WorkspaceLoading>
         ) : filteredProjects.length === 0 ? (
           <div className="flex min-h-[240px] flex-col items-center justify-center gap-md px-6 py-10 text-center">
             <div className="flex h-10 w-10 items-center justify-center rounded-md text-text-muted" style={{ background: "var(--border-subtle)" }}>
@@ -251,19 +254,19 @@ export default function ProjectsPage() {
                   key={project.id}
                   onClick={() => router.push(`/projects/view?id=${project.id}`)}
                   className={cn(
-                    "group grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-lg px-lg py-md transition-colors duration-150 ease-out hover:bg-surface-mid focus-within:bg-surface-mid",
+                    "group grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-lg px-lg py-md transition-colors duration-fast ease-out hover:bg-surface-mid focus-within:bg-surface-mid",
                     isArchived && "opacity-75"
                   )}
                 >
-                  <div className="flex min-w-0 items-center gap-md transition-all duration-200 ease-out group-hover:gap-[18px]">
+                  <div className="flex min-w-0 items-center gap-md transition duration-base ease-out group-hover:gap-[18px]">
                     <ProjectMark
                       project={project}
                       size={28}
-                      className={cn("ring-2 ring-surface-raised/70 transition-all duration-200 ease-out group-hover:ring-4", isArchived && "opacity-50")}
+                      className={cn("ring-2 ring-surface-raised/70 transition duration-base ease-out group-hover:ring-4", isArchived && "opacity-50")}
                     />
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 flex-wrap items-center gap-sm transition-all duration-200 ease-out group-hover:gap-md">
+                      <div className="flex min-w-0 flex-wrap items-center gap-sm transition duration-base ease-out group-hover:gap-md">
                         <h3
                           className={cn(
                             "truncate text-[15px] font-semibold leading-5 tracking-[0.005em]",
@@ -284,7 +287,7 @@ export default function ProjectsPage() {
                         {client && (
                           <Badge 
                             variant="raised" 
-                            className="max-w-full transition-all duration-200 ease-out origin-left transform group-hover:opacity-100 group-hover:scale-100 opacity-0 scale-95 pointer-events-none"
+                            className="max-w-full transition duration-base ease-out origin-left transform group-hover:opacity-100 group-hover:scale-100 opacity-0 scale-95 pointer-events-none"
                           >
                             <span className="truncate">{client.name}</span>
                           </Badge>
@@ -292,7 +295,7 @@ export default function ProjectsPage() {
                         {project.billable && (
                           <Badge 
                             variant="accent" 
-                            className="transition-all duration-200 ease-out origin-left transform group-hover:opacity-100 group-hover:scale-100 opacity-0 scale-95 pointer-events-none"
+                            className="transition duration-base ease-out origin-left transform group-hover:opacity-100 group-hover:scale-100 opacity-0 scale-95 pointer-events-none"
                           >
                             <CurrencyDollar size={11} />
                             {rate.dollarsPerHour > 0 ? formatHourlyRate(rate.dollarsPerHour) : "Billable"}

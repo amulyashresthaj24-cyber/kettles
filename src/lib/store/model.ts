@@ -1,0 +1,225 @@
+/**
+ * Pure helpers over store rows: session normalisation and repair, display
+ * fallbacks, project patch rules, id remaps. No network, no store access.
+ */
+
+import { parseBilledThrough } from "../billed";
+import { applyProjectClientPatch } from "../clients";
+import { activeSince, elapsedSecondsFor } from "../session-timeline";
+import type { IdRemap } from "../sync-engine";
+import type { Project, Session, Task, TaskStatus, Urgency } from "../types";
+import type { RemapSlice, TaskPatch } from "./types";
+
+export function normalizeSession(session: Session): Session {
+  const state = session.state ?? (session.endedAt ? "confirmed" : session.paused ? "paused" : "running");
+  return {
+    ...session,
+    taskId: session.taskId ?? "",
+    projectId: session.projectId ?? "",
+    paused: state === "paused" || state === "finishing" || session.paused === true,
+    state,
+    notes: session.notes ?? [],
+    isDraft: session.isDraft ?? (state === "draft" || !session.taskId || !session.projectId),
+    estimateMinutes: session.estimateMinutes,
+  };
+}
+
+/**
+ * True when the server minted this id. Local rows come from `uid()` (16 chars);
+ * Postgres mints 36-char uuids. The threshold is asserted by a test in
+ * store-sessions.test.ts so a change to `uid()` can't silently reroute writes.
+ */
+export function isRemoteId(id: string): boolean {
+  return id.length >= 20;
+}
+
+export function elapsedFor(session: Session) {
+  return elapsedSecondsFor(normalizeSession(session));
+}
+
+// If a "running" session's startedAt is older than this, treat it as stale
+// (app was killed / machine slept) and freeze it instead of letting elapsed
+// balloon into hours or days on the next open.
+export const STALE_RUNNING_THRESHOLD_MS = 4 * 60 * 60 * 1000; // 4 hours
+
+export function freezeStaleRunning(sessions: Session[]): Session[] {
+  const now = Date.now();
+  return sessions.map((s) => {
+    if (s.state !== "running" || s.endedAt) return s;
+    // Measure the *current running stretch*, not the original start — a session
+    // started this morning and resumed a minute ago is not stale.
+    if (now - activeSince(s) <= STALE_RUNNING_THRESHOLD_MS) return s;
+    // Cap only the untrusted stretch. Time banked by earlier stretches is real
+    // work and must survive the freeze.
+    const banked = s.durationSeconds ?? 0;
+    const capped = banked + Math.min(
+      Math.max(0, Math.floor((now - activeSince(s)) / 1000)),
+      Math.floor(STALE_RUNNING_THRESHOLD_MS / 1000)
+    );
+    return {
+      ...s,
+      state: "paused" as const,
+      paused: true,
+      durationSeconds: capped,
+      frozenAt: s.frozenAt ?? activeSince(s) + (capped - banked) * 1000,
+    };
+  });
+}
+
+/**
+ * One-off repair for rows written by the old resume path.
+ *
+ * That path stamped `startedAt` with the resume moment and left an older
+ * `resumedAt` from idle recovery in place. `activeSince` prefers `resumedAt`,
+ * so those rows measure elapsed from a stamp that predates their own start and
+ * bill the gap between the two. Under the old semantics `startedAt` *was* the
+ * last resume, so it is the trustworthy value — drop the stale stamp.
+ *
+ * Correct rows have `resumedAt >= startedAt` and are left untouched.
+ */
+export function repairStaleResumedAt(sessions: Session[]): Session[] {
+  return sessions.map((s) => {
+    if (s.resumedAt == null || s.resumedAt >= s.startedAt) return s;
+    const { resumedAt: _stale, ...rest } = s;
+    return rest as Session;
+  });
+}
+
+export function withTaskDisplayFallbacks(tasks: Task[]) {
+  return tasks.map((task) => ({
+    ...task,
+    title: task.title?.trim() || `New test task ${task.id.slice(0, 8)}`,
+    projectId: task.projectId || null,
+    urgency: task.urgency || "normal",
+    status: task.status || "todo",
+  }));
+}
+
+export function withProjectDisplayFallbacks(projects: Project[]) {
+  return projects.map((project) => ({
+    ...project,
+    name: project.name?.trim() || `New test project ${project.id.slice(0, 8)}`,
+    color: project.color || "indigo",
+    billable: project.billable ?? false,
+    status: project.status || "active",
+  }));
+}
+
+export function reconcileSessionTasks(tasks: Task[], sessions: Session[]) {
+  const taskIds = new Set(tasks.map((task) => task.id));
+  const missingTasks = sessions
+    .filter((session) => session.taskId && !taskIds.has(session.taskId))
+    .map((session) => {
+      const sessionData = session as Session & { taskTitle?: string; title?: string };
+      return {
+        id: session.taskId,
+        title: sessionData.taskTitle?.trim() || sessionData.title?.trim() || `New test task ${session.taskId.slice(0, 8)}`,
+        projectId: session.projectId,
+        urgency: "normal" as Urgency,
+        status: "todo" as TaskStatus,
+        dateRange: new Date(session.startedAt).toISOString().split("T")[0],
+        createdAt: session.startedAt,
+        updatedAt: session.endedAt ?? session.startedAt,
+      };
+    });
+
+  return missingTasks.length > 0 ? [...tasks, ...missingTasks] : tasks;
+}
+
+/**
+ * Re-apply the fields of a project patch whose empty value means "clear":
+ * client, billed-through date and logo. Run after anything else is merged in,
+ * so a response that omits a cleared field cannot bring it back.
+ */
+export function applyProjectPatchFields(project: Project, patch: Partial<Omit<Project, "id">>): Project {
+  let next = project;
+  if (patch.clientId === null || patch.clientId === "") {
+    next = applyProjectClientPatch(next, { clientId: null });
+  } else if (patch.clientId) {
+    next = { ...next, clientId: patch.clientId };
+  }
+  if (patch.billedThrough === null || patch.billedThrough === "") {
+    const cleared = { ...next };
+    delete cleared.billedThrough;
+    next = cleared;
+  } else if (patch.billedThrough) {
+    const parsed = parseBilledThrough(patch.billedThrough);
+    if (parsed) {
+      next = { ...next, billedThrough: parsed };
+    } else {
+      const cleared = { ...next };
+      delete cleared.billedThrough;
+      next = cleared;
+    }
+  }
+  if (patch.logoPath === null || patch.logoPath === "") {
+    const cleared = { ...next };
+    delete cleared.logoPath;
+    next = cleared;
+  } else if (typeof patch.logoPath === "string") {
+    next = { ...next, logoPath: patch.logoPath };
+  }
+  return next;
+}
+
+/** A project as it looks once an edit is applied, before the server answers. */
+export function projectWithPatch(project: Project, patch: Partial<Omit<Project, "id">>): Project {
+  return applyProjectPatchFields(applyProjectClientPatch(project, patch), patch);
+}
+
+export function taskUpdatePayload(current: Task | undefined, patch: TaskPatch) {
+  return current ? { ...current, ...patch } : patch;
+}
+
+/**
+ * Rewrite every reference to a local id the server replaced on create.
+ *
+ * Unhandled, the local row survived beside the server row: offline time was
+ * billed twice, and an offline task could not be edited (updates went out with
+ * an id the server rejects) while its sessions showed a placeholder task.
+ * If the server copy was already loaded under the remote id, it is dropped in
+ * favour of the local row, which carries any edits made since the create.
+ */
+export function remapStoreIds(state: RemapSlice, remap: IdRemap): Partial<RemapSlice> {
+  const { entity, localId, remoteId } = remap;
+  const swap = <T extends string | null | undefined>(value: T): T =>
+    (value === localId ? remoteId : value) as T;
+  const rename = <T extends { id: string }>(rows: T[]): T[] =>
+    rows.some((row) => row.id === localId)
+      ? rows
+          .filter((row) => row.id !== remoteId)
+          .map((row) => (row.id === localId ? { ...row, id: remoteId } : row))
+      : rows;
+
+  switch (entity) {
+    case "sessions":
+      return {
+        sessions: rename(state.sessions),
+        activeSessionId: swap(state.activeSessionId),
+        pendingIdleRecoverySessionId: swap(state.pendingIdleRecoverySessionId),
+        completionAlarmSessionId: swap(state.completionAlarmSessionId),
+      };
+    case "tasks":
+      return {
+        tasks: rename(state.tasks),
+        sessions: state.sessions.map((s) => (s.taskId === localId ? { ...s, taskId: remoteId } : s)),
+        selectedTaskId: swap(state.selectedTaskId),
+      };
+    case "projects":
+      return {
+        projects: rename(state.projects),
+        tasks: state.tasks.map((t) => (t.projectId === localId ? { ...t, projectId: remoteId } : t)),
+        sessions: state.sessions.map((s) =>
+          s.projectId === localId ? { ...s, projectId: remoteId } : s
+        ),
+        selectedProjectId: swap(state.selectedProjectId),
+      };
+    case "clients":
+      return {
+        clients: rename(state.clients),
+        projects: state.projects.map((p) => (p.clientId === localId ? { ...p, clientId: remoteId } : p)),
+      };
+    default:
+      return {};
+  }
+}

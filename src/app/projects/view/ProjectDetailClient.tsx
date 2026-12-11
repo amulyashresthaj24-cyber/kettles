@@ -6,6 +6,8 @@ import { useApp } from "@/lib/store-supabase";
 import { Button } from "@/components/ui/button";
 import { ProjectWorkspace } from "@/components/ProjectWorkspace";
 import { KettleLoader } from "@/components/KettleLoader";
+import { WorkspaceLoading } from "@/components/WorkspaceLoading";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 export default function ProjectDetailClient() {
   const router = useRouter();
@@ -29,7 +31,9 @@ export default function ProjectDetailClient() {
   if (!initialLoadComplete) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-base">
-        <KettleLoader message="Loading project details..." />
+        <WorkspaceLoading>
+          <KettleLoader message="Loading project details..." />
+        </WorkspaceLoading>
       </div>
     );
   }
@@ -53,10 +57,12 @@ export default function ProjectDetailClient() {
   }
 
   return (
-    <ProjectWorkspace
-      project={project}
-      tasks={projectTasks}
-      onBack={() => router.back()}
-    />
+    <ErrorBoundary label="The project workspace" className="m-6">
+      <ProjectWorkspace
+        project={project}
+        tasks={projectTasks}
+        onBack={() => router.back()}
+      />
+    </ErrorBoundary>
   );
 }

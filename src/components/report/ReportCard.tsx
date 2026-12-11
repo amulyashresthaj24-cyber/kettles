@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 interface ReportCardProps {
   title?: string;
@@ -26,7 +27,10 @@ export function ReportCard({ title, action, children, className, flush }: Report
           {action}
         </div>
       )}
-      <div className={cn(!flush && "p-5", (title || action) && !flush && "pt-4")}>{children}</div>
+      <div className={cn(!flush && "p-5", (title || action) && !flush && "pt-4")}>
+        {/* A chart that chokes on odd data takes down its own card, not the report. */}
+        <ErrorBoundary label={title ? `"${title}"` : "This card"}>{children}</ErrorBoundary>
+      </div>
     </div>
   );
 }

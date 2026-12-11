@@ -31,6 +31,9 @@ import { IdleRecoveryCard } from "@/components/IdleRecoveryCard";
 import { AgentPresenceBar } from "@/components/AgentPresenceBar";
 import type { Project, Session, Task } from "@/lib/types";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
+import { useNow } from "@/lib/use-now";
+import { Modal } from "@/components/ui/modal";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 /**
  * Sprite sheet for a user-uploaded mascot, or `null` for the stock ones.
@@ -56,6 +59,8 @@ function useCustomMascotSheet(activeMascot: string): string | null {
 }
 
 const URGENCY_ORDER = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
+/** Running time after which the page asks whether the user is still working. */
+const IDLE_WARNING_SECONDS = 3600;
 const FOCUS_RING_SIZE = 320;
 const FOCUS_RING_R = 150;
 const FOCUS_RING_CIRC = 2 * Math.PI * FOCUS_RING_R;
@@ -212,7 +217,6 @@ export default function TimerPage() {
   const [draftBillable, setDraftBillable] = useState<boolean | null>(null);
   const [draftErrors, setDraftErrors] = useState<string[]>([]);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [, setTick] = useState(0);
   const audioReady = useRef(false);
   const idleWarningShown = useRef(false);
   const processedFinishParam = useRef(false);
@@ -257,12 +261,6 @@ export default function TimerPage() {
   }, [taskId, tasks]);
 
   useEffect(() => {
-    if (!session || session.state !== "running") return;
-    const i = setInterval(() => setTick((n) => n + 1), 1000);
-    return () => clearInterval(i);
-  }, [session]);
-
-  useEffect(() => {
     if (!session || typeof window === "undefined" || processedFinishParam.current) return;
     if (window.location.search.includes("finish=1") && session.state !== "finishing") {
       processedFinishParam.current = true;
@@ -273,7 +271,12 @@ export default function TimerPage() {
     }
   }, [finishSession, session]);
 
+  // This page no longer re-renders every second: the live clock lives in
+  // FocusRing and LiveDuration. `elapsed` here is as of the last render, which
+  // is exact for paused and finishing sessions (their clock is frozen). Handlers
+  // read `liveElapsed()` so a running session is measured at the click.
   const elapsed = session ? elapsedForSession(session) : 0;
+  const liveElapsed = () => (session ? elapsedForSession(session) : 0);
   // Active sessions use the persisted session estimate (survives reloads and
   // draft sessions); the picker's local input only matters pre-start.
   const estimateSec = session
@@ -282,23 +285,23 @@ export default function TimerPage() {
   const isFinishing = session?.state === "finishing";
   const isPaused = session?.state === "paused";
   const isDraft = !!session?.isDraft || !session?.taskId || !session?.projectId;
-  const isOvertime = estimateSec > 0 && elapsed > estimateSec;
-  const remaining = estimateSec > 0 ? Math.max(estimateSec - elapsed, 0) : null;
-  const progress = estimateSec > 0 ? Math.min(elapsed / estimateSec, 1) : 0;
-  const focusRingOffset = FOCUS_RING_CIRC * (1 - progress);
   const noteCount = session?.notes?.length ?? 0;
   const draftSessions = sessions.filter((item) => item.state === "draft");
 
   // Completion detection, auto-pause, and alarm audio are owned globally by
   // DesktopShell — this page only renders the AlarmModal surface.
 
+  // "Still working?" after an hour of running. Scheduled for the moment the
+  // hour is up rather than checked on every tick.
   useEffect(() => {
-    if (!session || session.state !== "running") return;
-    if (elapsed > 3600 && !idleWarningShown.current) {
+    if (!session || session.state !== "running" || idleWarningShown.current) return;
+    const msLeft = (IDLE_WARNING_SECONDS - elapsedForSession(session) + 1) * 1000;
+    const id = window.setTimeout(() => {
       idleWarningShown.current = true;
       setIdleVisible(true);
-    }
-  }, [elapsed, session]);
+    }, Math.max(0, msLeft));
+    return () => window.clearTimeout(id);
+  }, [session]);
 
   useEffect(() => {
     setConfirmDiscard(false);
@@ -377,50 +380,98 @@ export default function TimerPage() {
     finishSession();
   };
 
+  /**
+   * Bank the active session and show the summary.
+   *
+   * confirmSession closes the timer on screen before its write goes out, so
+   * the summary is built from that local entry straight away. Waiting for the
+   * server first left the picker screen flashing up for a whole round trip.
+   * If the server refuses, the store reopens the timer and reports why; the
+   * summary is taken down again.
+   */
+  const bankAndSummarize = async ({
+    seconds,
+    task,
+    project,
+    client,
+    completed,
+    celebrate,
+    includeCleanDraftReflection = false,
+  }: {
+    seconds: number;
+    task: Task;
+    project?: Project;
+    client?: { name: string };
+    completed: boolean;
+    celebrate: boolean;
+    includeCleanDraftReflection?: boolean;
+  }) => {
+    const notesCountSnapshot = session?.notes?.length ?? 0;
+    const sessionIdAtConfirm = session?.id;
+    const confirming = confirmSession(seconds);
+
+    if (!celebrate) {
+      router.push("/timer");
+    } else {
+      const state = useApp.getState();
+      const banked = state.sessions.find((item) => item.id === sessionIdAtConfirm && item.state === "confirmed");
+      if (banked) {
+        // The task is marked done only once the entry is accepted, but the
+        // summary already counts it as done.
+        const tasksForLabel = completed
+          ? state.tasks.map((item) => (item.id === task.id ? { ...item, status: "done" as const } : item))
+          : state.tasks;
+        const taskSessions = state.sessions.filter(
+          (item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed"
+        );
+        setLoggedSession({
+          seconds: banked.durationSeconds,
+          taskId: task.id,
+          taskTitle: task.title,
+          projectName: project?.name,
+          clientName: client?.name,
+          totalLoggedSeconds: taskSessions.reduce((total, item) => total + item.durationSeconds, 0),
+          notesCount: notesCountSnapshot,
+          sessionCount: taskSessions.length,
+          projectProgressLabel: projectProgressLabel(task.projectId, tasksForLabel),
+          reflection: buildSessionReflection({
+            logged: banked,
+            sessions: state.sessions,
+            task,
+            project,
+            notesCount: notesCountSnapshot,
+            includeCleanDraftReflection,
+          }),
+          isCompleted: completed,
+        });
+      }
+    }
+
+    const logged = await confirming;
+    if (!logged) {
+      setLoggedSession(null);
+      return;
+    }
+    if (completed) {
+      // setTaskStatus reports its own failure; the entry is banked either way.
+      await setTaskStatus(task.id, "done").catch(() => undefined);
+    }
+  };
+
   const handleKnownLog = async ({
-    seconds = elapsed,
+    seconds = liveElapsed(),
     completed = false,
     celebrate = true,
   }: { seconds?: number; completed?: boolean; celebrate?: boolean } = {}) => {
     if (!activeTask) return;
-    const taskSnapshot = activeTask;
-    const projectSnapshot = activeProject;
-    const clientSnapshot = activeClient;
-    const notesCountSnapshot = session?.notes?.length ?? 0;
-    const logged = await confirmSession(seconds);
-    if (logged) {
-      if (completed) {
-        await setTaskStatus(taskSnapshot.id, "done");
-      }
-      if (!celebrate) {
-        router.push("/timer");
-        return;
-      }
-      const updatedSessions = useApp.getState().sessions;
-      const taskSessions = updatedSessions.filter((item) => item.taskId === taskSnapshot.id && (item.state ?? "confirmed") === "confirmed");
-      const totalLoggedSeconds = taskSessions
-        .reduce((total, item) => total + item.durationSeconds, 0);
-      const reflection = buildSessionReflection({
-        logged,
-        sessions: updatedSessions,
-        task: taskSnapshot,
-        project: projectSnapshot,
-        notesCount: notesCountSnapshot,
-      });
-      setLoggedSession({
-        seconds: logged.durationSeconds,
-        taskId: taskSnapshot.id,
-        taskTitle: taskSnapshot.title,
-        projectName: projectSnapshot?.name,
-        clientName: clientSnapshot?.name,
-        totalLoggedSeconds,
-        notesCount: notesCountSnapshot,
-        sessionCount: taskSessions.length,
-        projectProgressLabel: projectProgressLabel(taskSnapshot.projectId, useApp.getState().tasks),
-        reflection,
-        isCompleted: completed,
-      });
-    }
+    await bankAndSummarize({
+      seconds,
+      task: activeTask,
+      project: activeProject,
+      client: activeClient,
+      completed,
+      celebrate,
+    });
   };
 
   const handleDraftConfirm = async ({
@@ -433,6 +484,7 @@ export default function TimerPage() {
     if (draftBillable === null) errors.push("Choose billable or non-billable.");
     setDraftErrors(errors);
     if (errors.length > 0) return;
+    const seconds = liveElapsed();
     const task = await addTask({
       title: draftTaskTitle.trim(),
       projectId: draftProjectId,
@@ -442,42 +494,15 @@ export default function TimerPage() {
     classifyDraftSession(task.id, draftProjectId, draftBillable ?? false);
     const projectSnapshot = projects.find((project) => project.id === draftProjectId);
     const clientSnapshot = projectSnapshot?.clientId ? clients.find((client) => client.id === projectSnapshot.clientId) : undefined;
-    const notesCountSnapshot = session?.notes?.length ?? 0;
-    const logged = await confirmSession(elapsed);
-    if (logged) {
-      if (completed) {
-        await setTaskStatus(task.id, "done");
-      }
-      if (!celebrate) {
-        router.push("/timer");
-        return;
-      }
-      const updatedSessions = useApp.getState().sessions;
-      const taskSessions = updatedSessions.filter((item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed");
-      const totalLoggedSeconds = taskSessions
-        .reduce((total, item) => total + item.durationSeconds, 0);
-      const reflection = buildSessionReflection({
-        logged,
-        sessions: updatedSessions,
-        task,
-        project: projectSnapshot,
-        notesCount: notesCountSnapshot,
-        includeCleanDraftReflection: true,
-      });
-      setLoggedSession({
-        seconds: logged.durationSeconds,
-        taskTitle: task.title,
-        taskId: task.id,
-        projectName: projectSnapshot?.name,
-        clientName: clientSnapshot?.name,
-        totalLoggedSeconds,
-        notesCount: notesCountSnapshot,
-        sessionCount: taskSessions.length,
-        projectProgressLabel: projectProgressLabel(task.projectId, useApp.getState().tasks),
-        reflection,
-        isCompleted: completed,
-      });
-    }
+    await bankAndSummarize({
+      seconds,
+      task,
+      project: projectSnapshot,
+      client: clientSnapshot,
+      completed,
+      celebrate,
+      includeCleanDraftReflection: true,
+    });
   };
 
   const openAdjust = () => {
@@ -486,7 +511,7 @@ export default function TimerPage() {
     const end = session.frozenAt ?? Date.now();
     setAdjustStart(toTimeInput(start));
     setAdjustEnd(toTimeInput(end));
-    setAdjustDuration(String(Math.max(1, Math.round(elapsed / 60))));
+    setAdjustDuration(String(Math.max(1, Math.round(liveElapsed() / 60))));
     setAdjustEditing(true);
   };
 
@@ -528,10 +553,14 @@ export default function TimerPage() {
     <div className="flex w-full flex-col gap-10">
       {/* Above everything: an unresolved idle gap is the one thing on this page
           that makes the ledger wrong if ignored. Renders nothing when clean. */}
-      <IdleRecoveryCard />
+      <ErrorBoundary label="Idle time">
+        <IdleRecoveryCard />
+      </ErrorBoundary>
 
       {/* M2 — live agents + manual AI toggle (hooks optional). */}
-      <AgentPresenceBar />
+      <ErrorBoundary label="AI agent status">
+        <AgentPresenceBar />
+      </ErrorBoundary>
 
       {!session && (
         <header className="flex flex-col gap-1.5">
@@ -631,7 +660,7 @@ export default function TimerPage() {
             <div className="flex w-full items-center justify-between gap-4 rounded-lg px-4 py-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
               <div>
                 <p className="text-[13px] font-semibold text-text-primary">Still working?</p>
-                <p className="text-[12px] text-text-muted">This timer has been running for {formatDuration(elapsed)}.</p>
+                <p className="text-[12px] text-text-muted">This timer has been running for <LiveDuration session={session} />.</p>
               </div>
               <div className="flex gap-2">
                 <Button size="sm" variant="secondary" onClick={() => setIdleVisible(false)}>Yes, keep tracking</Button>
@@ -653,28 +682,7 @@ export default function TimerPage() {
             onClassify={classifyDraftSession}
           />
 
-          <div className={`relative flex items-center justify-center transition-all duration-300 hover:scale-[1.02] ${isFinishing ? "opacity-45" : ""}`} style={{ width: FOCUS_RING_SIZE, height: FOCUS_RING_SIZE }}>
-            <svg width={FOCUS_RING_SIZE} height={FOCUS_RING_SIZE} className="absolute inset-0 -rotate-90">
-              <circle cx={FOCUS_RING_SIZE / 2} cy={FOCUS_RING_SIZE / 2} r={FOCUS_RING_R} fill="none" strokeWidth="3" stroke="var(--surface-raised)" className={estimateSec === 0 && session.state === "running" ? "animate-slow-pulse" : ""} />
-              {estimateSec > 0 && (
-                <circle
-                  cx={FOCUS_RING_SIZE / 2}
-                  cy={FOCUS_RING_SIZE / 2}
-                  r={FOCUS_RING_R}
-                  fill="none"
-                  strokeWidth="6"
-                  stroke={isOvertime ? "var(--error)" : "var(--accent)"}
-                  strokeLinecap="round"
-                  strokeDasharray={FOCUS_RING_CIRC}
-                  strokeDashoffset={focusRingOffset}
-                  style={{ transition: isPaused || isFinishing ? "none" : "stroke-dashoffset 1s linear, stroke 0.4s ease" }}
-                />
-              )}
-              {isOvertime && <circle cx={FOCUS_RING_SIZE / 2} cy={FOCUS_RING_SIZE / 2} r={FOCUS_RING_R + 9} fill="none" strokeWidth="2" stroke="var(--error)" className="animate-slow-pulse" />}
-            </svg>
-
-            <TimerCenter elapsed={elapsed} estimateSec={estimateSec} remaining={remaining} isOvertime={isOvertime} isPaused={isPaused} />
-          </div>
+          <FocusRing session={session} estimateSec={estimateSec} isPaused={isPaused} isFinishing={isFinishing} />
 
           {!isFinishing && (
             <div className="flex flex-col items-center gap-3">
@@ -719,8 +727,7 @@ export default function TimerPage() {
 
           {showQuickNote && (
             <form
-              className="fixed bottom-20 right-6 z-sticky flex w-[280px] gap-2 rounded-lg p-2"
-              style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}
+              className="fixed bottom-20 right-6 z-dropdown flex w-[280px] animate-dropdown-in gap-2 rounded-lg border border-border-subtle bg-surface-raised p-2 shadow-elevation-2"
               onSubmit={(e) => { e.preventDefault(); addSessionNote(noteInput); setNoteInput(""); setShowQuickNote(false); }}
             >
               <Input autoFocus placeholder="Add note..." value={noteInput} onChange={(e) => setNoteInput(e.target.value)} />
@@ -732,7 +739,7 @@ export default function TimerPage() {
             aria-label={noteCount > 0 ? `${noteCount} session notes` : "Add note"}
             title={noteCount > 0 ? `${noteCount} session notes` : "Add note"}
             onClick={() => setShowNotes(true)}
-            className="fixed bottom-6 right-6 z-sticky flex h-12 max-w-[300px] items-center gap-2.5 rounded-full px-4 shadow-elevation-3 transition-all hover:scale-[1.03]"
+            className="fixed bottom-6 right-6 z-sticky flex h-12 max-w-[300px] items-center gap-2.5 rounded-full px-4 shadow-elevation-3 transition hover:scale-[1.03]"
             style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}
           >
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full" style={{ background: "var(--accent-dim)" }}>
@@ -767,7 +774,13 @@ export default function TimerPage() {
             onFinish={() => { dismissCompletionAlarm(); handleFinish(); }}
           />
         )}
-        <ModalShell open={isFinishing}>
+        <Modal
+          open={isFinishing}
+          onClose={() => undefined}
+          dismissible={false}
+          ariaLabel="Finish session"
+          className="max-w-[480px]"
+        >
           <FinishOverlay
             isDraft={isDraft}
             elapsed={elapsed}
@@ -816,7 +829,7 @@ export default function TimerPage() {
             onContinue={() => { setSavedDraft(false); resumeFromFinishing(); }}
             onAdjust={openAdjust}
           />
-        </ModalShell>
+        </Modal>
         </>
       )}
 
@@ -830,6 +843,60 @@ export default function TimerPage() {
       )}
     </div>
   );
+}
+
+/**
+ * The live clock: ring, countdown and elapsed time. The one part of this page
+ * that re-renders every second, and only while the session is running.
+ */
+function FocusRing({
+  session,
+  estimateSec,
+  isPaused,
+  isFinishing,
+}: {
+  session: Session;
+  estimateSec: number;
+  isPaused: boolean;
+  isFinishing: boolean;
+}) {
+  const now = useNow(1000, session.state === "running");
+  const elapsed = elapsedSecondsFor(session, now);
+  const isOvertime = estimateSec > 0 && elapsed > estimateSec;
+  const remaining = estimateSec > 0 ? Math.max(estimateSec - elapsed, 0) : null;
+  const progress = estimateSec > 0 ? Math.min(elapsed / estimateSec, 1) : 0;
+  const focusRingOffset = FOCUS_RING_CIRC * (1 - progress);
+
+  return (
+    <div className={`relative flex items-center justify-center transition duration-slow hover:scale-[1.02] ${isFinishing ? "opacity-45" : ""}`} style={{ width: FOCUS_RING_SIZE, height: FOCUS_RING_SIZE }}>
+      <svg width={FOCUS_RING_SIZE} height={FOCUS_RING_SIZE} className="absolute inset-0 -rotate-90">
+        <circle cx={FOCUS_RING_SIZE / 2} cy={FOCUS_RING_SIZE / 2} r={FOCUS_RING_R} fill="none" strokeWidth="3" stroke="var(--surface-raised)" className={estimateSec === 0 && session.state === "running" ? "animate-slow-pulse" : ""} />
+        {estimateSec > 0 && (
+          <circle
+            cx={FOCUS_RING_SIZE / 2}
+            cy={FOCUS_RING_SIZE / 2}
+            r={FOCUS_RING_R}
+            fill="none"
+            strokeWidth="6"
+            stroke={isOvertime ? "var(--error)" : "var(--accent)"}
+            strokeLinecap="round"
+            strokeDasharray={FOCUS_RING_CIRC}
+            strokeDashoffset={focusRingOffset}
+            style={{ transition: isPaused || isFinishing ? "none" : "stroke-dashoffset 1s linear, stroke 0.4s ease" }}
+          />
+        )}
+        {isOvertime && <circle cx={FOCUS_RING_SIZE / 2} cy={FOCUS_RING_SIZE / 2} r={FOCUS_RING_R + 9} fill="none" strokeWidth="2" stroke="var(--error)" className="animate-slow-pulse" />}
+      </svg>
+
+      <TimerCenter elapsed={elapsed} estimateSec={estimateSec} remaining={remaining} isOvertime={isOvertime} isPaused={isPaused} />
+    </div>
+  );
+}
+
+/** Running time as words ("1h 5m"), kept current without re-rendering the page. */
+function LiveDuration({ session }: { session: Session }) {
+  const now = useNow(15_000, session.state === "running");
+  return <>{formatDuration(elapsedSecondsFor(session, now))}</>;
 }
 
 function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: { elapsed: number; estimateSec: number; remaining: number | null; isOvertime: boolean; isPaused: boolean }) {
@@ -857,16 +924,6 @@ function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: 
       </span>
       <span className="text-[14px] font-medium text-text-muted">{isOvertime ? "overtime" : "left"}</span>
       <span className="text-[13px] text-text-faint">{isOvertime ? `${formatMinSec(elapsed)} total` : `${formatMinSec(elapsed)} worked`} · {Math.round(estimateSec / 60)}m planned</span>
-    </div>
-  );
-}
-
-function ModalShell({ open, children }: { open: boolean; children: React.ReactNode }) {
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-modal flex items-center justify-center p-6">
-      <div className="absolute inset-0 bg-base/70 backdrop-blur-sm" />
-      <div className="relative w-full max-w-[620px] animate-modal-in">{children}</div>
     </div>
   );
 }
@@ -968,7 +1025,7 @@ function FinishOverlay(props: {
 
   if (props.savedDraft) {
     return (
-      <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col items-center gap-4 rounded-2xl p-6 text-center shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+      <div className="flex w-full flex-col items-center gap-4 text-center">
         <h3 className="text-[18px] font-semibold text-text-primary">Saved to Draft Work Log</h3>
         <p className="text-[13px] text-text-muted">Confirm it later before it counts in reports.</p>
         <Button variant="primary" onClick={() => window.location.reload()}>Start another session</Button>
@@ -998,7 +1055,7 @@ function FinishOverlay(props: {
   );
 
   return (
-    <div className="animate-modal-in mx-auto flex w-full max-w-[480px] flex-col gap-5 rounded-2xl p-6 shadow-elevation-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+    <div className="flex w-full flex-col gap-5">
       <div className="relative flex items-center justify-center -mb-6 overflow-visible" aria-hidden>
         <div className="pet-stage pointer-events-none" data-mascot={mascotKind}>
           <div
@@ -1129,9 +1186,8 @@ function FinishStat({ label, value }: { label: string; value: string }) {
 }
 
 function SessionNotesPanel({ open, notes, noteInput, noteWarning, onChangeNote, onClose, onSubmit, onEdit, onDelete }: { open: boolean; notes: { id: string; timestamp: number; text: string }[]; noteInput: string; noteWarning: string; onChangeNote: (v: string) => void; onClose: () => void; onSubmit: () => void; onEdit: (id: string, text: string) => void; onDelete: (id: string) => void }) {
-  if (!open) return null;
   return (
-    <aside className="fixed bottom-0 right-0 top-0 z-modal flex w-[320px] animate-slide-in-right flex-col gap-4 p-5" style={{ background: "var(--surface-raised)", borderLeft: "1px solid var(--border)" }}>
+    <Modal open={open} onClose={onClose} variant="sheet" ariaLabel="Session notes" className="flex max-w-[340px] flex-col gap-4 p-5">
       <div className="flex items-start justify-between gap-3">
         <div><h3 className="text-[16px] font-semibold text-text-primary">Session notes</h3><p className="text-[12px] text-text-muted">Notes are timestamped while your timer is running.</p></div>
         <button onClick={onClose} aria-label="Close notes" className="text-text-muted hover:text-text-primary"><X size={16} /></button>
@@ -1144,18 +1200,69 @@ function SessionNotesPanel({ open, notes, noteInput, noteWarning, onChangeNote, 
       </form>
       <div className="flex flex-1 flex-col gap-2 overflow-y-auto">
         {notes.length === 0 ? <p className="text-[12px] text-text-faint">No notes yet.</p> : notes.map((note) => (
-          <div key={note.id} className="group rounded-lg p-3" style={{ background: "var(--surface-mid)", border: "1px solid var(--border-subtle)" }}>
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-[12px] text-text-primary"><span className="font-mono text-text-faint">{formatHMS(note.timestamp)}</span> — {note.text}</p>
-              <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                <button className="text-text-muted hover:text-text-primary" onClick={() => { const next = window.prompt("Edit note", note.text); if (next !== null) onEdit(note.id, next); }} aria-label="Edit note"><PencilSimple size={13} /></button>
-                <button className="text-text-muted hover:text-error" onClick={() => onDelete(note.id)} aria-label="Delete note"><Trash size={13} /></button>
-              </div>
-            </div>
-          </div>
+          <NoteRow key={note.id} note={note} onEdit={onEdit} onDelete={onDelete} />
         ))}
       </div>
-    </aside>
+    </Modal>
+  );
+}
+
+/**
+ * One session note. Edits inline instead of in the browser's prompt(), which
+ * was unstyled and froze the page while open.
+ */
+function NoteRow({
+  note,
+  onEdit,
+  onDelete,
+}: {
+  note: { id: string; timestamp: number; text: string };
+  onEdit: (id: string, text: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(note.text);
+
+  const save = () => {
+    if (draft.trim()) onEdit(note.id, draft);
+    setEditing(false);
+  };
+
+  if (editing) {
+    return (
+      <form
+        className="flex flex-col gap-2 rounded-lg p-3"
+        style={{ background: "var(--surface-mid)", border: "1px solid var(--border)" }}
+        onSubmit={(e) => { e.preventDefault(); save(); }}
+      >
+        <Textarea
+          autoFocus
+          aria-label="Edit note"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { e.stopPropagation(); setDraft(note.text); setEditing(false); }
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save();
+          }}
+        />
+        <div className="flex justify-end gap-2">
+          <Button type="button" size="xs" variant="ghost" onClick={() => { setDraft(note.text); setEditing(false); }}>Cancel</Button>
+          <Button type="submit" size="xs" variant="primary" disabled={!draft.trim()}>Save</Button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <div className="group rounded-lg p-3" style={{ background: "var(--surface-mid)", border: "1px solid var(--border-subtle)" }}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[12px] text-text-primary"><span className="font-mono text-text-faint">{formatHMS(note.timestamp)}</span> — {note.text}</p>
+        <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+          <button className="rounded-xs text-text-muted hover:text-text-primary focus-ring" onClick={() => { setDraft(note.text); setEditing(true); }} aria-label="Edit note"><PencilSimple size={13} /></button>
+          <button className="rounded-xs text-text-muted hover:text-error focus-ring" onClick={() => onDelete(note.id)} aria-label="Delete note"><Trash size={13} /></button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1221,7 +1328,7 @@ function QuickPick({ tasks, projects, onStart }: { tasks: Task[]; projects: Proj
                 <span className="flex-1 truncate text-[14px] text-text-primary">{t.title}</span>
                 {t.estimateMinutes && <span className="text-[11px] text-text-faint tabular-nums">{t.estimateMinutes}m</span>}
                 <span className="text-[12px] text-text-muted">{proj?.name}</span>
-                <button onClick={() => onStart(t)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium opacity-0 transition-all group-hover:opacity-100" style={{ background: "var(--accent)", color: "var(--text-primary)" }}><Lightning size={11} />Start</button>
+                <button onClick={() => onStart(t)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium opacity-0 transition group-hover:opacity-100" style={{ background: "var(--accent)", color: "var(--text-primary)" }}><Lightning size={11} />Start</button>
               </div>
               {i < tasks.length - 1 && <div className="mx-5 h-px" style={{ background: "var(--border-subtle)" }} />}
             </div>
@@ -1265,7 +1372,7 @@ function EntitySelectPill({
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className="inline-flex h-9 min-w-[180px] items-center justify-between gap-2 rounded-full border border-border-subtle bg-surface-raised px-3 text-[13px] font-medium text-text-primary transition-all duration-150 hover:bg-surface-mid active:scale-[0.98] btn-interactive focus-ring"
+        className="inline-flex h-9 min-w-[180px] items-center justify-between gap-2 rounded-full border border-border-subtle bg-surface-raised px-3 text-[13px] font-medium text-text-primary transition duration-fast hover:bg-surface-mid active:scale-[0.98] btn-interactive focus-ring"
       >
         <span className="flex min-w-0 items-center gap-2">
           {selected?.leading}
@@ -1327,7 +1434,7 @@ function EntitySelectPill({
 }
 
 function BillingToggle({ billable, onToggle }: { billable: boolean; onToggle: () => void }) {
-  return <button type="button" onClick={onToggle} className="rounded-full px-3 py-1 text-[12px] font-medium transition-all duration-150 active:scale-[0.98] btn-interactive focus-ring border border-border-subtle hover:border-text-secondary" style={{ background: billable ? "var(--accent-dim)" : "var(--surface-mid)", color: billable ? "var(--accent-hover)" : "var(--text-muted)" }}>{billable ? "$ billable" : "internal"}</button>;
+  return <button type="button" onClick={onToggle} className="rounded-full px-3 py-1 text-[12px] font-medium transition duration-fast active:scale-[0.98] btn-interactive focus-ring border border-border-subtle hover:border-text-secondary" style={{ background: billable ? "var(--accent-dim)" : "var(--surface-mid)", color: billable ? "var(--accent-hover)" : "var(--text-muted)" }}>{billable ? "$ billable" : "internal"}</button>;
 }
 
 function LabelInput({ label, value, onChange, type = "text", suffix }: { label: string; value: string; onChange: (v: string) => void; type?: string; suffix?: string }) {
@@ -1367,9 +1474,13 @@ function AlarmModal({
   const jumpScale = customSheet ? "scale-[0.6]" : isFemale ? "scale-[0.85]" : "scale-[0.6]";
 
   return (
-    <div className="fixed inset-0 z-modal flex items-start justify-center pt-[18vh]">
-      <div className="absolute inset-0 bg-base/50 backdrop-blur-sm animate-fade-in" />
-      <div className="relative w-full max-w-[440px] mx-lg animate-modal-in flex flex-col items-center gap-6 rounded-xl p-8 shadow-elevation-3 bg-surface-raised border border-border text-center overflow-hidden">
+    <Modal
+      open
+      onClose={onContinue}
+      dismissible={false}
+      ariaLabel="Time's up"
+      className="flex max-w-[440px] flex-col items-center gap-6 overflow-hidden p-8 text-center"
+    >
 
         <div className="relative flex items-center justify-center -mb-8 mt-2 overflow-visible">
           <div className="pet-stage pointer-events-none" data-mascot={mascotKind}>
@@ -1409,7 +1520,6 @@ function AlarmModal({
             <Play size={15} />Keep going
           </Button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

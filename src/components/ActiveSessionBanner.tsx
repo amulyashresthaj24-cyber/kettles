@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Play, Pause, ArrowUpRight, CheckCircle } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
 import { formatHMS } from "@/lib/format";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
+import { useNow } from "@/lib/use-now";
 import { Button } from "./ui/button";
 import { ProjectMark } from "./ProjectMark";
 
@@ -24,16 +24,11 @@ export function ActiveSessionBanner() {
   const pause = useApp((s) => s.pauseSession);
   const resume = useApp((s) => s.resumeSession);
 
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!session || session.state !== "running") return;
-    const i = setInterval(() => setTick((n) => n + 1), 1000);
-    return () => clearInterval(i);
-  }, [session]);
+  const now = useNow(1000, session?.state === "running");
 
   if (!session) return null;
 
-  const elapsed = elapsedSecondsFor(session);
+  const elapsed = elapsedSecondsFor(session, now);
   const isDraft = session.isDraft || !task;
   const isPaused = session.state === "paused" || session.state === "finishing";
   const label = isDraft

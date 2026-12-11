@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getSyncEngine, type SyncDeadLetter, type SyncStatus } from "@/lib/sync-engine";
+import { getStorageHealth, subscribeStorageHealth, type StorageHealth } from "@/lib/storage-health";
 
 /**
  * SyncStatusBadge – compact pill showing offline-sync state.
@@ -15,6 +16,12 @@ export function SyncStatusBadge() {
   const [status, setStatus] = useState<SyncStatus>("idle");
   const [pending, setPending] = useState(0);
   const [blocked, setBlocked] = useState<SyncDeadLetter[]>([]);
+  const [storage, setStorage] = useState<StorageHealth>("ok");
+
+  useEffect(() => {
+    setStorage(getStorageHealth());
+    return subscribeStorageHealth(setStorage);
+  }, []);
 
   useEffect(() => {
     return getSyncEngine().subscribe((s, p) => {
@@ -29,11 +36,14 @@ export function SyncStatusBadge() {
     setBlocked(getSyncEngine().getDeadLetters());
   }, []);
 
-  // Nothing to show: online, queue drained, nothing parked.
-  if (status === "idle" && pending === 0 && blocked.length === 0) return null;
+  // Nothing to show: online, queue drained, nothing parked, storage writable.
+  if (status === "idle" && pending === 0 && blocked.length === 0 && storage === "ok") return null;
 
-  const label =
-    blocked.length > 0
+  const storageFull = storage === "full" && blocked.length === 0;
+
+  const label = storageFull
+    ? "Local storage full"
+    : blocked.length > 0
       ? `${blocked.length} change${blocked.length === 1 ? "" : "s"} not saved`
       : status === "offline"
         ? pending > 0
@@ -48,32 +58,35 @@ export function SyncStatusBadge() {
               : "Synced";
 
   const tone =
-    blocked.length > 0
+    blocked.length > 0 || storageFull
       ? "text-error"
       : status === "syncing"
         ? "text-accent"
         : status === "error"
-          ? "text-amber-500"
+          ? "text-warning"
           : "text-text-muted";
 
   const dot =
-    blocked.length > 0
+    blocked.length > 0 || storageFull
       ? "bg-error"
       : status === "syncing"
         ? "animate-pulse bg-accent"
         : status === "offline"
           ? "bg-text-muted"
           : status === "error"
-            ? "bg-amber-500"
-            : "bg-emerald-500";
+            ? "bg-warning"
+            : "bg-success";
 
   return (
     <div
       className={`flex shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface-raised px-2.5 py-1 text-[12px] font-medium ${tone}`}
+      role="status"
       title={
-        blocked.length > 0
-          ? blocked.map((d) => `${d.action} ${d.entity}: ${d.lastError}`).join("\n")
-          : "Offline sync status"
+        storageFull
+          ? "This device's storage is full. Your changes still sync while online, but anything unsynced won't survive closing the app. Free up space or clear the cache in Settings."
+          : blocked.length > 0
+            ? blocked.map((d) => `${d.action} ${d.entity}: ${d.lastError}`).join("\n")
+            : "Offline sync status"
       }
     >
       <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />

@@ -13,7 +13,7 @@ import {
   Play,
   Sparkle,
   Check,
-} from "@phosphor-icons/react";
+} from "@/components/marketing/icons";
 
 interface BehaviorItem {
   id: string;

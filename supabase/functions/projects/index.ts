@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { getSupabaseClient } from '../_shared/supabase.ts';
-import { corsHeaders, handleCors } from '../_shared/cors.ts';
+import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
 import {
   validateUUID,
   validateRequired,
@@ -18,7 +18,7 @@ import {
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
-serve(async (req) => {
+serve(withCors(async (req) => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
 
@@ -293,4 +293,4 @@ serve(async (req) => {
       headers: jsonHeaders,
     });
   }
-});
+}));

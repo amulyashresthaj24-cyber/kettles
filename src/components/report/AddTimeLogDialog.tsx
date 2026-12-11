@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ProjectOptionLabel } from "@/components/ProjectMark";
-import { Spinner } from "@/components/ui/icon";
 import { useNotification } from "@/components/ui/notification";
 import { useApp } from "@/lib/store-supabase";
 import type { TimeLogRow } from "@/lib/report/data";
@@ -400,8 +399,7 @@ export function AddTimeLogDialog({
           <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="primary" size="sm" onClick={handleSave} disabled={busy} className="gap-1.5">
-            {busy && <Spinner size={14} className="animate-spin" />}
+          <Button variant="primary" size="sm" onClick={handleSave} loading={busy} className="gap-1.5">
             {busy ? "Saving…" : isEdit ? "Save changes" : "Add entry"}
           </Button>
         </div>

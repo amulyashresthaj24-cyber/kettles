@@ -46,6 +46,7 @@ import {
   type AppUsageSpan,
 } from "@/lib/app-usage";
 import { getPublicShareOrigin } from "@/lib/supabase";
+import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 
 type ReportTab = "overview" | "projects" | "tags" | "logs";
 
@@ -167,10 +168,18 @@ export default function ReportPage() {
     };
     load();
     if (activeTab !== "overview") return () => { cancelled = true; };
-    const id = window.setInterval(load, 15_000);
+    // Skip refreshes while hidden; catch up when the window is visible again.
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 15_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [desktopAvailable, range, activeTab]);
 
@@ -288,6 +297,7 @@ export default function ReportPage() {
       {/* Until the first load lands, every aggregate is zero — and a report of
           0h / $0 reads as real data rather than as "not loaded yet". */}
       {!initialLoadComplete ? (
+        <WorkspaceLoading>
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-5 gap-3">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -297,6 +307,7 @@ export default function ReportPage() {
           <Skeleton className="h-[280px] rounded-xl" />
           <SkeletonRows rows={5} rowClassName="h-12" />
         </div>
+        </WorkspaceLoading>
       ) : (
       <div className="flex flex-col gap-4">
         {/* ── OVERVIEW ─────────────────────────────────────────────────────── */}
@@ -696,7 +707,7 @@ function WeeklyTargetStrip({ loggedSeconds, targetSeconds }: { loggedSeconds: nu
       </div>
       <div className="h-2.5 rounded-full overflow-hidden" style={{ background: "var(--surface-mid)" }}>
         <div
-          className={cn("h-full rounded-full transition-all duration-500", pct >= 100 ? "bg-success" : "bg-accent")}
+          className={cn("h-full rounded-full transition-[width] duration-slower ease-out-soft", pct >= 100 ? "bg-success" : "bg-accent")}
           style={{ width: `${pct}%` }}
         />
       </div>

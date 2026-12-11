@@ -267,7 +267,7 @@ export default function AuthPage() {
 
               <button
                 onClick={toggleMode}
-                className="w-full rounded-lg bg-accent px-lg py-md font-sans text-[14px] font-semibold text-white transition-all duration-150 hover:bg-accent-hover active:scale-95"
+                className="w-full rounded-lg bg-accent px-lg py-md font-sans text-[14px] font-semibold text-white transition duration-fast hover:bg-accent-hover active:scale-95"
               >
                 Sign in with your email
               </button>
@@ -288,7 +288,7 @@ export default function AuthPage() {
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={formBusy}
-                className="flex h-12 w-full items-center justify-center gap-md rounded-lg border border-[color-mix(in_srgb,var(--accent)_10%,var(--border-subtle))] bg-surface-mid font-sans text-[15px] font-semibold text-text-primary transition-all duration-150 hover:border-[color-mix(in_srgb,var(--accent)_25%,var(--border-subtle))] hover:bg-surface-raised active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+                className="flex h-12 w-full items-center justify-center gap-md rounded-lg border border-[color-mix(in_srgb,var(--accent)_10%,var(--border-subtle))] bg-surface-mid font-sans text-[15px] font-semibold text-text-primary transition duration-fast hover:border-[color-mix(in_srgb,var(--accent)_25%,var(--border-subtle))] hover:bg-surface-raised active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isGoogleSubmitting ? (
                   <span className="flex items-center justify-center gap-2">
@@ -326,7 +326,7 @@ export default function AuthPage() {
                       onChange={(e) => setName(e.target.value)}
                       placeholder="John Doe"
                       disabled={formBusy}
-                      className="h-12 w-full rounded-lg border border-[color-mix(in_srgb,var(--accent)_10%,var(--border-subtle))] bg-surface-mid px-md font-sans text-[15px] text-text-primary transition-colors duration-150 placeholder:text-text-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="h-12 w-full rounded-lg border border-[color-mix(in_srgb,var(--accent)_10%,var(--border-subtle))] bg-surface-mid px-md font-sans text-[15px] text-text-primary transition-colors duration-fast placeholder:text-text-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] disabled:cursor-not-allowed disabled:opacity-50"
                     />
                   </div>
                 )}
@@ -347,7 +347,7 @@ export default function AuthPage() {
                     placeholder="you@example.com"
                     disabled={formBusy}
                     autoFocus
-                    className={`h-12 w-full rounded-lg border px-md font-sans text-[15px] text-text-primary transition-colors duration-150 placeholder:text-text-faint focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] disabled:cursor-not-allowed disabled:opacity-50 ${
+                    className={`h-12 w-full rounded-lg border px-md font-sans text-[15px] text-text-primary transition-colors duration-fast placeholder:text-text-faint focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] disabled:cursor-not-allowed disabled:opacity-50 ${
                       emailError
                         ? "border-status-error bg-[color-mix(in_srgb,var(--error)_5%,transparent)] focus:border-status-error"
                         : "border-[color-mix(in_srgb,var(--accent)_10%,var(--border-subtle))] bg-surface-mid focus:border-accent"
@@ -374,7 +374,7 @@ export default function AuthPage() {
                       }}
                       placeholder="••••••••"
                       disabled={formBusy}
-                      className={`h-12 w-full rounded-lg border px-md pr-12 font-sans text-[15px] text-text-primary transition-colors duration-150 placeholder:text-text-faint focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] disabled:cursor-not-allowed disabled:opacity-50 ${
+                      className={`h-12 w-full rounded-lg border px-md pr-12 font-sans text-[15px] text-text-primary transition-colors duration-fast placeholder:text-text-faint focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_20%,transparent)] disabled:cursor-not-allowed disabled:opacity-50 ${
                         passwordError
                           ? "border-status-error bg-[color-mix(in_srgb,var(--error)_5%,transparent)] focus:border-status-error"
                           : "border-[color-mix(in_srgb,var(--accent)_10%,var(--border-subtle))] bg-surface-mid focus:border-accent"
@@ -402,7 +402,7 @@ export default function AuthPage() {
                 <button
                   type="submit"
                   disabled={formBusy}
-                  className="mt-xl h-12 w-full rounded-lg bg-accent font-sans text-[15px] font-semibold text-white transition-all duration-150 hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="mt-xl h-12 w-full rounded-lg bg-accent font-sans text-[15px] font-semibold text-white transition duration-fast hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isSubmitting ? (
                     <span className="flex items-center justify-center gap-2">

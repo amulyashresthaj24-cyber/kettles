@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
+import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
 import {
   CaretRight,
@@ -27,7 +28,15 @@ interface OnboardingData {
 export default function OnboardingPage() {
   const router = useRouter();
   const { user, loading } = useAuth();
-  const { addProject, addTask, loadProfile, saveProfile, setPreferences } = useApp();
+  const { addProject, addTask, loadProfile, saveProfile, setPreferences } = useApp(
+    useShallow((s) => ({
+      addProject: s.addProject,
+      addTask: s.addTask,
+      loadProfile: s.loadProfile,
+      saveProfile: s.saveProfile,
+      setPreferences: s.setPreferences,
+    }))
+  );
 
   const [step, setStep] = useState<Step>("profile");
   const [data, setData] = useState<OnboardingData>({
@@ -402,7 +411,7 @@ export default function OnboardingPage() {
                     <button
                       key={option.value}
                       onClick={() => setData({ ...data, focusDuration: option.value })}
-                      className={`rounded-lg border-2 px-lg py-md font-sans text-[14px] font-semibold transition-all ${
+                      className={`rounded-lg border-2 px-lg py-md font-sans text-[14px] font-semibold transition ${
                         data.focusDuration === option.value
                           ? "border-accent bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-accent"
                           : "border-[color-mix(in_srgb,var(--accent)_10%,var(--border-subtle))] text-text-muted hover:border-accent hover:text-text-primary"
@@ -465,7 +474,7 @@ export default function OnboardingPage() {
             <button
               onClick={step === "complete" ? handleComplete : handleNext}
               disabled={isSubmitting}
-              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-accent px-lg py-md font-sans text-[14px] font-semibold text-white transition-all hover:bg-accent-hover active:scale-95 disabled:opacity-60"
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-accent px-lg py-md font-sans text-[14px] font-semibold text-white transition hover:bg-accent-hover active:scale-95 disabled:opacity-60"
             >
               {isSubmitting ? (
                 <>

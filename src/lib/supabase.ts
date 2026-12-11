@@ -447,13 +447,19 @@ export const api = {
     delete: (id: string) => edgeFunction<{ success: boolean }>(`tasks/${id}`, { method: 'DELETE' }),
   },
   sessions: {
-    list: (filters?: { taskId?: string; projectId?: string; active?: boolean }) => {
+    /**
+     * With `updatedSince` (ms), only rows changed since then plus `total`, the
+     * user's row count. A server without delta support ignores it and returns
+     * the whole list without `total`.
+     */
+    list: (filters?: { taskId?: string; projectId?: string; active?: boolean; updatedSince?: number }) => {
       const params = new URLSearchParams();
       if (filters?.taskId) params.append('taskId', filters.taskId);
       if (filters?.projectId) params.append('projectId', filters.projectId);
       if (filters?.active) params.append('active', 'true');
+      if (filters?.updatedSince !== undefined) params.append('updatedSince', String(Math.floor(filters.updatedSince)));
       const query = params.toString() ? `?${params.toString()}` : '';
-      return edgeFunction<{ sessions: Session[] }>(`sessions${query}`);
+      return edgeFunction<{ sessions: Session[]; total?: number }>(`sessions${query}`);
     },
     get: (id: string) => edgeFunction<Session>(`sessions/${id}`),
     create: (data: unknown) => edgeFunction<Session>('sessions', { method: 'POST', body: JSON.stringify(data) }),

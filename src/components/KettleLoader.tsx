@@ -1,13 +1,23 @@
 "use client";
 
 import { KettleAnimation } from "./KettleAnimation";
+import { useAfter } from "@/lib/use-after";
 
 interface KettleLoaderProps {
   message?: string;
   className?: string;
+  /**
+   * After this long the loader says it is taking longer than usual, so a wait
+   * that never ends is never silent. 0 turns the hint off.
+   */
+  slowAfterMs?: number;
+  /** Offered next to the slow hint. Leave out where retrying is not safe. */
+  onRetry?: () => void;
 }
 
-export function KettleLoader({ message, className = "" }: KettleLoaderProps) {
+export function KettleLoader({ message, className = "", slowAfterMs = 10_000, onRetry }: KettleLoaderProps) {
+  const slow = useAfter(slowAfterMs, slowAfterMs > 0);
+
   return (
     <div className={`flex flex-col items-center justify-center gap-5 ${className}`}>
       <KettleAnimation size={80} />
@@ -21,6 +31,23 @@ export function KettleLoader({ message, className = "" }: KettleLoaderProps) {
         <span className="sr-only">Loading...</span>
         {message && <span aria-hidden="true">{message}</span>}
       </p>
+
+      {slow && (
+        <div className="flex flex-col items-center gap-sm text-center">
+          <p className="text-[12px] text-text-faint">This is taking longer than usual.</p>
+          {onRetry && (
+            // A plain button, not ui/button: this loader sits on pages that
+            // otherwise ship almost nothing, and Button brings the icon set.
+            <button
+              type="button"
+              onClick={onRetry}
+              className="h-7 rounded-control px-2.5 text-[12px] font-medium text-text-muted transition-colors duration-fast hover:bg-surface-raised hover:text-text-primary focus-ring"
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
