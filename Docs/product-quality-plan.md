@@ -10,7 +10,9 @@ All phases are implemented. Backend deployed to production 2026-12-10:
 both migrations applied (`supabase db push`) and all seven edge functions
 deployed. Smoke-tested live: allowed origins are echoed, other origins get no
 CORS header, unauthenticated reads get 401, the share endpoint boots with the
-new throttle. Desktop: not released (see below).
+new throttle.
+
+**Released 2026-12-12 as v1.1.8:** merged to `main` (web auto-deployed on Vercel; the first deploy of `9dbc763` failed on Vercel's side and the empty retry `05cbeab` deployed — same code), tagged `v1.1.8`, and `release.yml` published the signed desktop installer and updater feed (`latest.json` → 1.1.8). CI `verify` and `rust-audit` passed on `main`.
 
 ### Deploy steps (in this order)
 
