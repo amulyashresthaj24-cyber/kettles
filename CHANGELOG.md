@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## [1.1.8] - 2026-12-12
+
+Faster, steadier and safer: the timer reacts on click, screens never sit on a spinner, every popup looks and behaves the same, and the backend and desktop app are locked down further.
+
+### Changed
+
+- **Timer:** start, pause, resume, finish and stop show at once and save in the background, in order; a refused save is undone with a message. Task, project and client edits are instant too.
+- **Sessions sync incrementally:** a launch reads only what changed since last time, and sessions deleted on another device now disappear.
+- **Popups:** all dialogs, sheets and the command palette share one modal (Escape, focus trap, scroll lock, consistent look). No more browser `confirm`/`prompt`; deleting a project says its tasks go too.
+- **Motion and focus:** animations use the design tokens; every button gets a visible keyboard focus ring; hover no longer sticks on touch screens.
+- **Lighter pages:** sign-in, onboarding and reminders load about 30 kB less.
+
+### Fixed
+
+- Pages stuck on loading placeholders forever when the first load failed; they now offer a retry and reload when the connection returns.
+- Dialogs opened from a kanban card rendering squeezed inside the card.
+- Saving local data on every change slowing the app, and a full storage breaking actions.
+
+### Security
+
+- Edge functions accept browser requests only from the site, local dev and the desktop app.
+- Share-link password attempts are limited in the database.
+- Tighter desktop permissions and content policy; `unsafe-eval` removed from the web policy; HSTS.
+- Patched npm and Rust dependencies; CI now audits both.
+
 ## [1.1.3] - 2026-09-22
 
 Desktop update that actually offers updates in the app.
