@@ -1496,7 +1496,7 @@ function SettingsContent() {
       <ConfirmDialog
         open={deleteTargetProject !== null}
         title="Delete Project?"
-        description={`This will permanently delete "${deleteTargetProject?.name || "this project"}". This action cannot be undone.`}
+        description={`"${deleteTargetProject?.name || "This project"}" and all of its tasks will be deleted. Time already logged is kept but no longer linked to a project. This can't be undone.`}
         pending={projectDeleting}
         onClose={() => setDeleteTargetProject(null)}
         onConfirm={handleDeleteProjectConfirm}

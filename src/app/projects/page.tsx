@@ -401,7 +401,7 @@ export default function ProjectsPage() {
       <ConfirmDialog
         open={deleteTarget !== null}
         title="Delete project?"
-        description={`This will permanently delete "${deleteTarget?.name ?? "this project"}". Tasks and sessions logged against it lose their project link. This cannot be undone.`}
+        description={`"${deleteTarget?.name ?? "This project"}" and all of its tasks will be deleted. Time already logged is kept but no longer linked to a project. This can't be undone.`}
         pending={isDeleting}
         onClose={() => setDeleteTarget(null)}
         onConfirm={async () => {
