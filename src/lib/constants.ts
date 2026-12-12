@@ -33,12 +33,16 @@ export const PROJECT_ICONS = [
   "grid", "list", "warning", "info", "checkCircle", "projects",
 ] as const;
 
-export function getProjectColor(colorId: string): ProjectColorOption {
-  return (
-    PROJECT_COLORS.find((c) => c.id === colorId) ||
-    // legacy map: old "amber" was blue
-    PROJECT_COLORS.find((c) => c.id === "blue")!
-  );
+/** Resolve a stored palette ID or a legacy hex color for display only. */
+export function getProjectColor(color: string | undefined, analog: boolean, fallback?: string): string {
+  if (analog) return "var(--lcd-ink)";
+  if (color?.startsWith("#")) return color;
+  return PROJECT_COLORS.find((option) => option.id === color)?.hex
+    ?? fallback ?? PROJECT_COLOR_HEX[DEFAULT_PROJECT_COLOR];
+}
+
+export function projectTint(color: string, percent: number): string {
+  return `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 }
 
 export function resolveProjectIcon(icon: string | undefined): string {

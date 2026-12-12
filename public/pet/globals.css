@@ -1,0 +1,44 @@
+[data-analog],
+[data-analog-preview] {
+  --lcd-screen: #D3DCE1;
+  --lcd-ink: #0B1B2C;
+}
+[data-theme="dark"][data-analog],
+[data-theme="dark"] [data-analog-preview] {
+  --lcd-screen: #0B1B2C;
+  --lcd-ink: #D3DCE1;
+}
+
+[data-analog-preview] {
+  --lcd-preview-border: #6B7883;
+}
+[data-theme="dark"] [data-analog-preview] {
+  --lcd-preview-border: #737F8A;
+}
+
+/* The source silhouette backs the ink, keeping it legible on any wallpaper. */
+[data-analog] .lcd-pet-sprite {
+  background-image: none !important;
+  image-rendering: pixelated;
+}
+/* Keep the pale eyes, bib and outline on dark fur in both LCD palettes. */
+[data-theme="dark"][data-analog] .lcd-pet-sprite[data-cat] {
+  --pet-paper: var(--lcd-ink);
+  --pet-ink: var(--lcd-screen);
+}
+[data-analog] .lcd-pet-sprite::before,
+[data-analog] .lcd-pet-sprite::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--pet-paper, var(--lcd-screen));
+  mask-image: var(--pet-sheet);
+  mask-position: inherit;
+  mask-size: inherit;
+  mask-repeat: no-repeat;
+}
+[data-analog] .lcd-pet-sprite::after {
+  background: var(--pet-ink, var(--lcd-ink));
+  mask-image: var(--pet-ink-sheet, var(--pet-sheet));
+}

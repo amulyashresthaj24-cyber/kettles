@@ -5,7 +5,7 @@ const nextConfig = {
   poweredByHeader: false,
   output: "export",
   experimental: {
-    optimizePackageImports: ["@phosphor-icons/react", "motion"],
+    optimizePackageImports: ["@phosphor-icons/react"],
   },
   images: {
     unoptimized: true,

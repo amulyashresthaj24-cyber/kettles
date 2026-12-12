@@ -134,7 +134,7 @@ export default function TasksPage() {
           <>
             {!showArchived && (
               <div
-                className="flex items-center bg-surface-raised rounded-[8px] p-0.5 gap-0.5"
+                className="flex items-center bg-surface-raised rounded-control p-0.5 gap-0.5"
                 role="group"
                 aria-label="View mode"
               >
@@ -142,7 +142,7 @@ export default function TasksPage() {
                   onClick={() => setView("kanban")}
                   className={`p-1.5 rounded-[7px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
                     view === "kanban"
-                      ? "bg-surface-mid text-text-primary shadow-sm"
+                      ? "bg-surface-mid text-text-primary shadow-elevation-small"
                       : "text-text-faint hover:text-text-primary"
                   }`}
                   aria-label="Kanban view"
@@ -154,7 +154,7 @@ export default function TasksPage() {
                   onClick={() => setView("list")}
                   className={`p-1.5 rounded-[7px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
                     view === "list"
-                      ? "bg-surface-mid text-text-primary shadow-sm"
+                      ? "bg-surface-mid text-text-primary shadow-elevation-small"
                       : "text-text-faint hover:text-text-primary"
                   }`}
                   aria-label="List view"
@@ -168,7 +168,7 @@ export default function TasksPage() {
             <button
               onClick={() => setShowArchived(!showArchived)}
               aria-pressed={showArchived}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-[13px] font-medium transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-control text-[13px] font-medium transition-colors ${
                 showArchived
                   ? "bg-accent/10 text-accent"
                   : "bg-surface-raised text-text-muted hover:text-text-secondary"

@@ -89,7 +89,7 @@ export function KettleAnimation({ size = 80, enhanced = false, className = "" }:
           >
             <path
               d={d}
-              stroke="#85c2ff"
+              stroke="var(--brand-highlight)"
               strokeWidth="1.6"
               strokeLinecap="round"
             />
@@ -100,7 +100,7 @@ export function KettleAnimation({ size = 80, enhanced = false, className = "" }:
       {/* Kettle */}
       <div
         className="kettle-float"
-        style={{ filter: "drop-shadow(0 4px 14px rgba(51,133,255,0.2))" }}
+        style={{ filter: "var(--kettle-shadow)" }}
       >
         <svg
           width={size}
@@ -109,9 +109,9 @@ export function KettleAnimation({ size = 80, enhanced = false, className = "" }:
           xmlns="http://www.w3.org/2000/svg"
           aria-hidden="true"
         >
-          <rect fill="#85c2ff" x="40.28" y="8.04" width="20.92" height="48.34" transform="translate(82.95 -18.53) rotate(90)" />
-          <rect fill="#85c2ff" x="40.28" y="49.87" width="20.92" height="48.34" transform="translate(124.78 23.31) rotate(90)" />
-          <rect fill="#85c2ff" x="43.95" y="67.12" width="13.57" height="48.34" transform="translate(142.03 40.56) rotate(90)" />
+          <rect fill="var(--brand-highlight)" x="40.28" y="8.04" width="20.92" height="48.34" transform="translate(82.95 -18.53) rotate(90)" />
+          <rect fill="var(--brand-highlight)" x="40.28" y="49.87" width="20.92" height="48.34" transform="translate(124.78 23.31) rotate(90)" />
+          <rect fill="var(--brand-highlight)" x="43.95" y="67.12" width="13.57" height="48.34" transform="translate(142.03 40.56) rotate(90)" />
           <polygon fill="var(--accent-hover)" points="26.93 63.59 53.62 42.67 101.96 42.67 101.96 63.59 26.93 63.59" />
         </svg>
       </div>

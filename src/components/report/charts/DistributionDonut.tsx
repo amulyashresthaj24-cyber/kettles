@@ -1,8 +1,9 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from "recharts";
 import { formatDuration } from "@/lib/format";
-import { DurationTooltip } from "./chart-theme";
+import { DurationTooltip, INK, PatternSwatch, SLICE_FILLS } from "./chart-theme";
 import { ProjectMark } from "@/components/ProjectMark";
 
 export interface DonutSlice {
@@ -25,6 +26,7 @@ interface DistributionDonutProps {
 const OTHERS_COLOR = "var(--text-faint)";
 
 export function DistributionDonut({ data, totalSeconds, maxSlices = 6 }: DistributionDonutProps) {
+  const analog = useAnalog();
   const top = data.slice(0, maxSlices);
   const rest = data.slice(maxSlices);
   const slices =
@@ -40,13 +42,18 @@ export function DistributionDonut({ data, totalSeconds, maxSlices = 6 }: Distrib
         ]
       : top;
 
+  const displayed = slices.map((slice, i) => ({
+    ...slice,
+    analogFill: slice.id === "_others" ? "var(--border-subtle)" : SLICE_FILLS[i % SLICE_FILLS.length],
+  }));
+
   return (
     <div className="flex flex-col gap-4 items-center">
       <div className="relative w-[160px] h-[160px]">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
-              data={slices}
+              data={displayed}
               dataKey="seconds"
               nameKey="name"
               cx="50%"
@@ -56,11 +63,11 @@ export function DistributionDonut({ data, totalSeconds, maxSlices = 6 }: Distrib
               paddingAngle={slices.length > 1 ? 2 : 0}
               strokeWidth={0}
             >
-              {slices.map((s) => (
-                <Cell key={s.id} fill={s.color} fillOpacity={s.id === "_others" ? 0.4 : 1} />
+              {displayed.map((s) => (
+                <Cell key={s.id} fill={analog ? s.analogFill : s.color} stroke={analog ? INK : undefined} strokeWidth={analog ? 1 : 0} fillOpacity={!analog && s.id === "_others" ? 0.4 : 1} />
               ))}
             </Pie>
-            <Tooltip content={<DurationTooltip />} />
+            <Tooltip content={<DurationTooltip analog={analog} />} />
           </PieChart>
         </ResponsiveContainer>
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
@@ -74,12 +81,12 @@ export function DistributionDonut({ data, totalSeconds, maxSlices = 6 }: Distrib
       </div>
 
       <div className="flex flex-col gap-1.5 w-full">
-        {slices.map((s) => {
+        {displayed.map((s) => {
           const pct = totalSeconds > 0 ? ((s.seconds / totalSeconds) * 100).toFixed(1) : "0";
           return (
             <div key={s.id} className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                {s.logoPath || s.logoUrl ? (
+                {analog ? <PatternSwatch fill={s.analogFill} /> : s.logoPath || s.logoUrl ? (
                   <ProjectMark
                     project={{
                       name: s.name,

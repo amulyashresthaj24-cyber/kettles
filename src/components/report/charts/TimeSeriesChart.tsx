@@ -1,5 +1,6 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import {
   ResponsiveContainer,
   BarChart,
@@ -10,7 +11,7 @@ import {
   Tooltip,
 } from "recharts";
 import type { TimeBucket } from "@/lib/report/data";
-import { TICK_STYLE, GRID_STROKE, CURSOR_FILL, hoursTick, DurationTooltip } from "./chart-theme";
+import { TICK_STYLE, GRID_STROKE, CURSOR_FILL, HATCH, hoursTick, DurationTooltip } from "./chart-theme";
 
 interface TimeSeriesChartProps {
   data: TimeBucket[];
@@ -19,6 +20,7 @@ interface TimeSeriesChartProps {
 
 /** Stacked billable / non-billable bars over the report period. */
 export function TimeSeriesChart({ data, height = 220 }: TimeSeriesChartProps) {
+  const analog = useAnalog();
   const chartData = data.map((b) => ({
     label: b.label,
     Billable: b.billableSeconds,
@@ -43,14 +45,14 @@ export function TimeSeriesChart({ data, height = 220 }: TimeSeriesChartProps) {
           tickFormatter={hoursTick}
           width={48}
         />
-        <Tooltip content={<DurationTooltip />} cursor={CURSOR_FILL} />
+        <Tooltip content={<DurationTooltip analog={analog} />} cursor={CURSOR_FILL} />
         <Bar dataKey="Billable" stackId="t" fill="var(--success)" radius={[0, 0, 0, 0]} />
         <Bar
           dataKey="Non-billable"
           stackId="t"
-          fill="var(--text-faint)"
-          fillOpacity={0.4}
-          radius={[3, 3, 0, 0]}
+          fill={analog ? HATCH : "var(--text-faint)"}
+          fillOpacity={analog ? 1 : 0.4}
+          radius={analog ? 0 : [3, 3, 0, 0]}
         />
       </BarChart>
     </ResponsiveContainer>

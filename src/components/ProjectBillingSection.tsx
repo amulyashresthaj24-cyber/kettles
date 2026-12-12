@@ -80,7 +80,7 @@ export function ProjectBillingSection({
           </span>
           <span
             className={cn(
-              "flex h-9 items-center gap-1 rounded-[8px] bg-surface-raised px-3 text-[14px] transition-colors",
+              "flex h-9 items-center gap-1 rounded-control bg-surface-raised px-3 text-[14px] transition-colors",
               rateError ? "ring-1 ring-error" : "focus-within:ring-2 focus-within:ring-accent/40",
               !billable && "opacity-60"
             )}
@@ -107,7 +107,7 @@ export function ProjectBillingSection({
           </span>
           <span
             className={cn(
-              "flex h-9 items-center gap-1 rounded-[8px] bg-surface-raised px-3 text-[14px] transition-colors focus-within:ring-2 focus-within:ring-accent/40",
+              "flex h-9 items-center gap-1 rounded-control bg-surface-raised px-3 text-[14px] transition-colors focus-within:ring-2 focus-within:ring-accent/40",
               !billable && "opacity-60"
             )}
           >

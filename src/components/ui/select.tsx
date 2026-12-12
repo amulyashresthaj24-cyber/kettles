@@ -187,7 +187,7 @@ export const Select = React.forwardRef<HTMLDivElement, SelectProps>(
                   className={cn(
                     "w-full flex items-center rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors duration-fast outline-none",
                     isSelected
-                      ? "bg-accent text-white font-medium"
+                      ? "bg-accent text-[var(--on-accent)] font-medium"
                       : isActive
                       ? "bg-surface-mid text-text-primary"
                       : "text-text-primary hover:bg-surface-mid"

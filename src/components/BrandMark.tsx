@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useAnalog } from "@/lib/use-analog";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +14,7 @@ export function BrandMark({
   className?: string;
   theme?: "light" | "dark";
 }) {
+  const analog = useAnalog();
   const [activeTheme, setActiveTheme] = useState<"light" | "dark">("dark");
 
   useEffect(() => {
@@ -51,7 +53,12 @@ export function BrandMark({
 
   return (
     <div className={cn("flex items-center gap-2", className)}>
-      <Image
+      {analog ? (
+        <span role="img" aria-label="Kettles" className={cn(
+          "block aspect-[384.43/119.83] bg-[var(--lcd-ink)]",
+          size === "sm" && "h-10", size === "md" && "h-20", size === "lg" && "h-[6.5rem]",
+        )} style={{ mask: "url(/images/kettleslong-ink.svg) center / contain no-repeat" }} />
+      ) : <Image
         src={logoSrc}
         alt="Kettles"
         width={imageSize * 3}
@@ -62,7 +69,7 @@ export function BrandMark({
           size === "md" && "h-20 w-auto",
           size === "lg" && "h-[6.5rem] w-auto"
         )}
-      />
+      />}
     </div>
   );
 }

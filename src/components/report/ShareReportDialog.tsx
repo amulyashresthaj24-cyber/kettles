@@ -240,9 +240,9 @@ export function ShareReportDialog({
               key={t.id}
               onClick={() => setTab(t.id)}
               className={cn(
-                "flex-1 rounded px-3 py-1.5 text-[13px] font-medium transition-colors",
+                "flex-1 rounded-xs px-3 py-1.5 text-[13px] font-medium transition-colors",
                 tab === t.id
-                  ? "bg-surface-raised text-text-primary shadow-sm"
+                  ? "bg-surface-raised text-text-primary shadow-elevation-small"
                   : "text-text-muted hover:text-text-secondary"
               )}
             >
@@ -318,7 +318,7 @@ export function ShareReportDialog({
                         type="checkbox"
                         checked={options[key] ?? false}
                         onChange={(e) => setOptions((o) => ({ ...o, [key]: e.target.checked }))}
-                        className="rounded border-border"
+                        className="rounded-xs border-border"
                       />
                       {label}
                     </label>

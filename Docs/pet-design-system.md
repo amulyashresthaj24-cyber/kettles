@@ -373,6 +373,14 @@ live session is running or paused. Adding a chip means adding a case in
 
 ---
 
+### Analog display
+
+The overlay reads the main window’s device-local Analog and Light/Dark settings at startup and listens for changes between windows. Panels draw on the shared LCD palette. The area around the pet stays transparent. Sync problems use a hollow square for offline and a diamond for blocked writes.
+
+Analog defaults to a tuxedo pixel cat drawn on the stock v2 grid. Settings → Mascot & Pet → Analog mascot can switch back to the usual mascot. The cat keeps dark fur, pale crescent eyes and a one-pixel outline in both LCD palettes. It has 16 cursor directions, mirrored drag poses, a raised-paw wave, and a five-frame jump. Rebuild its two binary layers with `python scripts/pet/draw-analog-cat.py` (Pillow).
+
+Each stock sheet has a matching binary ink mask. The source alpha backs the figure in the screen color. Both layers follow the existing frame offsets, including all 16 stock cursor poses. A custom upload uses the same threshold conversion in memory and retains its v1 geometry. Settings previews and timer celebrations use the same artwork.
+
 ## Recipes
 
 ### Add a moment

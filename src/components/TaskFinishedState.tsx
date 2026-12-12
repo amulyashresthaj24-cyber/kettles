@@ -49,7 +49,7 @@ export function TaskFinishedState({
       aria-live="polite"
     >
       <div
-        className="task-finished-card relative flex w-full flex-col items-center gap-7 overflow-hidden rounded-2xl px-6 py-12 text-center sm:px-12"
+        className="task-finished-card relative flex w-full flex-col items-center gap-7 overflow-hidden rounded-lg px-6 py-12 text-center sm:px-12"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <div className="task-finished-glow absolute left-1/2 top-6 h-44 w-44 -translate-x-1/2 rounded-full" aria-hidden />

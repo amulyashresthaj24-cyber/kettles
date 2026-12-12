@@ -171,7 +171,7 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
                   className="w-8 h-8 rounded-md text-[12px] font-medium transition-colors"
                   style={{
                     background: isSelected ? "var(--accent)" : isToday ? "var(--surface-mid)" : "transparent",
-                    color: isSelected ? "white" : isToday ? "var(--accent)" : "var(--text-primary)",
+                    color: isSelected ? "var(--on-accent)" : isToday ? "var(--accent)" : "var(--text-primary)",
                   }}
                 >
                   {day}

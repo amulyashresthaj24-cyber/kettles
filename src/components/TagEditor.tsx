@@ -80,7 +80,7 @@ export function TagEditor({ task }: TagEditorProps) {
       <div className="relative" ref={dropdownRef}>
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[6px] transition-colors hover:opacity-80"
+          className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-sm transition-colors hover:opacity-80"
           style={{ background: "var(--surface-mid)", color: "var(--text-muted)" }}
         >
           <Plus size={11} />

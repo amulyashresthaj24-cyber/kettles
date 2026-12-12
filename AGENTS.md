@@ -1,9 +1,9 @@
-# Flowmate / Kettles — Codex Guide
+# Flowmate / Kettles — Project Guide
 
 > Brand is **Kettles**, codebase is **Flowmate**. Both names are live; don't "fix" one to the other.
 > Product summary + locked decisions: [`Docs/system.md`](Docs/system.md)
 > Edge function patterns: [`supabase/functions/CLAUDE.md`](supabase/functions/CLAUDE.md)
-> This file and [`CLAUDE.md`](CLAUDE.md) are kept identical — edit both.
+> Keep [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md) identical.
 
 ## Stack
 
@@ -12,7 +12,7 @@
 - **Auth + DB:** Supabase (auth, postgres, edge functions)
 - **State:** Zustand via `src/lib/store-supabase.ts`
 - **Styling:** Tailwind CSS v3 + CSS variables in `src/app/globals.css`
-- **Icons:** `src/components/ui/icon.tsx`, which re-exports `@phosphor-icons/react`. Marketing-only icons live in `src/components/marketing/icons.ts` (icon.tsx ships on every page)
+- **Icons:** `@phosphor-icons/react`, re-exported through `src/components/ui/icon.tsx`. Marketing-only icons live in `src/components/marketing/icons.ts` (icon.tsx ships on every page)
 - **Tests:** Vitest, `environment: "node"`, `src/**/*.test.ts` only. **No jsdom — do not write component tests.**
 
 ## Key Files
@@ -96,7 +96,7 @@ loadAll() / loadTasks() / loadProjects() / loadClients() / loadSessions()
 - New pages: `src/app/<route>/page.tsx` + nav entry in `Sidebar.tsx`. A route with no nav entry isn't done
 - New components: `src/components/MyComponent.tsx`, `"use client"` if interactive
 - Colors: CSS vars (`--accent`, `--surface-2`, …), never hardcoded hex, never `#000`
-- Icons: add to `src/components/ui/icon.tsx` (Phosphor). No other icon libs, no emojis in UI
+- Icons: import from `src/components/ui/icon.tsx`, not from `@phosphor-icons/react` directly (the marketing site uses `src/components/marketing/icons.ts`). No other icon libs, no emojis in UI
 - Popups: build on `src/components/ui/modal.tsx` (`dialog` / `sheet` / `palette`). Never `window.confirm/prompt/alert`
 - Store actions update the screen first, then persist through `serialWrite` + `writeEntity`, and roll back only when the server refuses (a network failure queues)
 - Live clocks: `useNow()` in the leaf that shows the time, never a page-level tick
@@ -127,6 +127,7 @@ npm run validate:pet         # pet atlas geometry vs live config
 |-----|--------|
 | [`Docs/system.md`](Docs/system.md) | Product summary, locked decisions |
 | [`Docs/design.md`](Docs/design.md) | Design system — tokens, type scale, motion |
+| [`Docs/NOKIA/DESIGN.md`](Docs/NOKIA/DESIGN.md) | Analog display palette, controls, charts and assets |
 | [`Docs/LAYOUT_TOKEN_REFERENCE.md`](Docs/LAYOUT_TOKEN_REFERENCE.md) | Layout components + spacing tokens |
 | [`Docs/agent-tracking-plan.md`](Docs/agent-tracking-plan.md) | Agent tracking spec (mandatory read, see above) |
 | [`Docs/agent-hooks.md`](Docs/agent-hooks.md) | Agent bridge hook wiring |
@@ -142,7 +143,7 @@ that the edge function **shallow**-merges: send complete arrays, not partial one
 
 ## Current State (August 2026)
 
-- Version 1.1.6. Web on Vercel, desktop shipped as a self-updating Windows installer
+- Version 1.1.7. Web on Vercel, desktop shipped as a self-updating Windows installer
 - Edge functions live: `sessions`, `tasks`, `projects`, `clients`, `analytics`, `report-shares`, `google-calendar`
 - Auth: email + Sign in with Google (PKCE, openid/email/profile only)
 - Google Calendar overlay is built and parked (`GOOGLE_CALENDAR_ENABLED = false`) until brand verification

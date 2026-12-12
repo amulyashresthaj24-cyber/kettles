@@ -71,6 +71,7 @@ export function ReportFilterBar({
         {(["week", "month", "year"] as PeriodMode[]).map((m) => (
           <button
             key={m}
+            aria-pressed={periodMode === m}
             onClick={() => onChange({ periodMode: m })}
             className={cn(
               "px-3 py-1.5 text-[12px] font-medium transition-colors capitalize",
@@ -234,6 +235,7 @@ function FilterDropdown({
       {open && (
         <div className="absolute top-full left-0 mt-1 w-48 max-h-[240px] overflow-y-auto bg-surface-raised border border-border-subtle rounded-lg shadow-elevation-2 z-dropdown p-1 animate-dropdown-in">
           <button
+            aria-pressed={value == null}
             className={cn(
               "w-full text-left rounded-md px-2.5 py-1.5 text-[12px] hover:bg-surface-mid transition-colors",
               value == null ? "text-accent font-medium" : "text-text-secondary"
@@ -248,6 +250,7 @@ function FilterDropdown({
           {options.map((opt) => (
             <button
               key={opt.value}
+              aria-pressed={value === opt.value}
               className={cn(
                 "w-full text-left rounded-md px-2.5 py-1.5 text-[12px] hover:bg-surface-mid transition-colors flex items-center gap-2",
                 value === opt.value ? "text-accent font-medium" : "text-text-secondary"

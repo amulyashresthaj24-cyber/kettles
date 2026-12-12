@@ -1,8 +1,9 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { getProjectColor, resolveProjectIcon } from "@/lib/constants";
+import { projectTint, getProjectColor, resolveProjectIcon } from "@/lib/constants";
 import { AppIcon, type IconName } from "@/components/ui/icon";
 import { isDisplayableLogoUrl } from "@/lib/project-logo";
 import { getProjectLogoUrl, subscribeProjectLogoCache } from "@/lib/project-logo-client";
@@ -13,11 +14,6 @@ export interface ProjectMarkSource {
   icon?: string;
   logoPath?: string | null;
   logoUrl?: string | null;
-}
-
-function markHex(color: string | undefined): string {
-  if (color && color.startsWith("#")) return color;
-  return getProjectColor(color || "").hex;
 }
 
 export function useProjectLogoUrl(logoPath: string | null | undefined): string | null {
@@ -52,12 +48,13 @@ export function ProjectMark({
   size?: number;
   className?: string;
 }) {
+  const analog = useAnalog();
   const direct = project.logoUrl && isDisplayableLogoUrl(project.logoUrl) ? project.logoUrl : null;
   const signed = useProjectLogoUrl(direct ? null : project.logoPath);
   const src = direct ?? signed;
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
   const showLogo = Boolean(src) && brokenSrc !== src;
-  const hex = markHex(project.color);
+  const hex = getProjectColor(project.color, analog);
 
   return (
     <span
@@ -65,7 +62,7 @@ export function ProjectMark({
       style={{
         width: size,
         height: size,
-        background: showLogo ? "var(--surface-mid)" : hex + "20",
+        background: showLogo || analog ? "var(--surface-mid)" : projectTint(hex, 12.549),
       }}
       aria-hidden
     >

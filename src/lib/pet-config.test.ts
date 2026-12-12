@@ -17,6 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { resolvePetMascot } from "../../public/pet/display";
 
 const repoRoot = path.resolve(__dirname, "..", "..");
 const read = (...segments: string[]) =>
@@ -77,6 +78,20 @@ function referencedStates(config: PetConfig): Array<[string, string]> {
   }
   return refs;
 }
+
+describe("Analog mascot selection", () => {
+  it("defaults to the cat in Analog, including for older preferences", () => {
+    expect(resolvePetMascot(true, undefined)).toBe("cat");
+    expect(resolvePetMascot(true, { activeMascot: "female" })).toBe("cat");
+    expect(resolvePetMascot(false, undefined)).toBe("kettle");
+  });
+
+  it("preserves custom uploads and legacy companion choices", () => {
+    expect(resolvePetMascot(true, { analogMascot: "usual", activeMascot: "custom" })).toBe("custom");
+    expect(resolvePetMascot(true, { analogMascot: "usual", activeMascot: "sprite2" })).toBe("female");
+    expect(resolvePetMascot(false, { analogMascot: "cat", activeMascot: "female" })).toBe("female");
+  });
+});
 
 describe("pet animation vocabulary", () => {
   it("is non-trivial and free of look cells", () => {

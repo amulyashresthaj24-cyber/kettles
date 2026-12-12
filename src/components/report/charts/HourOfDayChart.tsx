@@ -1,5 +1,6 @@
 "use client";
 
+import { useAnalog } from "@/lib/use-analog";
 import {
   ResponsiveContainer,
   BarChart,
@@ -19,6 +20,7 @@ interface HourOfDayChartProps {
 
 /** "When you work" — tracked time by session start hour. */
 export function HourOfDayChart({ data, height = 180 }: HourOfDayChartProps) {
+  const analog = useAnalog();
   const chartData = data.map((b) => ({ label: b.label, Tracked: b.seconds }));
 
   return (
@@ -39,8 +41,8 @@ export function HourOfDayChart({ data, height = 180 }: HourOfDayChartProps) {
           tickFormatter={hoursTick}
           width={48}
         />
-        <Tooltip content={<DurationTooltip />} cursor={CURSOR_FILL} />
-        <Bar dataKey="Tracked" fill="var(--accent)" radius={[3, 3, 0, 0]} />
+        <Tooltip content={<DurationTooltip analog={analog} />} cursor={CURSOR_FILL} />
+        <Bar dataKey="Tracked" fill="var(--accent)" radius={analog ? 0 : [3, 3, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );

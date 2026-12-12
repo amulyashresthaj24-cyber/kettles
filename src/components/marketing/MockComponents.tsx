@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import { motion } from "framer-motion";
 import { Checks, ArrowClockwise, PencilSimple, Archive, Trash, Spinner } from "@/components/ui/icon";
 import { Badge } from "@/components/ui/badge";
 import type { Task } from "@/lib/types";

@@ -1,5 +1,5 @@
 {
-  "_comment": "Flowmate v2 live overlay config. The original v1 atlas and config are preserved in staging/flowmate-v2/source for rollback.",
+  "_comment": "Flowmate v2 live overlay config. The original v1 atlas and config are preserved in Docs/pet-kit/staging/flowmate-v2/source for rollback.",
   "spritesheet": "assets/spritesheet.webp",
   "cell": { "width": 192, "height": 208 },
   "sheet": { "cols": 8, "rows": 11 },

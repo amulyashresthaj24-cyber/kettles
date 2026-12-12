@@ -142,7 +142,7 @@ export function BilledThroughSection({
         <span className="text-[11px] uppercase tracking-[0.04em] text-text-faint">
           Billed through
         </span>
-        <span className="flex h-9 items-center gap-1 rounded-[8px] bg-surface-raised px-3 text-[14px] transition-colors focus-within:ring-2 focus-within:ring-accent/40">
+        <span className="flex h-9 items-center gap-1 rounded-control bg-surface-raised px-3 text-[14px] transition-colors focus-within:ring-2 focus-within:ring-accent/40">
           <CalendarBlank size={14} className="text-text-muted" />
           <input
             type="date"
