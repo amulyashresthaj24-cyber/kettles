@@ -3,7 +3,7 @@
 import { api } from "../../supabase";
 import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
-import { freezeStaleRunning, normalizeSession, reconcileSessionTasks, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
+import { freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
 import { applyPendingTaskUpdates, dropDeletedElsewhere, fetchRemoteSessions, mergeSessionLists, sessionSyncMarks } from "../session-sync";
 import type { GetState, SetState, State } from "../types";
@@ -125,7 +125,11 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         (tasksResult.tasks || []).filter((t) => !deletedTasks.has(t.id))
       );
 
-      const tasks = reconcileSessionTasks(withTaskDisplayFallbacks(remoteTasksFiltered), sessions);
+      const tasks = reconcileSessionTasks(
+        withTaskDisplayFallbacks(remoteTasksFiltered),
+        sessions,
+        (taskId) => !isRemoteId(taskId) || syncEngine.hasPendingCreate("tasks", taskId)
+      );
 
       const remoteProjectsFiltered = withProjectDisplayFallbacks(projectsResult.projects || [])
         .filter((p) => !deletedProjects.has(p.id));

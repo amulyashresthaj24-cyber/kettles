@@ -17,6 +17,7 @@ import {
   STALE_RUNNING_THRESHOLD_MS,
   freezeStaleRunning,
   isRemoteId,
+  reconcileSessionTasks,
   normalizeSession,
   projectWithPatch,
 } from "./model";
@@ -136,5 +137,33 @@ describe("mergeSessionLists", () => {
     const merged = mergeSessionLists([], [local]);
     pendingDeletes.clear();
     expect(merged).toHaveLength(0);
+  });
+});
+
+describe("reconcileSessionTasks", () => {
+  const LOCAL_TASK = "k3j4h5g6f7d8s9a0";
+  const DELETED_TASK = "99999999-8888-7777-6666-555555555555";
+
+  it("invents no task for one the server deleted", () => {
+    const tasks = reconcileSessionTasks([], [session({ taskId: DELETED_TASK, state: "confirmed" })]);
+    expect(tasks).toHaveLength(0);
+  });
+
+  it("keeps a stand-in for a task created offline that has not synced", () => {
+    const tasks = reconcileSessionTasks([], [session({ taskId: LOCAL_TASK })]);
+    expect(tasks.map((t) => t.id)).toEqual([LOCAL_TASK]);
+  });
+
+  it("makes one stand-in however many sessions point at the task", () => {
+    const tasks = reconcileSessionTasks([], [
+      session({ id: "a", taskId: LOCAL_TASK }),
+      session({ id: "b", taskId: LOCAL_TASK }),
+    ]);
+    expect(tasks).toHaveLength(1);
+  });
+
+  it("honours a pending create for a remote id", () => {
+    const tasks = reconcileSessionTasks([], [session({ taskId: DELETED_TASK })], () => true);
+    expect(tasks).toHaveLength(1);
   });
 });

@@ -105,10 +105,29 @@ export function withProjectDisplayFallbacks(projects: Project[]) {
   }));
 }
 
-export function reconcileSessionTasks(tasks: Task[], sessions: Session[]) {
+/**
+ * Stand-in tasks for sessions whose task is not in the loaded list yet.
+ *
+ * Only for a task that will still exist: one created offline whose create has
+ * not synced (`mayStillExist`). A task the server no longer has was deleted;
+ * inventing a stand-in for it put an undeletable "Untitled task" in every task
+ * list. Its sessions keep their time and show as "Unknown task" in reports.
+ * One stand-in per task id, however many sessions point at it.
+ */
+export function reconcileSessionTasks(
+  tasks: Task[],
+  sessions: Session[],
+  mayStillExist: (taskId: string) => boolean = (taskId) => !isRemoteId(taskId)
+) {
   const taskIds = new Set(tasks.map((task) => task.id));
+  const seen = new Set<string>();
   const missingTasks = sessions
-    .filter((session) => session.taskId && !taskIds.has(session.taskId))
+    .filter((session) => {
+      const id = session.taskId;
+      if (!id || taskIds.has(id) || seen.has(id) || !mayStillExist(id)) return false;
+      seen.add(id);
+      return true;
+    })
     .map((session) => {
       const sessionData = session as Session & { taskTitle?: string; title?: string };
       return {
