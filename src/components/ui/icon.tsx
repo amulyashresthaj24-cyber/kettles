@@ -67,6 +67,8 @@ import {
   TrendUp,
   // Data
   CurrencyDollar,
+  Receipt,
+  EnvelopeSimple,
   Download,
   UploadSimple,
   Copy,
@@ -170,6 +172,8 @@ export const Icons = {
 
   // Data / finance
   dollar:       CurrencyDollar,
+  receipt:      Receipt,
+  mail:         EnvelopeSimple,
   download:     Download,
   upload:       UploadSimple,
   copy:         Copy,
@@ -286,6 +290,8 @@ export {
   Target,
   TrendUp,
   CurrencyDollar,
+  Receipt,
+  EnvelopeSimple,
   Download,
   UploadSimple,
   Copy,

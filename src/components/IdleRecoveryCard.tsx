@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useApp } from "@/lib/store-supabase";
 import { useNow } from "@/lib/use-now";
 import { formatDuration } from "@/lib/format";
+import { panelClass } from "@/components/ui/system";
 import { idleGapSeconds } from "@/lib/session-timeline";
 import type { IdleRecoveryAction } from "@/lib/types";
 
@@ -41,8 +42,7 @@ export function IdleRecoveryCard() {
     if (!confirmation) return null;
     return (
       <p
-        className="rounded-xl border p-md text-[13px] text-text-muted"
-        style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}
+        className={panelClass({ padding: "md", className: "text-[13px] text-text-muted" })}
         role="status"
       >
         {confirmation}
@@ -65,8 +65,7 @@ export function IdleRecoveryCard() {
 
   return (
     <section
-      className="rounded-xl border p-lg"
-      style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}
+      className={panelClass({ padding: "lg" })}
       aria-label="Unresolved idle time"
     >
       <h2 className="text-[15px] font-semibold text-text-primary">

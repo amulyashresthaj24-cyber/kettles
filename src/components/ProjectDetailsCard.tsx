@@ -10,6 +10,7 @@ import { Badge } from "./ui/badge";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import type { Project, ProjectStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { panelClass } from "@/components/ui/system";
 import { ProjectMark } from "@/components/ProjectMark";
 
 const STATUS_BADGE_VARIANT: Record<ProjectStatus, "success" | "warning" | "accent" | "raised"> = {
@@ -89,7 +90,7 @@ export function ProjectDetailsCard({
   };
 
   return (
-    <div className="rounded-lg p-4xl space-y-3xl" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+    <div className={panelClass({ padding: "4xl", className: "space-y-3xl" })}>
       {/* Header with title and actions */}
       <div className="flex items-start justify-between">
         <div className="flex-1 space-y-lg">

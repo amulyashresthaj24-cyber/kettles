@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useApp } from "@/lib/store-supabase";
 import { useAfter } from "@/lib/use-after";
 import { Button } from "./ui/button";
+import { panelClass } from "./ui/system";
 import { Warning } from "./ui/icon";
 
 /** How long a first load may run before the page says so. */
@@ -36,8 +37,10 @@ export function WorkspaceLoading({ children }: { children: React.ReactNode }) {
     return (
       <div
         role="alert"
-        className="flex min-h-[200px] flex-col items-center justify-center gap-md rounded-lg px-6 py-10 text-center"
-        style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}
+        className={panelClass({
+          padding: "none",
+          className: "flex min-h-[200px] flex-col items-center justify-center gap-md px-6 py-10 text-center",
+        })}
       >
         <span className="flex h-10 w-10 items-center justify-center rounded-full bg-error-subtle text-error">
           <Warning size={18} aria-hidden />
@@ -60,8 +63,10 @@ export function WorkspaceLoading({ children }: { children: React.ReactNode }) {
       {slow && (
         <div
           role="status"
-          className="flex items-center justify-between gap-md rounded-lg px-4 py-3 text-[13px] text-text-muted"
-          style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}
+          className={panelClass({
+            padding: "none",
+            className: "flex items-center justify-between gap-md px-4 py-3 text-[13px] text-text-muted",
+          })}
         >
           <span>Loading is taking longer than usual.</span>
           <Button size="xs" variant="ghost" loading={retrying} onClick={retry}>

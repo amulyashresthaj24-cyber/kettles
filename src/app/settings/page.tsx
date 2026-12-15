@@ -25,6 +25,7 @@ import { setAnalog, useAnalog } from "@/lib/use-analog";
 import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { panelClass } from "@/components/ui/system";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -511,7 +512,7 @@ function SettingsContent() {
             {activeTab === "profile" && (
               <div className="flex flex-col gap-lg animate-fade-up">
                 {/* Account Details */}
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                <section className={panelClass()}>
                   <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Account details</h2>
                   <p className="text-[13px] text-text-muted mb-lg">Update your user identity and view current credentials.</p>
                   
@@ -552,7 +553,7 @@ function SettingsContent() {
                 </section>
 
                 {/* Password Update */}
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                <section className={panelClass()}>
                   <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Update password</h2>
                   {!hasPassword ? (
                   <p className="text-[13px] text-text-muted max-w-md">
@@ -639,7 +640,7 @@ function SettingsContent() {
                 </section>
 
                 {!GOOGLE_CALENDAR_ENABLED && (
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                <section className={panelClass()}>
                   <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Google Calendar</h2>
                   <p className="text-[13px] text-text-muted max-w-md">
                     Calendar overlay is paused. It needs extra Google access we cannot request until
@@ -655,7 +656,7 @@ function SettingsContent() {
             {activeTab === "preferences" && (
               <div className="flex flex-col gap-lg animate-fade-up">
                 
-                <section aria-labelledby="display-heading" className="rounded-xl border border-border-subtle bg-surface-raised p-xl">
+                <section aria-labelledby="display-heading" className={panelClass()}>
                   <h2 id="display-heading" className="mb-lg text-[17px] font-semibold tracking-[-0.012em] text-text-primary">Display</h2>
                   <div className="grid items-stretch gap-xl xl:grid-cols-[minmax(0,1fr)_minmax(180px,240px)]">
                     <div className="min-w-0">
@@ -720,7 +721,7 @@ function SettingsContent() {
                 </section>
 
                 {/* Desktop Native Preferences */}
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                <section className={panelClass()}>
                   <div className="flex flex-col gap-1 mb-lg sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Desktop Timer Protection</h2>
@@ -763,7 +764,7 @@ function SettingsContent() {
                   </div>
                 </section>
 
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                <section className={panelClass()}>
                   <div className="flex flex-col gap-1 mb-lg sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">App updates</h2>
@@ -799,7 +800,7 @@ function SettingsContent() {
                   </div>
                 </section>
 
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                <section className={panelClass()}>
                   <div className="flex flex-col gap-1 mb-lg sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Personal app activity</h2>
@@ -855,7 +856,7 @@ function SettingsContent() {
                 </section>
 
                 {/* Focus Timer Preferences */}
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                <section className={panelClass()}>
                   <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Focus & Timer Intervals</h2>
                   <p className="text-[13px] text-text-muted mb-lg">Define how your Pomodoro sessions and break alerts are preset.</p>
                   
@@ -957,7 +958,7 @@ function SettingsContent() {
             {/* ─── Projects Tab ─── */}
             {activeTab === "projects" && (
               <div className="flex flex-col gap-lg animate-fade-up">
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                <section className={panelClass()}>
                   <div className="flex items-center justify-between mb-lg">
                     <div>
                       <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Projects Workspace</h2>
@@ -1056,7 +1057,7 @@ function SettingsContent() {
             {/* ─── Clients Tab ─── */}
             {activeTab === "clients" && (
               <div className="flex flex-col gap-lg animate-fade-up">
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                <section className={panelClass()}>
                   <div className="flex items-center justify-between mb-lg">
                     <div>
                       <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Clients & Billing</h2>
@@ -1130,7 +1131,7 @@ function SettingsContent() {
             {activeTab === "data" && (
               <div className="flex flex-col gap-lg animate-fade-up">
                 {/* Export Details */}
-                <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                <section className={panelClass()}>
                   <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Backup Workspace Data</h2>
                   <p className="text-[13px] text-text-muted mb-lg">Export your projects, logged Pomodoro sessions, tasks, and settings to a JSON file.</p>
                   
@@ -1145,7 +1146,7 @@ function SettingsContent() {
                 </section>
 
                 {/* Reset Workspace */}
-                <section className="rounded-xl p-xl border border-error/20" style={{ background: "var(--surface-raised)" }}>
+                <section className={panelClass({ tone: "danger" })}>
                   <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-error mb-1">Clear Application Cache</h2>
                   <p className="text-[13px] text-text-muted mb-lg">Purge local state storage indices to solve syncing anomalies.</p>
                   
@@ -1206,7 +1207,7 @@ function SettingsContent() {
               return (
                 <div className="flex flex-col gap-lg animate-fade-up">
                   {/* Reset Mascot Settings */}
-                  <section className="rounded-xl p-md border border-border-subtle flex items-center justify-between gap-md" style={{ background: "var(--surface-raised)" }}>
+                  <section className={panelClass({ padding: "md", className: "flex items-center justify-between gap-md" })}>
                     <div>
                       <p className="text-[14px] font-semibold text-text-primary">Reset to Defaults</p>
                       <p className="text-[12px] text-text-muted">Restore all mascot configuration back to the original Kettle defaults.</p>
@@ -1228,7 +1229,7 @@ function SettingsContent() {
                   </section>
 
                   {analog && (
-                    <section className="flex items-center gap-lg rounded-xl border border-border-subtle bg-surface-raised p-xl">
+                    <section className={panelClass({ className: "flex items-center gap-lg" })}>
                       <PetSprite sheet="/pet/assets/analog-cat.png" className="shrink-0" style={{ width: 72, height: 78, backgroundSize: "800% 1100%", backgroundPosition: "0% 0%" }} />
                       <div className="min-w-0">
                         <label htmlFor="analog-mascot" className="mb-sm block text-[14px] font-semibold text-text-primary">Analog mascot</label>
@@ -1243,7 +1244,7 @@ function SettingsContent() {
                   )}
 
                   {/* Mascot Selection */}
-                  <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                  <section className={panelClass()}>
                     <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">{analog ? "Usual mascot" : "Mascot Selection"}</h2>
                     <p className="text-[13px] text-text-muted mb-lg">Pick who keeps you company on your desktop.</p>
 
@@ -1299,7 +1300,7 @@ function SettingsContent() {
                   </section>
 
                   {/* Mascot Animation */}
-                  <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                  <section className={panelClass()}>
                     <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Mascot Animation</h2>
                     <p className="text-[13px] text-text-muted mb-lg">Choose your mascot&apos;s resting pose and how lively it should be.</p>
 
@@ -1345,7 +1346,7 @@ function SettingsContent() {
                   </section>
 
                   {/* Reminders moved to their own tool */}
-                  <section className="rounded-xl p-md border border-border-subtle flex items-center justify-between gap-md" style={{ background: "var(--surface-raised)" }}>
+                  <section className={panelClass({ padding: "md", className: "flex items-center justify-between gap-md" })}>
                     <div>
                       <p className="text-[14px] font-semibold text-text-primary">Reminders</p>
                       <p className="text-[12px] text-text-muted">
@@ -1364,7 +1365,7 @@ function SettingsContent() {
                   </section>
 
                   {/* Notes / Scratchpad Integration */}
-                  <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
+                  <section className={panelClass()}>
                     <div className="flex items-center gap-3">
                       <Checkbox
                         id="petNotesIntegrationEnabled"

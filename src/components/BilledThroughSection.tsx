@@ -12,6 +12,7 @@ import {
   toLocalDateString,
 } from "@/lib/billed";
 import { formatCurrency, formatDuration } from "@/lib/format";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CalendarBlank } from "@/components/ui/icon";
@@ -99,6 +100,12 @@ export function BilledThroughSection({
                 ? ` · ${formatCurrency(summary.unbilledEarningsCents)}`
                 : ""}
             </p>
+            <Link
+              href={client ? `/invoices?client=${client.id}` : "/invoices"}
+              className="mt-1 inline-flex text-[12px] font-medium text-accent hover:text-accent-hover"
+            >
+              Open draft
+            </Link>
           </div>
         )}
       </div>

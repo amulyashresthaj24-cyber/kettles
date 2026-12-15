@@ -3,6 +3,7 @@
 import { AnalogSpot } from "@/components/AnalogSpot";
 import { cn } from "@/lib/utils";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { panelClass } from "@/components/ui/system";
 
 interface ReportCardProps {
   title?: string;
@@ -15,10 +16,7 @@ interface ReportCardProps {
 
 export function ReportCard({ title, action, children, className, flush }: ReportCardProps) {
   return (
-    <div
-      className={cn("rounded-md overflow-hidden", className)}
-      style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}
-    >
+    <div className={panelClass({ padding: "none", className: cn("overflow-hidden", className) })}>
       {(title || action) && (
         <div
           className={cn("flex items-center justify-between px-5 py-3", !flush && "pb-0")}
