@@ -69,3 +69,12 @@ coverage/
 
 # Local QA screenshots
 .qa-*.png
+
+# Local notes, agent scratch, and personal files
+.agents/
+brag-output/
+skills-lock.json
+PPF_Amulya_Shrestha.docx
+PPF_Amulya_Template_Format.docx
+Docs/NOKIA/_local-before-merge/
+Docs/NOKIA/video/
