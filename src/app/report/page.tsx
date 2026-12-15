@@ -268,14 +268,14 @@ export default function ReportPage() {
           }
         />
 
-        <nav className="flex items-center gap-2 border-b border-border-subtle mt-2">
+        <nav className="mt-2 flex items-center gap-2 overflow-x-auto border-b border-border-subtle">
           {TABS.map((tab) => (
             <button
               key={tab.id}
               aria-pressed={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={cn(
-                "px-2 py-3 text-[13px] font-medium transition-colors relative",
+                "relative shrink-0 whitespace-nowrap px-2 py-3 text-[13px] font-medium transition-colors",
                 activeTab === tab.id
                   ? "text-text-primary"
                   : "text-text-muted hover:text-text-secondary"
@@ -304,7 +304,7 @@ export default function ReportPage() {
       {!initialLoadComplete ? (
         <WorkspaceLoading>
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             {Array.from({ length: 5 }).map((_, i) => (
               <Skeleton key={i} className="h-[88px] rounded-xl" />
             ))}
@@ -318,7 +318,7 @@ export default function ReportPage() {
         {/* ── OVERVIEW ─────────────────────────────────────────────────────── */}
         {activeTab === "overview" && (
           <>
-            <div className={cn("grid gap-3", totals.agentSeconds > 0 ? "grid-cols-6" : "grid-cols-5")}>
+            <div className={cn("grid grid-cols-2 gap-3", totals.agentSeconds > 0 ? "md:grid-cols-6" : "md:grid-cols-5")}>
               <KpiCard
                 icon={<Clock size={14} className="text-text-faint" />}
                 label="Total Hours"
@@ -366,7 +366,7 @@ export default function ReportPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-[1fr_320px] gap-3">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_320px]">
               <ReportCard title={`Tracked time by ${data.seriesUnit}`}>
                 <TimeSeriesChart data={data.series} />
                 <div className="flex items-center gap-5 pt-3">
@@ -405,17 +405,17 @@ export default function ReportPage() {
                     return (
                       <div
                         key={p.id}
-                        className="grid grid-cols-[minmax(0,1fr)_240px_110px_110px] items-center gap-3 px-5 py-3"
+                        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 md:grid md:grid-cols-[minmax(0,1fr)_240px_110px_110px] md:px-5"
                         style={{ borderBottom: "1px solid var(--border-subtle)" }}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-none">
                           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
                           <span className="text-[13px] font-medium text-text-primary truncate">{p.name}</span>
                           {p.clientName && (
-                            <span className="text-[12px] text-text-faint truncate shrink-0">· {p.clientName}</span>
+                            <span className="hidden min-w-0 truncate text-[12px] text-text-faint sm:inline">· {p.clientName}</span>
                           )}
                         </div>
-                        <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--surface-mid)" }}>
+                        <div className="hidden h-1.5 overflow-hidden rounded-full md:block" style={{ background: "var(--surface-mid)" }}>
                           <div
                             className="h-full rounded-full"
                             style={{ width: `${pct}%`, backgroundColor: color }}
@@ -468,7 +468,7 @@ export default function ReportPage() {
         {/* ── TAGS & PRODUCTIVITY ──────────────────────────────────────────── */}
         {activeTab === "tags" && (
           <>
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <KpiCard
                 icon={<Clock size={14} className="text-accent" />}
                 label="Utilization"
@@ -559,7 +559,7 @@ export default function ReportPage() {
               )}
             </ReportCard>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <ReportCard title="When you work">
                 <HourOfDayChart data={data.hourOfDay} />
               </ReportCard>
@@ -573,7 +573,7 @@ export default function ReportPage() {
         {/* ── TIME LOGS ────────────────────────────────────────────────────── */}
         {activeTab === "logs" && (
           <>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-[13px] text-text-muted">
                 {data.timeLog.length} session{data.timeLog.length !== 1 ? "s" : ""} ·{" "}
                 {formatDuration(totals.totalSeconds)} total

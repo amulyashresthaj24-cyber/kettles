@@ -68,7 +68,7 @@ export default function Sidebar({
   }, []);
 
   return (
-    <aside className="flex h-screen w-[240px] shrink-0 flex-col bg-surface py-5 px-3">
+    <aside className="hidden h-screen w-[240px] shrink-0 flex-col bg-surface py-5 px-3 md:flex">
       <div className="flex flex-col gap-6 flex-1 overflow-y-auto scrollbar-hide">
         <div className="px-1">
           <BrandMark size="sm" className="px-0" theme={theme} />

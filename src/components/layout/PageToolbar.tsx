@@ -14,15 +14,15 @@ export function PageToolbar({
   return (
     <div
       className={cn(
-        "flex items-center justify-between",
+        "flex flex-col sm:flex-row sm:items-center sm:justify-between",
         className
       )}
       style={{ gap: "var(--toolbar-gap)" }}
     >
-      {left && <div className="flex items-center" style={{ gap: "var(--component-gap)" }}>
+      {left && <div className="flex flex-wrap items-center" style={{ gap: "var(--component-gap)" }}>
         {left}
       </div>}
-      {right && <div className="ml-auto flex items-center" style={{ gap: "var(--component-gap)" }}>
+      {right && <div className="flex flex-wrap items-center sm:ml-auto" style={{ gap: "var(--component-gap)" }}>
         {right}
       </div>}
     </div>

@@ -6,6 +6,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { useAnalog } from "@/lib/use-analog";
 import { ChartPatterns } from "./report/charts/chart-theme";
 import Sidebar from "./Sidebar";
+import { MobileNav } from "./MobileNav";
 import { KettleLoader } from "./KettleLoader";
 import { useAuth } from "@/lib/auth";
 import { NotificationProvider } from "./ui/notification";
@@ -213,20 +214,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           theme={theme}
           onToggleTheme={() => setTheme((current) => (current === "light" ? "dark" : "light"))}
         />
-        <main className="flex flex-1 flex-col overflow-hidden p-lg gap-lg">
-          <div className="hidden md:flex items-center gap-lg">
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:gap-lg md:p-lg md:pb-lg">
+          <div className="hidden items-center gap-lg md:flex">
             <div className="flex-1">
               <ActiveSessionBanner />
             </div>
             <SyncStatusBadge />
           </div>
-          <div className="flex-1 overflow-hidden rounded-xl bg-base">
-            <div className="h-full overflow-y-auto px-3xl pt-3xl [&:has(.no-shell-padding)]:p-0 [&:has(.no-shell-padding)]:overflow-hidden">
+          <div className="flex items-start justify-end gap-sm px-lg pt-lg md:hidden">
+            <div className="min-w-0 flex-1 empty:hidden">
+              <ActiveSessionBanner />
+            </div>
+            <SyncStatusBadge />
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base md:rounded-xl">
+            <div className="h-full overflow-y-auto px-lg pt-lg md:px-3xl md:pt-3xl [&:has(.no-shell-padding)]:p-0 [&:has(.no-shell-padding)]:overflow-hidden">
               <div className="flex flex-col gap-2xl [&:has(.no-shell-padding)]:gap-0 [&:has(.no-shell-padding)]:h-full">{children}</div>
             </div>
           </div>
-          <MobileBanner />
         </main>
+        <MobileNav
+          onSearchClick={() => setCmdOpen(true)}
+          theme={theme}
+          onToggleTheme={() => setTheme((current) => (current === "light" ? "dark" : "light"))}
+        />
 
         <CommandPalette
           open={cmdOpen}
@@ -241,31 +252,3 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function MobileBanner() {
-  // The Tauri desktop app is never "mobile" — even when shrunk to mini-timer
-  // size (340px wide), which would otherwise trip the md:hidden breakpoint.
-  const [isDesktopApp, setIsDesktopApp] = useState(false);
-  useEffect(() => {
-    setIsDesktopApp(isDesktop());
-  }, []);
-  if (isDesktopApp) return null;
-
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-base p-2xl text-center md:hidden">
-      <div className="flex max-w-[280px] flex-col gap-3 items-center">
-        <div className="w-12 h-12 rounded-xl bg-surface-raised border border-border-subtle flex items-center justify-center">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-accent">
-            <rect x="2" y="3" width="20" height="14" rx="2" />
-            <path d="M8 21h8M12 17v4" />
-          </svg>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-text-primary">Desktop required</h2>
-          <p className="text-[13px] text-text-muted leading-relaxed">
-            Kettles is optimized for desktop. Open it on your laptop or desktop for the full experience.
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}

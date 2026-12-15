@@ -297,7 +297,7 @@ export default function Dashboard() {
           title={`${greeting}, ${user?.name ?? "User"}`}
           subtitle={dateStr}
           action={
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Button variant="secondary" size="default" onClick={() => setOpenAdd(true)}>
                 <Plus size={15} />
                 New Task
@@ -320,7 +320,7 @@ export default function Dashboard() {
         <div style={{ marginTop: "var(--content-gap)" }}>
           <PageContent>
             {/* Stats row */}
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
             { icon: <Clock size={16} className="text-accent opacity-75" aria-hidden />, label: "Today Tracked", value: formatDuration(todayTracked), sub: `${todaySessions.length} session${todaySessions.length === 1 ? "" : "s"}` },
             { icon: <CalendarBlank size={16} className="text-accent opacity-75" aria-hidden />, label: "This Week", value: formatDuration(weekTracked), sub: `${weekSessions.length} session${weekSessions.length === 1 ? "" : "s"}` },
@@ -344,7 +344,7 @@ export default function Dashboard() {
         {/* Active session banner */}
         {activeSession && activeTask && (
           <div
-            className="animate-fade-up stagger flex items-center justify-between px-5 py-4 rounded-xl animate-banner-glow"
+            className="animate-fade-up stagger flex flex-col items-start gap-3 rounded-xl px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 animate-banner-glow"
             style={{ background: "linear-gradient(135deg, var(--card-gradient-start) 0%, var(--card-gradient-mid) 100%)", "--index": 5 } as React.CSSProperties}
           >
             <div className="flex items-center gap-3">
@@ -353,7 +353,7 @@ export default function Dashboard() {
                 <span className="relative w-2 h-2 rounded-full bg-accent" />
               </span>
               <div className="flex flex-col gap-0.5">
-                <span className="text-[13px] font-semibold text-text-primary truncate max-w-[320px]">
+                <span className="max-w-full truncate text-[13px] font-semibold text-text-primary sm:max-w-[320px]">
                   {activeTask.title}
                 </span>
                 {activeProject && (
@@ -374,7 +374,7 @@ export default function Dashboard() {
 
         {/* Main content */}
         <div
-          className="grid grid-cols-[1fr_320px] gap-4 animate-fade-up stagger"
+          className="grid grid-cols-1 gap-4 animate-fade-up stagger lg:grid-cols-[1fr_320px]"
           style={{ "--index": 6 } as React.CSSProperties}
         >
 
@@ -783,7 +783,7 @@ function StatCard({
       </div>
       <div className="flex flex-col gap-1 pr-10">
         <span
-          className="text-[22px] font-semibold leading-none tracking-[-0.03em]"
+          className="text-[18px] font-semibold leading-none tracking-[-0.03em] sm:text-[22px]"
           style={{ color: "var(--text-primary)" }}
         >
           {value}

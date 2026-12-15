@@ -141,7 +141,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
 
   return (
     <div className="no-shell-padding flex h-full flex-col overflow-hidden bg-base">
-      <header className="flex items-center justify-between border-b border-border-subtle bg-base px-lg py-sm">
+      <header className="flex flex-wrap items-center justify-between gap-sm border-b border-border-subtle bg-base px-lg py-sm">
         <div className="flex min-w-0 items-center gap-sm">
           <button
             onClick={onBack}
@@ -168,7 +168,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
             </div>
           </div>
 
-          <Badge className="ml-sm" variant={STATUS_BADGE_VARIANT[status]}>{STATUS_LABELS[status]}</Badge>
+          <Badge className="ml-sm hidden sm:inline-flex" variant={STATUS_BADGE_VARIANT[status]}>{STATUS_LABELS[status]}</Badge>
         </div>
 
         <div className="flex items-center gap-sm">
@@ -189,7 +189,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
         </div>
       </header>
 
-      <nav className="relative flex items-center gap-2xl border-b border-border-subtle bg-base px-lg" aria-label="Project sections">
+      <nav className="relative flex items-center gap-lg overflow-x-auto border-b border-border-subtle bg-base px-lg md:gap-2xl" aria-label="Project sections">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -199,7 +199,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
             aria-pressed={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "px-0 py-md text-sm font-medium transition-colors focus-ring",
+              "shrink-0 whitespace-nowrap px-0 py-md text-sm font-medium transition-colors focus-ring",
               activeTab === tab.id ? "text-text-primary" : "text-text-secondary hover:text-text-primary"
             )}
           >
@@ -423,7 +423,7 @@ function ProjectOverview({
             {nextTasks.length ? (
               <div className="divide-y divide-border-subtle">
                 {nextTasks.map((task) => (
-                  <div key={task.id} className="grid grid-cols-[1fr_96px_86px] items-center gap-md py-md first:pt-0 last:pb-0">
+                  <div key={task.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-md first:pt-0 last:pb-0 sm:gap-md">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-text-primary">{task.title}</p>
                       <p className="text-xs text-text-muted">{task.estimateMinutes ? `${task.estimateMinutes}m estimate` : "No estimate"}</p>

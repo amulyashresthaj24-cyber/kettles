@@ -14,7 +14,7 @@ The ledger. Once it's the source of truth for income, it's sticky.
 ## Key Decisions (final)
 - Monolith first (Next.js) — not microservices
 - Supabase backend — not local PostgreSQL
-- Desktop first — web app plus a Windows desktop app (Tauri); no mobile
+- Desktop first — web app plus a Windows desktop app (Tauri). Phone web uses a bottom tab bar under 768px; the sidebar and multi-column layouts stay from 768px up
 - Sidebar navigation (`src/components/Sidebar.tsx`)
 - Timer state persists to DB — survives tab close
 - Session Complete = receipt, not celebration

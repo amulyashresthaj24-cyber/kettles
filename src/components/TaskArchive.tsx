@@ -100,16 +100,16 @@ export function TaskArchive({ tasks }: { tasks: Task[] }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
           {/* Search */}
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" aria-hidden />
             <input
               type="text"
               placeholder="Search archived tasks..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 pr-4 py-2 bg-surface-raised border border-border-subtle rounded-lg text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent w-[240px]"
+              className="w-full rounded-lg border border-border-subtle bg-surface-raised py-2 pl-9 pr-4 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none sm:w-[240px]"
             />
           </div>
 
@@ -129,7 +129,7 @@ export function TaskArchive({ tasks }: { tasks: Task[] }) {
       {/* Archive Table */}
       <div className="rounded-lg overflow-hidden" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
         {/* Table Header */}
-        <div className="grid grid-cols-[1fr_120px_100px_140px_120px_100px] gap-4 px-4 py-3 border-b text-xs font-medium text-text-faint uppercase tracking-wider" style={{ borderColor: "var(--border-subtle)", background: "var(--surface-mid)" }}>
+        <div className="hidden grid-cols-[1fr_120px_100px_140px_120px_100px] gap-4 border-b px-4 py-3 text-xs font-medium uppercase tracking-wider text-text-faint md:grid" style={{ borderColor: "var(--border-subtle)", background: "var(--surface-mid)" }}>
           <span>Task</span>
           <span>Project</span>
           <span>Status</span>
@@ -161,7 +161,7 @@ export function TaskArchive({ tasks }: { tasks: Task[] }) {
               return (
                 <div
                   key={task.id}
-                  className={`grid grid-cols-[1fr_120px_100px_140px_120px_100px] gap-4 px-4 py-3 items-center hover:bg-surface-raised transition-colors ${
+                  className={`flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-surface-raised md:grid md:grid-cols-[1fr_120px_100px_140px_120px_100px] md:items-center md:gap-4 ${
                     !isLast ? "border-b border-border-subtle" : ""
                   }`}
                 >
@@ -211,7 +211,7 @@ export function TaskArchive({ tasks }: { tasks: Task[] }) {
                   </div>
 
                   {/* Actions */}
-                  <div className="flex items-center justify-end gap-1">
+                  <div className="flex items-center justify-end gap-1 md:justify-end">
                     <Button
                       size="xs"
                       variant="ghost"
@@ -241,7 +241,7 @@ export function TaskArchive({ tasks }: { tasks: Task[] }) {
       </div>
 
       {/* Footer Info */}
-      <div className="flex items-center justify-between text-xs text-text-muted px-1">
+      <div className="flex flex-col gap-1 px-1 text-xs text-text-muted sm:flex-row sm:items-center sm:justify-between">
         <span>
           Showing {filteredTasks.length} of {tasks.length} archived tasks
         </span>

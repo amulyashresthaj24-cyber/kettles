@@ -7,7 +7,7 @@ interface PageHeaderProps {
 export function PageHeader({ title, subtitle, action }: PageHeaderProps) {
   return (
     <header
-      className="flex items-center justify-between"
+      className="flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between"
       style={{ gap: "var(--header-gap)" }}
     >
       <div className="flex flex-col" style={{ gap: "4px" }}>
@@ -35,7 +35,7 @@ export function PageHeader({ title, subtitle, action }: PageHeaderProps) {
           </p>
         )}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {action && <div className="w-full shrink-0 sm:w-auto">{action}</div>}
     </header>
   );
 }

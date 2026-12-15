@@ -574,7 +574,7 @@ export default function TimerPage() {
       )}
 
       {!session ? (
-        <section className="relative flex flex-col items-center gap-8 rounded-lg p-12" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+        <section className="relative flex flex-col items-center gap-8 rounded-lg p-5 sm:p-12" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           <div className="flex flex-wrap items-center justify-center gap-3 text-[16px] text-text-secondary">
             <span className="font-semibold text-text-primary">{user?.name ?? "User"}</span>
             <span className="text-text-muted">is working on</span>
@@ -617,7 +617,7 @@ export default function TimerPage() {
             <div className="flex flex-wrap justify-center gap-2">
               <button
                 onClick={() => setEstimateMin("")}
-                className="h-9 rounded-full px-5 text-[13px] font-medium transition-colors"
+                className="h-11 rounded-full px-4 text-[13px] font-medium transition-colors md:h-9 md:px-5"
                 style={{
                   background: !estimateMin || Number(estimateMin) <= 0 ? "var(--accent)" : "var(--surface-raised)",
                   color: !estimateMin || Number(estimateMin) <= 0 ? "var(--accent-label, var(--text-primary))" : "var(--text-secondary)",
@@ -629,7 +629,7 @@ export default function TimerPage() {
                 <button
                   key={m}
                   onClick={() => setEstimateMin(estimateMin === String(m) ? "" : String(m))}
-                  className="h-9 rounded-full px-5 text-[13px] font-medium transition-colors"
+                  className="h-11 rounded-full px-4 text-[13px] font-medium transition-colors md:h-9 md:px-5"
                   style={{ background: estimateMin === String(m) ? "var(--accent)" : "var(--surface-raised)", color: estimateMin === String(m) ? "var(--accent-label, var(--text-primary))" : "var(--text-secondary)" }}
                 >
                   {m}m
@@ -659,14 +659,14 @@ export default function TimerPage() {
         </section>
       ) : (
         <>
-        <section className="relative flex min-h-[560px] flex-col items-center justify-center gap-6 p-8">
+        <section className="relative flex min-h-[560px] flex-col items-center justify-center gap-6 px-4 pb-28 pt-8 md:p-8">
           {idleVisible && (
-            <div className="flex w-full items-center justify-between gap-4 rounded-lg px-4 py-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+            <div className="flex w-full flex-col items-stretch gap-3 rounded-lg px-4 py-3 sm:flex-row sm:items-center sm:justify-between" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
               <div>
                 <p className="text-[13px] font-semibold text-text-primary">Still working?</p>
                 <p className="text-[12px] text-text-muted">This timer has been running for <LiveDuration session={session} />.</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="secondary" onClick={() => setIdleVisible(false)}>Yes, keep tracking</Button>
                 <Button size="sm" variant="secondary" onClick={openAdjust}>I stopped earlier</Button>
                 <Button size="sm" variant="ghost" onClick={() => { saveSessionAsDraft(); setSavedDraft(true); }}>Save as draft</Button>
@@ -699,7 +699,7 @@ export default function TimerPage() {
                   </div>
                 </div>
               ) : (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap justify-center gap-2">
                   {session.state === "running" ? (
                     <Button variant="secondary" onClick={pauseSession}><Pause size={14} />Pause</Button>
                   ) : (
@@ -711,7 +711,7 @@ export default function TimerPage() {
                   )}
                 </div>
               )}
-              <p className="text-[11px] text-text-faint">Space pause · F finish · N note</p>
+              <p className="hidden text-[11px] text-text-faint sm:block">Space pause · F finish · N note</p>
             </div>
           )}
 
@@ -731,7 +731,7 @@ export default function TimerPage() {
 
           {showQuickNote && (
             <form
-              className="fixed bottom-20 right-6 z-dropdown flex w-[280px] animate-dropdown-in gap-2 rounded-lg border border-border-subtle bg-surface-raised p-2 shadow-elevation-2"
+              className="fixed bottom-[calc(8.5rem+env(safe-area-inset-bottom))] left-3 right-3 z-dropdown flex animate-dropdown-in gap-2 rounded-lg border border-border-subtle bg-surface-raised p-2 shadow-elevation-2 md:bottom-20 md:left-auto md:right-6 md:w-[280px]"
               onSubmit={(e) => { e.preventDefault(); addSessionNote(noteInput); setNoteInput(""); setShowQuickNote(false); }}
             >
               <Input autoFocus placeholder="Add note..." value={noteInput} onChange={(e) => setNoteInput(e.target.value)} />
@@ -743,7 +743,7 @@ export default function TimerPage() {
             aria-label={noteCount > 0 ? `${noteCount} session notes` : "Add note"}
             title={noteCount > 0 ? `${noteCount} session notes` : "Add note"}
             onClick={() => setShowNotes(true)}
-            className="fixed bottom-6 right-6 z-sticky flex h-12 max-w-[300px] items-center gap-2.5 rounded-full px-4 shadow-elevation-3 transition hover:scale-[1.03]"
+            className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-sticky flex h-12 max-w-[min(300px,calc(100vw-1.5rem))] items-center gap-2.5 rounded-full px-4 shadow-elevation-3 transition hover:scale-[1.03] md:bottom-6 md:right-6"
             style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}
           >
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full" style={{ background: "var(--accent-dim)" }}>
@@ -976,7 +976,7 @@ function ActiveSentence({ userName, task, project, clientName, billable, isDraft
                   const t = tasks.find((item) => item.id === next);
                   if (t) setProjectId(t.projectId ?? "");
                 }}
-                className="w-[200px]"
+                className="w-full max-w-[240px]"
                 size="sm"
               >
                 <option value="">task</option>
@@ -987,7 +987,7 @@ function ActiveSentence({ userName, task, project, clientName, billable, isDraft
               <Select
                 value={projectId || selectedTask?.projectId || ""}
                 onChange={(e) => setProjectId(e.target.value)}
-                className="w-[200px]"
+                className="w-full max-w-[240px]"
                 size="sm"
               >
                 <option value="">client</option>
@@ -1167,7 +1167,7 @@ function FinishOverlay(props: {
             placeholder="Add note..."
             value={finishNote}
             onChange={(e) => setFinishNote(e.target.value)}
-            className="h-9 text-[13px]"
+            className="h-11 min-w-0 flex-1 text-[13px] md:h-9"
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();

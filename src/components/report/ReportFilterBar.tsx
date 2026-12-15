@@ -67,14 +67,14 @@ export function ReportFilterBar({
   return (
     <div className="flex flex-wrap items-center gap-3 py-3 border-b border-border-subtle">
       {/* Period mode pills */}
-      <div className="flex items-center gap-0 rounded-md border border-border bg-surface-raised overflow-hidden shrink-0">
+      <div className="flex w-full items-center gap-0 overflow-hidden rounded-md border border-border bg-surface-raised sm:w-auto sm:shrink-0">
         {(["week", "month", "year"] as PeriodMode[]).map((m) => (
           <button
             key={m}
             aria-pressed={periodMode === m}
             onClick={() => onChange({ periodMode: m })}
             className={cn(
-              "px-3 py-1.5 text-[12px] font-medium transition-colors capitalize",
+              "min-h-11 flex-1 px-3 text-[12px] font-medium transition-colors capitalize sm:flex-none md:min-h-0 md:py-1.5",
               periodMode === m
                 ? "bg-surface-mid text-text-primary"
                 : "text-text-muted hover:text-text-secondary"
@@ -86,10 +86,10 @@ export function ReportFilterBar({
       </div>
 
       {/* Period navigator */}
-      <div className="flex items-center gap-0 rounded-md border border-border bg-surface-raised overflow-hidden shrink-0">
+      <div className="flex w-full items-center gap-0 overflow-hidden rounded-md border border-border bg-surface-raised sm:w-auto sm:shrink-0">
         <button
           onClick={handlePrev}
-          className="px-2.5 py-1.5 text-text-muted hover:text-text-primary hover:bg-surface-mid transition-colors"
+          className="min-h-11 px-2.5 text-text-muted transition-colors hover:bg-surface-mid hover:text-text-primary md:min-h-0 md:py-1.5"
           aria-label="Previous period"
         >
           <CaretLeft size={14} />
@@ -99,7 +99,7 @@ export function ReportFilterBar({
         </div>
         <button
           onClick={handleNext}
-          className="px-2.5 py-1.5 text-text-muted hover:text-text-primary hover:bg-surface-mid transition-colors"
+          className="min-h-11 px-2.5 text-text-muted transition-colors hover:bg-surface-mid hover:text-text-primary md:min-h-0 md:py-1.5"
           aria-label="Next period"
         >
           <CaretRight size={14} />
@@ -217,11 +217,11 @@ function FilterDropdown({
   const currentLabel = value != null ? selectedLabel ?? selected?.label ?? placeholder : placeholder;
 
   return (
-    <div className="relative shrink-0" ref={containerRef}>
+    <div className="relative w-full sm:w-auto sm:shrink-0" ref={containerRef}>
       <button
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[13px] border transition-colors",
+          "flex min-h-11 w-full items-center gap-1.5 rounded-md border px-3 text-[13px] transition-colors sm:w-auto md:min-h-0 md:py-1.5",
           value || open
             ? "border-accent/20 bg-accent/10 text-accent font-semibold"
             : "border-border-subtle bg-surface-mid/40 text-text-secondary hover:text-text-primary hover:bg-surface-mid/60"

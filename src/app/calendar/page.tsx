@@ -127,9 +127,13 @@ export default function CalendarPage() {
   const [view, setView] = useState<ViewMode>("week");
   useEffect(() => {
     const stored = localStorage.getItem("flowmate-calendar-view");
-    if (stored === "month" || stored === "week" || stored === "day" || stored === "list") {
-      setView(stored);
+    const narrow = window.matchMedia("(max-width: 767px)").matches;
+    const valid = stored === "month" || stored === "week" || stored === "day" || stored === "list";
+    if (narrow) {
+      setView(stored === "day" || stored === "list" ? stored : "list");
+      return;
     }
+    if (valid) setView(stored);
   }, []);
   const [cursor, setCursor] = useState(new Date());
   const [openAddTask, setOpenAddTask] = useState(false);
@@ -291,19 +295,9 @@ export default function CalendarPage() {
   return (
     <div className="no-shell-padding flex flex-col h-full overflow-hidden" style={{ background: "var(--base)", color: "var(--text-primary)" }}>
       {/* Header block — matches PageHeader + PageToolbar pattern used in Tasks/Report pages */}
-      <div
-        className="shrink-0 flex flex-col"
-        style={{
-          paddingLeft: "32px",
-          paddingRight: "32px",
-          paddingTop: "32px",
-          paddingBottom: "16px",
-          borderBottom: "1px solid var(--border-subtle)",
-          gap: "12px",
-        }}
-      >
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border-subtle px-lg pb-md pt-lg md:px-3xl md:pt-3xl">
         {/* Row 1 — PageHeader: title + subtitle + primary action */}
-        <header className="flex items-center justify-between" style={{ gap: "var(--header-gap)" }}>
+        <header className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col" style={{ gap: 4 }}>
             <h1
               className="font-semibold text-text-primary"
@@ -327,15 +321,15 @@ export default function CalendarPage() {
         </header>
 
         {/* Row 2 — PageToolbar: left navigation + filters | right view switcher */}
-        <div className="flex items-center justify-between" style={{ gap: "var(--toolbar-gap)" }}>
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           {/* Left: nav arrows + Today + status filter pills */}
-          <div className="flex items-center" style={{ gap: "var(--component-gap)" }}>
+          <div className="flex flex-wrap items-center" style={{ gap: "var(--component-gap)" }}>
             {/* Date nav */}
             <div className="flex items-center gap-0.5">
               <button
                 onClick={() => navigate(-1)}
                 aria-label="Previous"
-                className="w-7 h-7 flex items-center justify-center rounded-control transition-colors hover:bg-[var(--surface-raised)]"
+                className="flex h-11 w-11 items-center justify-center rounded-control transition-colors hover:bg-[var(--surface-raised)] md:h-7 md:w-7"
                 style={{ color: "var(--text-muted)" }}
               >
                 <CaretLeft size={15} />
@@ -343,7 +337,7 @@ export default function CalendarPage() {
               <button
                 onClick={() => navigate(1)}
                 aria-label="Next"
-                className="w-7 h-7 flex items-center justify-center rounded-control transition-colors hover:bg-[var(--surface-raised)]"
+                className="flex h-11 w-11 items-center justify-center rounded-control transition-colors hover:bg-[var(--surface-raised)] md:h-7 md:w-7"
                 style={{ color: "var(--text-muted)" }}
               >
                 <CaretRight size={15} />
@@ -352,7 +346,7 @@ export default function CalendarPage() {
 
             <button
               onClick={() => setCursor(new Date())}
-              className="px-3 h-7 text-[12px] font-medium rounded-control transition-colors hover:opacity-80"
+              className="h-11 rounded-control px-3 text-[12px] font-medium transition-colors hover:opacity-80 md:h-7"
               style={{ background: "var(--surface-raised)", color: "var(--text-secondary)" }}
             >
               Today
@@ -371,7 +365,7 @@ export default function CalendarPage() {
                   key={id}
                   aria-pressed={filterStatus === id}
                   onClick={() => setFilterStatus(id)}
-                  className="px-3 h-7 text-[12px] font-medium rounded-sm transition"
+                  className="h-11 rounded-sm px-3 text-[12px] font-medium transition md:h-7"
                   style={{
                     background: filterStatus === id ? "var(--surface-mid)" : "transparent",
                     color: filterStatus === id ? "var(--text-primary)" : "var(--text-muted)",
@@ -386,7 +380,7 @@ export default function CalendarPage() {
             <div className="relative" ref={projectDropdownRef}>
               <button
                 onClick={() => setProjectDropdownOpen((o) => !o)}
-                className="flex items-center gap-1.5 h-7 px-2.5 text-[12px] font-medium rounded-control transition-colors hover:opacity-80"
+                className="flex h-11 items-center gap-1.5 rounded-control px-2.5 text-[12px] font-medium transition-colors hover:opacity-80 md:h-7"
                 style={{ background: "var(--surface-raised)", color: "var(--text-secondary)" }}
               >
                 {selectedFilterProject ? (
@@ -432,7 +426,7 @@ export default function CalendarPage() {
 
           {/* Right: view switcher */}
           <div
-            className="flex items-center rounded-control p-0.5 gap-0.5"
+            className="flex flex-wrap items-center gap-0.5 rounded-control p-0.5"
             style={{ background: "var(--surface-raised)" }}
             role="group"
             aria-label="View mode"
@@ -442,7 +436,7 @@ export default function CalendarPage() {
                 key={id}
                 onClick={() => changeView(id)}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 h-7 text-[12px] font-medium rounded-control transition",
+                  "flex h-11 items-center gap-1.5 rounded-control px-3 text-[12px] font-medium transition md:h-7",
                   view === id
                     ? "text-[var(--text-primary)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
@@ -459,7 +453,7 @@ export default function CalendarPage() {
       </div>
 
       {/* View content */}
-      <div className="flex-1 overflow-hidden flex flex-col px-8 pb-6">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-lg pb-lg md:px-8 md:pb-6">
         {GOOGLE_CALENDAR_ENABLED && googleCalendarError === "reconnect_required" && (
           <p className="text-[12px] shrink-0 pt-2" style={{ color: "var(--text-muted)" }}>
             Google Calendar needs reconnection.{" "}
@@ -584,9 +578,11 @@ function WeekView({
 
   return (
     <div
-      className="flex flex-col h-full overflow-hidden"
-      style={{ border: "1px solid var(--border-subtle)", borderRadius: 4, marginTop: 12 }}
+      className="mt-3 flex h-full min-h-0 flex-col overflow-hidden"
+      style={{ border: "1px solid var(--border-subtle)", borderRadius: 4 }}
     >
+      <div className="min-h-0 flex-1 overflow-x-auto">
+      <div className="flex h-full min-w-[720px] flex-col">
       {/* Day headers */}
       <div
         className="grid shrink-0"
@@ -704,6 +700,8 @@ function WeekView({
           ))}
         </div>
       </div>
+      </div>
+      </div>
     </div>
   );
 }
@@ -738,13 +736,14 @@ function MonthView({
 
   return (
     <div
-      className="flex flex-col h-full overflow-hidden"
+      className="mt-3 flex h-full min-h-0 flex-col overflow-hidden"
       style={{
         border: "1px solid var(--border-subtle)",
         borderRadius: 4,
-        marginTop: 12,
       }}
     >
+      <div className="min-h-0 flex-1 overflow-x-auto">
+      <div className="flex h-full min-w-[640px] flex-col">
       {/* Day headers */}
       <div
         className="grid grid-cols-7 shrink-0"
@@ -813,6 +812,8 @@ function MonthView({
             </div>
           );
         })}
+      </div>
+      </div>
       </div>
     </div>
   );
@@ -1224,15 +1225,7 @@ function ListView({
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div
-        className="shrink-0"
-        style={{
-          paddingLeft: "32px",
-          paddingRight: "32px",
-          paddingTop: "20px",
-          paddingBottom: 0,
-        }}
-      >
+      <div className="shrink-0 px-lg pt-lg md:px-8 md:pt-5">
         <h2 className="text-[28px] font-bold tracking-tight mb-1" style={{ color: "var(--text-primary)" }}>
           Upcoming
         </h2>
@@ -1264,13 +1257,7 @@ function ListView({
       </div>
 
       <div
-        className="flex-1 overflow-y-auto flex flex-col gap-0"
-        style={{
-          paddingLeft: "32px",
-          paddingRight: "32px",
-          paddingTop: "12px",
-          paddingBottom: "24px",
-        }}
+        className="flex flex-1 flex-col gap-0 overflow-y-auto px-lg pb-lg pt-3 md:px-8 md:pb-6"
       >
         {overdueEvents.length > 0 && (
           <UpcomingSection

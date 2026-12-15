@@ -46,7 +46,70 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
     : [{ label: null, items: projects }];
 
   return (
-    <div className="flex flex-col">
+    <>
+    <div className="flex flex-col md:hidden">
+      {groups.map((group) => (
+        <div key={group.label ?? "_all"}>
+          {group.label && (
+            <div
+              className="flex items-center justify-between px-4 py-2"
+              style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--canvas)" }}
+            >
+              <span className="text-[12px] font-semibold text-text-secondary">{group.label}</span>
+              <span className="text-[12px] tabular-nums text-text-muted">
+                {formatDuration(group.items.reduce((a, p) => a + p.seconds, 0))}
+              </span>
+            </div>
+          )}
+          {group.items.map((proj) => {
+            const pct = totals.totalSeconds > 0 ? ((proj.seconds / totals.totalSeconds) * 100).toFixed(1) : "0";
+            const isExpanded = expandedRows.has(proj.id);
+            return (
+              <div key={proj.id} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                <button
+                  type="button"
+                  onClick={() => toggleRow(proj.id)}
+                  className="flex w-full flex-col gap-2 px-4 py-3 text-left"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CaretDown
+                      size={14}
+                      className={cn("shrink-0 text-text-faint transition-transform duration-base", isExpanded ? "rotate-0" : "-rotate-90")}
+                    />
+                    <ProjectMark
+                      project={{ name: proj.name, color: proj.color, icon: proj.icon, logoPath: proj.logoPath, logoUrl: proj.logoUrl }}
+                      size={16}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-text-primary">{proj.name}</span>
+                    <span className="shrink-0 text-[13px] tabular-nums text-text-secondary">{formatDuration(proj.seconds)}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 pl-6 text-[12px] text-text-muted">
+                    <span>{pct}%</span>
+                    <span>{proj.billableSeconds > 0 ? formatDuration(proj.billableSeconds) : "No billable"}</span>
+                    <span>{proj.hourlyRate > 0 ? formatHourlyRate(proj.hourlyRate) : "No rate"}</span>
+                    <span>{proj.earningsCents > 0 ? formatCurrency(proj.earningsCents) : "–"}</span>
+                  </div>
+                </button>
+                {isExpanded && proj.tasks.map((task) => (
+                  <div key={task.id} className="flex items-center justify-between gap-3 px-4 py-2 pl-10" style={{ background: "var(--canvas)" }}>
+                    <span className="min-w-0 truncate text-[13px] text-text-secondary">{task.title}</span>
+                    <span className="shrink-0 text-[12px] tabular-nums text-text-muted">{formatDuration(task.seconds)}</span>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+      <div className="flex items-center justify-between px-4 py-3" style={{ background: "var(--surface-mid)" }}>
+        <span className="text-[12px] font-semibold uppercase tracking-[0.04em] text-text-faint">Total</span>
+        <span className="text-[13px] font-semibold tabular-nums text-text-primary">
+          {formatDuration(totals.totalSeconds)}
+          {totals.earningsCents > 0 ? ` · ${formatCurrency(totals.earningsCents)}` : ""}
+        </span>
+      </div>
+    </div>
+    <div className="hidden flex-col md:flex">
       <div
         className={cn(GRID, "px-5 py-2")}
         style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--surface-mid)" }}
@@ -182,6 +245,7 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
         <span />
       </div>
     </div>
+    </>
   );
 }
 

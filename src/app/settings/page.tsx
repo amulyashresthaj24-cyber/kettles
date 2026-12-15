@@ -492,7 +492,7 @@ function SettingsContent() {
                   aria-pressed={isActive}
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    "flex items-center gap-3 px-3 py-2 text-[14px] font-medium rounded-lg text-left whitespace-nowrap transition duration-fast",
+                    "flex min-h-11 shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-left text-[14px] font-medium transition duration-fast lg:min-h-0",
                     isActive
                       ? "bg-surface-mid text-text-primary"
                       : "text-text-muted hover:text-text-primary hover:bg-surface-raised/40"

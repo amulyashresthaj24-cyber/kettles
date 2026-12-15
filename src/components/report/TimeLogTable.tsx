@@ -48,7 +48,64 @@ export function TimeLogTable({
   let lastDay: string | null = null;
 
   return (
-    <div className="flex flex-col">
+    <>
+    <div className="flex flex-col md:hidden">
+      {logs.map((log) => {
+        const dayKey = new Date(log.startedAt).toDateString();
+        const showDayHeader = groupByDay && dayKey !== lastDay;
+        lastDay = dayKey;
+        return (
+          <div key={log.id}>
+            {showDayHeader && (
+              <div
+                className="flex items-center justify-between px-4 py-2"
+                style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--canvas)" }}
+              >
+                <span className="text-[12px] font-semibold text-text-secondary">{fmtDate(log.startedAt)}</span>
+                <span className="text-[12px] tabular-nums text-text-muted">{formatDuration(daySeconds.get(dayKey) ?? 0)}</span>
+              </div>
+            )}
+            <div
+              role={onEdit ? "button" : undefined}
+              tabIndex={onEdit ? 0 : undefined}
+              onClick={() => onEdit?.(log)}
+              onKeyDown={(e) => {
+                if (!onEdit) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onEdit(log);
+                }
+              }}
+              className={cn("flex flex-col gap-2 px-4 py-3", onEdit && "cursor-pointer")}
+              style={{ borderBottom: "1px solid var(--border-subtle)" }}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <span className="min-w-0 text-[14px] font-medium text-text-primary">{log.taskTitle}</span>
+                <span className="shrink-0 text-[13px] font-medium tabular-nums text-text-primary">{formatDuration(log.seconds)}</span>
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-text-muted">
+                <span>{log.projectName}</span>
+                <span>{log.clientName}</span>
+                <span className="tabular-nums">{fmtTime(log.startedAt)} – {fmtTime(log.endedAt)}</span>
+                {log.earningsCents > 0 && <span className="tabular-nums text-text-secondary">{formatCurrency(log.earningsCents)}</span>}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+      <div className="flex items-center justify-between px-4 py-3" style={{ background: "var(--surface-mid)" }}>
+        <span className="text-[12px] font-semibold uppercase tracking-[0.04em] text-text-faint">Total</span>
+        <span className="text-[13px] font-semibold tabular-nums text-text-primary">
+          {formatDuration(totalSeconds)}
+          {totalEarningsCents > 0 ? ` · ${formatCurrency(totalEarningsCents)}` : ""}
+        </span>
+      </div>
+    </div>
+    <div className="hidden flex-col md:flex">
+      {(() => {
+        lastDay = null;
+        return null;
+      })()}
       <div
         className={cn(GRID, "px-5 py-2")}
         style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--surface-mid)" }}
@@ -177,6 +234,7 @@ export function TimeLogTable({
         </span>
       </div>
     </div>
+    </>
   );
 }
 

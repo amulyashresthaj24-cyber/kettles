@@ -101,7 +101,7 @@ export default function TasksPage() {
               <Select
                 value={selectedProjectId ?? ""}
                 onChange={(e) => setSelectedProject(e.target.value || null)}
-                className="w-auto min-w-[180px]"
+                className="w-full min-w-0 sm:w-auto sm:min-w-[180px]"
                 size="sm"
               >
                 <option value="">All projects</option>
@@ -118,7 +118,7 @@ export default function TasksPage() {
                 onChange={(e) =>
                   setSelectedUrgency(e.target.value as Urgency | "all")
                 }
-                className="w-auto min-w-[130px]"
+                className="w-full min-w-0 sm:w-auto sm:min-w-[130px]"
                 size="sm"
               >
                 <option value="all">All priorities</option>
@@ -140,7 +140,7 @@ export default function TasksPage() {
               >
                 <button
                   onClick={() => setView("kanban")}
-                  className={`p-1.5 rounded-[7px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                  className={`flex h-11 w-11 items-center justify-center rounded-[7px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 md:h-auto md:w-auto md:p-1.5 ${
                     view === "kanban"
                       ? "bg-surface-mid text-text-primary shadow-elevation-small"
                       : "text-text-faint hover:text-text-primary"
@@ -152,7 +152,7 @@ export default function TasksPage() {
                 </button>
                 <button
                   onClick={() => setView("list")}
-                  className={`p-1.5 rounded-[7px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                  className={`flex h-11 w-11 items-center justify-center rounded-[7px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 md:h-auto md:w-auto md:p-1.5 ${
                     view === "list"
                       ? "bg-surface-mid text-text-primary shadow-elevation-small"
                       : "text-text-faint hover:text-text-primary"
@@ -168,7 +168,7 @@ export default function TasksPage() {
             <button
               onClick={() => setShowArchived(!showArchived)}
               aria-pressed={showArchived}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-control text-[13px] font-medium transition-colors ${
+              className={`flex min-h-11 items-center gap-1.5 rounded-control px-3 text-[13px] font-medium transition-colors md:min-h-0 md:py-1.5 ${
                 showArchived
                   ? "bg-accent/10 text-accent"
                   : "bg-surface-raised text-text-muted hover:text-text-secondary"

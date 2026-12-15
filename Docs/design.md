@@ -924,7 +924,7 @@ The dashboard is **desktop-optimized**. Mobile support is **Phase 2**.
 
 ✅ **Keep component props simple** and semantic (variant, size, disabled, etc.).
 
-✅ **Test responsiveness** at 1440px viewport (desktop-first, mobile support is Phase 2).
+✅ **Test responsiveness** at 390px (phone tab bar, stacked pages) and 1440px (sidebar and the current columns).
 
 ### Don't
 
