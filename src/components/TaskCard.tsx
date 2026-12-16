@@ -144,9 +144,9 @@ export function TaskCard({
         {/* Actions — visible on hover / always on mobile */}
         <div
           className={[
-            "flex items-center gap-0.5 border-t border-[--border-subtle] pt-2.5",
+            "flex flex-wrap items-center gap-0.5 border-t border-[--border-subtle] pt-2.5",
             "transition duration-fast",
-            "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+            "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100",
             isActive && "opacity-100",
           ].join(" ")}
         >

@@ -555,7 +555,7 @@ export default function TimerPage() {
   }
 
   return (
-    <div className="flex w-full flex-col gap-10">
+    <div className="flex w-full flex-col gap-[var(--content-gap)]">
       {/* Above everything: an unresolved idle gap is the one thing on this page
           that makes the ledger wrong if ignored. Renders nothing when clean. */}
       <ErrorBoundary label="Idle time">
@@ -1154,7 +1154,7 @@ function FinishOverlay(props: {
                 <button
                   type="button"
                   onClick={() => props.onDeleteNote(note.id)}
-                  className="text-text-muted hover:text-error opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="text-text-muted opacity-100 transition-opacity hover:text-error md:opacity-0 md:group-hover:opacity-100"
                 >
                   <Trash size={12} />
                 </button>
@@ -1280,7 +1280,7 @@ function NoteRow({
     <div className="group rounded-lg p-3" style={{ background: "var(--surface-mid)", border: "1px solid var(--border-subtle)" }}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-[12px] text-text-primary"><span className="font-mono text-text-faint">{formatHMS(note.timestamp)}</span> — {note.text}</p>
-        <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        <div className="flex gap-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
           <button className="rounded-xs text-text-muted hover:text-text-primary focus-ring" onClick={() => { setDraft(note.text); setEditing(true); }} aria-label="Edit note"><PencilSimple size={13} /></button>
           <button className="rounded-xs text-text-muted hover:text-error focus-ring" onClick={() => onDelete(note.id)} aria-label="Delete note"><Trash size={13} /></button>
         </div>
@@ -1346,12 +1346,12 @@ function QuickPick({ tasks, projects, onStart }: { tasks: Task[]; projects: Proj
           const proj = projects.find((p) => p.id === t.projectId);
           return (
             <div key={t.id}>
-              <div className="group flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-surface-raised">
+              <div className="group flex flex-wrap items-center gap-2 px-4 py-3.5 transition-colors hover:bg-surface-raised sm:gap-4 sm:px-5">
                 <UrgencyDot urgency={t.urgency} />
-                <span className="flex-1 truncate text-[14px] text-text-primary">{t.title}</span>
+                <span className="min-w-0 flex-1 truncate text-[14px] text-text-primary">{t.title}</span>
                 {t.estimateMinutes && <span className="text-[11px] text-text-faint tabular-nums">{t.estimateMinutes}m</span>}
-                <span className="text-[12px] text-text-muted">{proj?.name}</span>
-                <button onClick={() => onStart(t)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium opacity-0 transition group-hover:opacity-100" style={{ background: "var(--accent)", color: "var(--accent-label, var(--text-primary))" }}><Lightning size={11} />Start</button>
+                <span className="hidden text-[12px] text-text-muted sm:inline">{proj?.name}</span>
+                <button onClick={() => onStart(t)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium opacity-100 transition md:opacity-0 md:group-hover:opacity-100" style={{ background: "var(--accent)", color: "var(--accent-label, var(--text-primary))" }}><Lightning size={11} />Start</button>
               </div>
               {i < tasks.length - 1 && <div className="mx-5 h-px" style={{ background: "var(--border-subtle)" }} />}
             </div>

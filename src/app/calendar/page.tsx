@@ -1161,7 +1161,7 @@ function DayView({
                     />
                   )}
                   <button
-                    className="absolute bottom-1 right-1 w-4 h-4 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="absolute bottom-1 right-1 flex h-4 w-4 items-center justify-center rounded-full opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100"
                     style={{
                       background: isDone ? "var(--success)" : "var(--surface-mid)",
                       transitionDuration: "var(--motion-fast)",
@@ -1642,7 +1642,7 @@ function EventPill({
       {ev.task.title}
 
       <button
-        className="absolute right-0.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+        className="absolute right-0.5 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded-full opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100"
         style={{
           background: isDone ? "var(--success)" : "var(--surface-mid)",
           transitionDuration: "var(--motion-fast)",

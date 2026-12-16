@@ -447,7 +447,7 @@ export default function Dashboard() {
                       </button>
                       <div className="flex-1 min-w-0 flex flex-col gap-1">
                         <p className={cn(
-                          "text-[14px] font-medium truncate text-text-primary transition duration-slow",
+                          "max-md:line-clamp-2 text-[14px] font-medium text-text-primary transition duration-slow md:truncate",
                           isCompleting && "text-text-muted line-through"
                         )}>
                           {task.title}
@@ -477,7 +477,7 @@ export default function Dashboard() {
                             e.stopPropagation();
                             void handleFocusTask(task);
                           }}
-                          className="opacity-0 group-hover:opacity-100 flex items-center gap-1 text-[12px] px-2 py-1 rounded-control bg-surface-raised text-text-muted hover:text-text-primary btn-interactive"
+                          className="btn-interactive flex items-center gap-1 rounded-control bg-surface-raised px-2 py-1 text-[12px] text-text-muted opacity-100 hover:text-text-primary md:opacity-0 md:group-hover:opacity-100"
                           style={{ transition: `opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out)` }}
                         >
                           <Timer size={12} />

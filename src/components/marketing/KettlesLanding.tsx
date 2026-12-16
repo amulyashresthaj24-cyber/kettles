@@ -335,7 +335,7 @@ export function KettlesLanding() {
       nav.classList.toggle("k-nav-solid", y > 16);
       if (menuOpenRef.current) {
         nav.classList.remove("k-nav-hide");
-      } else if (y > 420 && y > lastY + 4) nav.classList.add("k-nav-hide");
+      } else if (y > 420 && y > lastY + 4 && y - lastY < 280) nav.classList.add("k-nav-hide");
       else if (y < lastY - 4 || y < 420) nav.classList.remove("k-nav-hide");
       lastY = y;
     };
@@ -672,7 +672,7 @@ export function KettlesLanding() {
           <button
             type="button"
             aria-label="Close menu"
-            className="absolute inset-0 bg-black/55"
+            className="absolute inset-0 bg-black/90 backdrop-blur-md"
             onClick={() => setMenuOpen(false)}
           />
           <nav
@@ -703,7 +703,7 @@ export function KettlesLanding() {
 
       <main id="top">
         {/* ===================== HERO (Centered layout + flanking visual cards) ===================== */}
-        <section className="relative isolate z-10 mx-auto flex min-h-[100dvh] w-full max-w-[1240px] flex-col items-center justify-between overflow-x-clip px-6 pb-0 pt-[clamp(104px,13vh,146px)] text-center">
+        <section className="relative isolate z-10 mx-auto flex min-h-[100dvh] w-full max-w-[1240px] flex-col items-center justify-between px-6 pb-6xl pt-[clamp(104px,13vh,146px)] text-center">
           {/* Copy sits centred with the product cards banded underneath.
               Spacing beat inside the copy group stays uneven on purpose:
               headline and lede bind close, then a generous break to the CTA. */}
@@ -732,13 +732,12 @@ export function KettlesLanding() {
             </div>
           </div>
 
-          {/* Card band anchored to the hero bottom so the next section's
-              overlap stays consistent across viewport heights. */}
-          <div className="k-reveal relative z-10 mt-12 flex w-full justify-center">
+          {/* Cards stay fully painted. On large screens the pet sits in the
+              task card's empty lower half; on a phone it follows the stack
+              so it does not cover the analytics card. */}
+          <div className="k-reveal relative z-10 mt-12 flex w-full flex-col items-center">
             <HeroVisuals />
-            {/* Parked over the task card's empty lower half — on the right it
-                landed on the analytics card's billable figure. */}
-            <div className="pointer-events-none absolute bottom-4 left-[clamp(0rem,5vw,4.5rem)] z-20">
+            <div className="pointer-events-none relative z-20 mt-6 self-start lg:absolute lg:bottom-4 lg:left-[clamp(0rem,5vw,4.5rem)] lg:mt-0">
               <SteamMotif className="k-hero-steam pointer-events-none absolute -right-5 bottom-12 z-0 h-24 w-auto" />
               <LandingPet scale={0.58} className="pointer-events-auto relative z-10" />
             </div>

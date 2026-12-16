@@ -284,11 +284,11 @@ export default function ProjectsPage() {
                           </Badge>
                         )}
 
-                        {/* Client and Billable - Appear on Hover */}
+                        {/* Client and rate stay visible on touch. Desktop reveals them on hover. */}
                         {client && (
                           <Badge 
                             variant="raised" 
-                            className="max-w-full transition duration-base ease-out origin-left transform group-hover:opacity-100 group-hover:scale-100 opacity-0 scale-95 pointer-events-none"
+                            className="pointer-events-none max-w-full origin-left scale-100 opacity-100 transition duration-base ease-out md:scale-95 md:opacity-0 md:group-hover:scale-100 md:group-hover:opacity-100"
                           >
                             <span className="truncate">{client.name}</span>
                           </Badge>
@@ -296,7 +296,7 @@ export default function ProjectsPage() {
                         {project.billable && (
                           <Badge 
                             variant="accent" 
-                            className="transition duration-base ease-out origin-left transform group-hover:opacity-100 group-hover:scale-100 opacity-0 scale-95 pointer-events-none"
+                            className="pointer-events-none origin-left scale-100 opacity-100 transition duration-base ease-out md:scale-95 md:opacity-0 md:group-hover:scale-100 md:group-hover:opacity-100"
                           >
                             <CurrencyDollar size={11} />
                             {rate.dollarsPerHour > 0 ? formatHourlyRate(rate.dollarsPerHour) : "Billable"}

@@ -139,7 +139,7 @@ export function TaskList({
                     key={task.id}
                     onClick={() => handleStart(task.id)}
                     className={cn(
-                      "group flex items-center gap-3 px-4 py-3 transition hover:bg-surface-raised cursor-pointer",
+                      "group flex cursor-pointer flex-col items-stretch gap-sm px-4 py-3 transition hover:bg-surface-raised md:flex-row md:items-center md:gap-3",
                       !isLast && "border-b border-border-subtle",
                       (isCompleting || isReopening) && "task-row-completing"
                     )}
@@ -171,7 +171,7 @@ export function TaskList({
 
                       <span
                         className={cn(
-                          "text-[14px] font-medium truncate transition duration-slow",
+                          "max-md:line-clamp-2 text-[14px] font-medium transition duration-slow md:truncate",
                           isTaskDone
                             ? "text-text-muted line-through"
                             : "text-text-primary"
@@ -181,7 +181,7 @@ export function TaskList({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-md shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex flex-wrap items-center justify-end gap-sm md:shrink-0 md:gap-md" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center gap-xs">
                         {project && <ProjectTag project={project} />}
                         <ClientBadge client={client} />
