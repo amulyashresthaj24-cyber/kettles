@@ -3,6 +3,7 @@
 import { ArrowRight } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { formatDuration, formatHMS } from "@/lib/format";
+import { panelClass } from "@/components/ui/system";
 
 interface TaskFinishedStateProps {
   taskName: string;
@@ -126,8 +127,7 @@ export function TaskFinishedState({
 function SummaryItem({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div
-      className="min-w-0 rounded-lg px-4 py-3 text-left"
-      style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}
+      className={panelClass({ padding: "none", className: "min-w-0 px-4 py-3 text-left" })}
     >
       <dt className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-faint">{label}</dt>
       <dd className={`mt-1 truncate text-[15px] font-semibold text-text-primary ${mono ? "font-mono tabular-nums" : ""}`}>

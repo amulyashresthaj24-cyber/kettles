@@ -24,7 +24,11 @@ import { earningsCents, resolveHourlyRate } from "@/lib/rates";
 import { isTaskOnDay } from "@/lib/task-dates";
 import { AddTaskModal } from "./AddTaskModal";
 import { Button } from "@/components/ui/button";
+import { Metric, Panel, Stat } from "@/components/ui/panel";
+import { ui } from "@/components/ui/system";
 import { cn } from "@/lib/utils";
+import { groupBy, indexById } from "@/lib/collections";
+import { buildInvoiceLedger, describeInvoiceLedger } from "@/lib/invoice";
 import { PageLayout, PageHeader, PageContent } from "@/components/layout";
 import { BudgetAlerts } from "@/components/BudgetAlerts";
 import { ProjectMark } from "@/components/ProjectMark";
@@ -248,6 +252,21 @@ export default function Dashboard() {
     [sessionEarnings, weekSessions]
   );
 
+  const projectById = useMemo(() => indexById(projects), [projects]);
+  const clientById = useMemo(() => indexById(clients), [clients]);
+  const tasksByProject = useMemo(
+    () => groupBy(tasks, (task) => task.projectId ?? ""),
+    [tasks]
+  );
+  const activeProjects = useMemo(
+    () => projects.filter((proj) => !(proj.archived || proj.status === "archived")),
+    [projects]
+  );
+  const invoiceLedger = useMemo(
+    () => buildInvoiceLedger(sessions, projects, clients),
+    [sessions, projects, clients]
+  );
+
   const tasksDone = useMemo(
     () => tasks.filter((t) => t.status === "done").length,
     [tasks]
@@ -268,9 +287,7 @@ export default function Dashboard() {
 
   const activeSession = sessions.find((s) => s.id === activeSessionId);
   const activeTask = activeSession ? tasks.find((t) => t.id === activeSession.taskId) : null;
-  const activeProject = activeTask
-    ? projects.find((p) => p.id === activeTask.projectId)
-    : null;
+  const activeProject = activeTask?.projectId ? projectById.get(activeTask.projectId) ?? null : null;
 
   const appUsageSlices = useMemo(() => {
     const allowed = new Set(todaySessions.map((s) => s.id));
@@ -322,16 +339,32 @@ export default function Dashboard() {
             { icon: <CheckCircle size={16} className="text-accent opacity-75" aria-hidden />, label: "Tasks Done", value: String(tasksDone), sub: `${tasks.length} total` },
             { icon: <CurrencyDollar size={16} className="text-accent opacity-75" aria-hidden />, label: "Billable This Week", value: formatCurrency(weekEarnings), sub: "Across all clients" },
           ].map((card, i) => (
-            <StatCard
+            <Stat
               key={card.label}
               icon={card.icon}
               label={card.label}
               value={card.value}
-              sub={card.sub}
-              index={i + 1}
+              hint={card.sub}
+              className="animate-fade-up stagger card-interactive"
+              style={{ "--index": i + 1 } as React.CSSProperties}
             />
           ))}
         </div>
+
+        {invoiceLedger.totalSeconds > 0 && (
+          <Panel className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className={ui.eyebrow}>Ready to invoice</p>
+              <p className="mt-1 text-[22px] font-semibold tabular-nums tracking-[-0.03em] text-text-primary">
+                {formatCurrency(invoiceLedger.totalEarningsCents)}
+              </p>
+              <p className={cn(ui.body, "mt-1")}>{describeInvoiceLedger(invoiceLedger)}</p>
+            </div>
+            <Button asChild variant="primary" size="sm" className="shrink-0">
+              <Link href="/invoices">Open drafts</Link>
+            </Button>
+          </Panel>
+        )}
 
         {/* Budget alerts — renders nothing when every budget is healthy */}
         <BudgetAlerts />
@@ -339,8 +372,8 @@ export default function Dashboard() {
         {/* Active session banner */}
         {activeSession && activeTask && (
           <div
-            className="animate-fade-up stagger flex flex-col items-start gap-3 rounded-xl px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 animate-banner-glow"
-            style={{ background: "linear-gradient(135deg, var(--card-gradient-start) 0%, var(--card-gradient-mid) 100%)", "--index": 5 } as React.CSSProperties}
+            className={cn(ui.banner, "animate-fade-up stagger flex flex-col items-start gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 animate-banner-glow")}
+            style={{ "--index": 5 } as React.CSSProperties}
           >
             <div className="flex items-center gap-3">
               <span className="relative flex shrink-0">
@@ -374,8 +407,8 @@ export default function Dashboard() {
         >
 
           {/* Today's Tasks */}
-          <section className="rounded-lg flex flex-col overflow-hidden" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
-            <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+          <Panel as="section" padding="none" className="flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <h2 className="text-[15px] font-semibold text-text-primary">
                   Today&apos;s Tasks
@@ -416,7 +449,7 @@ export default function Dashboard() {
               )}
 
               {todayTasks.map((task, i) => {
-                const proj = projects.find((p) => p.id === task.projectId);
+                const proj = task.projectId ? projectById.get(task.projectId) : undefined;
                 const isCompleting = completingTasks[task.id];
                 return (
                   <div
@@ -501,7 +534,7 @@ export default function Dashboard() {
                     Completed ({doneTasks.length})
                   </div>
                   {doneTasks.slice(0, 3).map((task, i) => {
-                    const proj = projects.find((p) => p.id === task.projectId);
+                    const proj = task.projectId ? projectById.get(task.projectId) : undefined;
                     const isReopening = reopeningTasks[task.id];
                     return (
                       <div key={task.id} className={cn(isReopening && "opacity-50 transition-opacity duration-slow")}>
@@ -556,7 +589,7 @@ export default function Dashboard() {
                 <CaretRight size={14} aria-hidden />
               </Link>
             </div>
-          </section>
+          </Panel>
 
           {/* Right column */}
           <div className="flex flex-col gap-4">
@@ -577,7 +610,7 @@ export default function Dashboard() {
             )}
 
             {/* Quick actions */}
-            <section className="rounded-lg p-5 flex flex-col gap-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+            <Panel className="flex flex-col gap-3">
               <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-faint">
                 Quick Actions
               </h2>
@@ -593,6 +626,11 @@ export default function Dashboard() {
                   href="/timer"
                 />
                 <QuickAction
+                  icon={<CurrencyDollar size={15} aria-hidden />}
+                  label="Invoice drafts"
+                  href="/invoices"
+                />
+                <QuickAction
                   icon={<CalendarIcon size={15} aria-hidden />}
                   label="View Reports"
                   href="/report"
@@ -603,10 +641,10 @@ export default function Dashboard() {
                   href="/projects"
                 />
               </div>
-            </section>
+            </Panel>
 
             {/* Project breakdown */}
-            <section className="rounded-lg p-5 flex flex-col gap-4" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+            <Panel className="flex flex-col gap-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-faint">
                   Projects
@@ -619,13 +657,11 @@ export default function Dashboard() {
                 </Link>
               </div>
               <div className="flex flex-col gap-3">
-                {projects.filter((proj) => !(proj.archived || proj.status === "archived")).map((proj) => {
-                  const projTasks = tasks.filter((t) => t.projectId === proj.id);
+                {activeProjects.map((proj) => {
+                  const projTasks = tasksByProject.get(proj.id) ?? [];
                   const done = projTasks.filter((t) => t.status === "done").length;
                   const pct = projTasks.length > 0 ? (done / projTasks.length) * 100 : 0;
-                  const client = proj.clientId
-                    ? clients.find((c) => c.id === proj.clientId)
-                    : undefined;
+                  const client = proj.clientId ? clientById.get(proj.clientId) : undefined;
                   return (
                     <div key={proj.id} className="flex flex-col gap-1.5">
                       <div className="flex items-center justify-between">
@@ -666,7 +702,7 @@ export default function Dashboard() {
                   </div>
                 )}
               </div>
-            </section>
+            </Panel>
           </div>
         </div>
         </PageContent>
@@ -698,7 +734,7 @@ function TodayWorkLogCard({
     : `${draftCount} draft${draftCount === 1 ? "" : "s"} need confirmation before they count.`;
 
   return (
-    <section className="rounded-lg p-5 flex flex-col gap-4" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+    <Panel className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-faint">
@@ -717,80 +753,22 @@ function TodayWorkLogCard({
       </div>
 
       <div className="grid grid-cols-3 gap-2">
-        <WorkLogMiniStat label="Confirmed" value={String(confirmedCount)} />
-        <WorkLogMiniStat label="Drafts" value={String(draftCount)} />
-        <WorkLogMiniStat label="Billable" value={formatCurrency(billableCents)} />
+        <Metric label="Confirmed" value={String(confirmedCount)} />
+        <Metric label="Drafts" value={String(draftCount)} />
+        <Metric label="Billable" value={formatCurrency(billableCents)} />
       </div>
 
       <div className="flex items-center gap-2">
         {draftCount > 0 && (
-          <Link
-            href="/timer"
-            className="btn-interactive flex h-8 items-center justify-center rounded-lg px-3 text-[12px] font-medium"
-            style={{ background: "var(--accent)", color: "var(--accent-label, var(--text-primary))" }}
-          >
-            Review drafts
-          </Link>
+          <Button asChild variant="primary" size="sm">
+            <Link href="/timer">Review drafts</Link>
+          </Button>
         )}
-        <Link
-          href="/report"
-          className="btn-interactive flex h-8 items-center justify-center rounded-lg px-3 text-[12px] font-medium bg-surface-mid text-text-secondary hover:text-text-primary"
-        >
-          View report
-        </Link>
+        <Button asChild variant="secondary" size="sm">
+          <Link href="/report">View report</Link>
+        </Button>
       </div>
-    </section>
-  );
-}
-
-function WorkLogMiniStat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 rounded-md px-3 py-2" style={{ background: "var(--surface-mid)" }}>
-      <p className="truncate text-[11px] text-text-faint">{label}</p>
-      <p className="mt-1 truncate text-[13px] font-semibold tabular-nums text-text-primary">{value}</p>
-    </div>
-  );
-}
-
-function StatCard({
-  icon,
-  label,
-  value,
-  sub,
-  index = 0,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  sub: string;
-  index?: number;
-}) {
-  return (
-    <div
-      className="rounded-lg p-5 flex flex-col gap-2.5 relative animate-fade-up stagger card-interactive"
-      style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)", "--index": index } as React.CSSProperties}
-    >
-      <div
-        className="absolute top-4 right-4 p-1.5 rounded-[7px]"
-        style={{ background: "var(--accent-dim)" }}
-      >
-        {icon}
-      </div>
-      <div className="flex flex-col gap-1 pr-10">
-        <span
-          className="text-[18px] font-semibold leading-none tracking-[-0.03em] sm:text-[22px]"
-          style={{ color: "var(--text-primary)" }}
-        >
-          {value}
-        </span>
-        <span className="text-[12px] font-medium" style={{ color: "var(--text-secondary)" }}>
-          {label}
-        </span>
-      </div>
-      <span className="text-[11px]" style={{ color: "var(--text-faint)" }}>
-        {sub}
-      </span>
-    </div>
+    </Panel>
   );
 }
 
@@ -805,8 +783,7 @@ function QuickAction({
   href?: string;
   onClick?: () => void;
 }) {
-  const cls =
-    "btn-interactive flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium w-full text-left bg-surface-mid text-text-secondary hover:text-text-primary hover:bg-surface";
+  const cls = ui.rowAction;
 
   if (href) {
     return (

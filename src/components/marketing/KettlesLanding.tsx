@@ -1052,7 +1052,7 @@ export function KettlesLanding() {
                     <div>
                       <h4 className="text-[14px] font-semibold text-[var(--k-ink)] tracking-tight">Task-linked by default</h4>
                       <p className="text-[12px] text-[var(--k-muted)] mt-1.5 leading-relaxed max-w-[200px]">
-                        Every brew attaches to a task, so the weekly report is ready to bill without reconstruction.
+                        Every brew attaches to a task. Copy a client invoice draft when the hours are ready to send.
                       </p>
                     </div>
                   </div>

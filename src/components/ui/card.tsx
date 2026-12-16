@@ -1,18 +1,22 @@
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
+import { panelClass, ui } from "@/components/ui/system";
 
 const Card = React.forwardRef<
   HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement> & { variant?: "default" | "raised" }
+  React.HTMLAttributes<HTMLDivElement> & {
+    variant?: "default" | "raised" | "inset" | "interactive";
+  }
 >(({ className, variant = "default", ...props }, ref) => (
   <div
     ref={ref}
-    className={cn(
-      "rounded-xl p-lg font-sans text-text-primary",
-      variant === "raised" ? "bg-surface-raised" : "bg-surface",
-      className
-    )}
+    className={panelClass({
+      padding: "lg",
+      tone: variant === "inset" ? "inset" : variant === "default" ? "flat" : "default",
+      interactive: variant === "interactive",
+      className: cn("font-sans", className),
+    })}
     {...props}
   />
 ));
@@ -37,7 +41,7 @@ const CardTitle = React.forwardRef<
   <h3
     ref={ref}
     className={cn(
-      "text-[24px] font-semibold leading-[1.4] tracking-[-0.01em]",
+      ui.sectionTitle,
       className
     )}
     {...props}
@@ -51,7 +55,7 @@ const CardDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <p
     ref={ref}
-    className={cn("text-[16px] text-text-secondary leading-[1.5]", className)}
+    className={cn(ui.body, className)}
     {...props}
   />
 ));

@@ -11,6 +11,7 @@ import {
   DotsThreeOutline,
   FolderOpen,
   Gear,
+  Receipt,
   MagnifyingGlass,
   Moon,
   SignOut,
@@ -32,6 +33,7 @@ const TABS = [
 const MORE = [
   { href: "/calendar", label: "Calendar", Icon: CalendarBlank },
   { href: "/reminders", label: "Reminders", Icon: Bell },
+  { href: "/invoices", label: "Invoices", Icon: Receipt },
   { href: "/projects", label: "Projects", Icon: FolderOpen },
   { href: "/settings", label: "Settings", Icon: Gear },
 ] as const;

@@ -9,6 +9,7 @@ import { UrgencyDot } from "./UrgencyDot";
 import { ProjectTag } from "./ProjectTag";
 import { ClientBadge } from "./ClientBadge";
 import { Button } from "./ui/button";
+import { panelClass } from "./ui/system";
 import { Select } from "./ui/select";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 
@@ -67,7 +68,7 @@ export function TaskArchive({ tasks }: { tasks: Task[] }) {
 
   if (tasks.length === 0) {
     return (
-      <div className="flex min-h-[40vh] flex-col items-center justify-center gap-4 rounded-lg p-2xl text-center" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+      <div className={panelClass({ padding: "2xl", className: "flex min-h-[40vh] flex-col items-center justify-center gap-4 text-center" })}>
         <div className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "var(--border-subtle)" }}>
           <CalendarBlank size={22} className="text-text-faint" />
         </div>
@@ -85,7 +86,7 @@ export function TaskArchive({ tasks }: { tasks: Task[] }) {
     <>
       <div className="flex flex-col gap-xl">
       {/* Archive Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-lg" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+      <div className={panelClass({ padding: "lg", className: "flex flex-col justify-between gap-4 sm:flex-row sm:items-center" })}>
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-accent/10 flex items-center justify-center shrink-0">
             <CheckCircle size={17} className="text-accent" />
@@ -127,7 +128,7 @@ export function TaskArchive({ tasks }: { tasks: Task[] }) {
       </div>
 
       {/* Archive Table */}
-      <div className="rounded-lg overflow-hidden" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+      <div className={panelClass({ padding: "none", className: "overflow-hidden" })}>
         {/* Table Header */}
         <div className="hidden grid-cols-[1fr_120px_100px_140px_120px_100px] gap-4 border-b px-4 py-3 text-xs font-medium uppercase tracking-wider text-text-faint md:grid" style={{ borderColor: "var(--border-subtle)", background: "var(--surface-mid)" }}>
           <span>Task</span>

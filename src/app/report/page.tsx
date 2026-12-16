@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   CheckCircle,
   Clock,
   CurrencyDollar,
   Download,
   Plus,
+  Receipt,
   Robot,
   ShareNetwork,
   Target,
@@ -256,6 +258,12 @@ export default function ReportPage() {
           title="Reports"
           action={
             <>
+              <Button asChild size="sm" variant="secondary" className="gap-1.5">
+                <Link href="/invoices">
+                  <Receipt size={14} />
+                  Invoice
+                </Link>
+              </Button>
               <Button size="sm" variant="secondary" className="gap-1.5" onClick={handleShare}>
                 <ShareNetwork size={14} />
                 Share

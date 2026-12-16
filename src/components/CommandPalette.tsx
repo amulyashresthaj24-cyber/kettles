@@ -8,6 +8,7 @@ import {
   CheckSquare,
   Timer,
   ChartBar,
+  Receipt,
   SquaresFour,
   ArrowRight,
 } from "@/components/ui/icon";
@@ -95,6 +96,13 @@ export function CommandPalette({
       label: "Go to Report",
       icon: <ChartBar size={15} />,
       action: () => { onClose(); router.push("/report"); },
+    },
+    {
+      id: "nav-invoices",
+      group: "Navigate",
+      label: "Go to Invoices",
+      icon: <Receipt size={15} />,
+      action: () => { onClose(); router.push("/invoices"); },
     },
   ], [onClose, onNewTask, onNewProject, router]);
 

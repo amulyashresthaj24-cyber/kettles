@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
+import { panelClass } from "@/components/ui/system";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -180,8 +181,10 @@ function RemindersContent() {
         <div className="flex flex-col gap-lg">
           {/* Master switch */}
           <section
-            className="rounded-xl p-md border flex flex-col gap-md sm:flex-row sm:items-center sm:justify-between"
-            style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}
+            className={panelClass({
+              padding: "md",
+              className: "flex flex-col gap-md sm:flex-row sm:items-center sm:justify-between",
+            })}
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 shrink-0">
@@ -221,8 +224,7 @@ function RemindersContent() {
             <div className="flex flex-col gap-lg min-w-0">
               {/* New reminder composer */}
               <section
-                className="rounded-xl p-xl border"
-                style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}
+                className={panelClass()}
               >
                 <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">
                   New reminder
@@ -288,8 +290,7 @@ function RemindersContent() {
 
               {/* Break reminders (interval-based, tied to focus sessions) */}
               <section
-                className="rounded-xl p-xl border"
-                style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}
+                className={panelClass()}
               >
                 <div className="flex items-start gap-3 mb-md">
                   <Checkbox
@@ -337,8 +338,7 @@ function RemindersContent() {
 
             {/* Reminder list */}
             <section
-              className="rounded-xl p-xl border min-w-0"
-              style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}
+              className={panelClass({ className: "min-w-0" })}
             >
               <div className="flex items-center justify-between mb-lg">
                 <div>

@@ -9,6 +9,7 @@ import {
   CheckSquare,
   Timer,
   ChartBar,
+  Receipt,
   FolderOpen,
   CalendarBlank,
   Plus,
@@ -39,6 +40,7 @@ const NAV = [
   { href: "/timer",     label: "Timer",     Icon: Timer },
   { href: "/reminders", label: "Reminders", Icon: Bell },
   { href: "/report",    label: "Report",    Icon: ChartBar },
+  { href: "/invoices",  label: "Invoices",  Icon: Receipt },
   { href: "/projects",  label: "Projects",  Icon: FolderOpen },
   { href: "/settings",  label: "Settings",  Icon: Gear },
 ];

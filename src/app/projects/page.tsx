@@ -16,6 +16,7 @@ import {
 import { useApp } from "@/lib/store-supabase";
 import { formatHourlyRate, resolveHourlyRate } from "@/lib/rates";
 import { cn } from "@/lib/utils";
+import { panelClass } from "@/components/ui/system";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -147,7 +148,7 @@ export default function ProjectsPage() {
       />
 
       <PageContent>
-        <section className="flex flex-col gap-md rounded-lg p-lg" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+        <section className={panelClass({ padding: "lg", className: "flex flex-col gap-md" })}>
         <div className="flex flex-col gap-md lg:flex-row lg:items-center">
           <div className="relative flex-1">
             <MagnifyingGlass
@@ -201,7 +202,7 @@ export default function ProjectsPage() {
         </div>
       </section>
 
-      <section className="flex flex-col overflow-hidden rounded-lg" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+      <section className={panelClass({ padding: "none", className: "flex flex-col overflow-hidden" })}>
         {/* Projects are not persisted locally, so without this gate a cold load
             flashes "No projects yet" at users who have plenty. */}
         {!initialLoadComplete ? (

@@ -56,6 +56,7 @@
 /timer              → Pomodoro timer + session history
 /reminders          → reminder agent
 /report             → time tracking analytics + export/share
+/invoices           → unbilled time grouped into a client invoice draft
 /calendar           → 7/14-day calendar view
 /settings           → preferences, desktop, pet
 /share?token=       → public read-only shared report
