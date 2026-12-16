@@ -62,7 +62,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // and are not auth-guarded. Keep this list in sync with src/app/(marketing).
   const isLandingPage = pathname === "/";
   const isLegalPage = pathname ? pathname.startsWith("/legal") : false;
-  const isMarketingPage = isLandingPage || isLegalPage;
+  const isMarketingPage =
+    isLandingPage ||
+    isLegalPage ||
+    pathname === "/features" ||
+    pathname === "/pricing";
   const isSharePage = pathname ? pathname.startsWith("/share") : false;
   const analog = useAnalog();
   useEffect(() => {

@@ -76,7 +76,6 @@
   letter-spacing: -0.011em;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  overflow-x: clip;
 }
 
 .kettles ::selection { background: var(--k-accent); color: #fff; }
@@ -127,10 +126,18 @@
 
 
 
-.k-reveal { opacity: 0; filter: blur(12px); transform: scale(1.08); transition: opacity 1.2s cubic-bezier(0.16, 1, 0.3, 1), transform 1.2s cubic-bezier(0.16, 1, 0.3, 1), filter 1.2s cubic-bezier(0.16, 1, 0.3, 1); }
-.k-reveal.k-in { opacity: 1; filter: blur(0px); transform: scale(1); }
-.k-stagger > * { opacity: 0; filter: blur(12px); transform: scale(1.08); transition: opacity 1.2s cubic-bezier(0.16, 1, 0.3, 1), transform 1.2s cubic-bezier(0.16, 1, 0.3, 1), filter 1.2s cubic-bezier(0.16, 1, 0.3, 1); transition-delay: calc(var(--i, 0) * 100ms); }
-.k-stagger.k-in > * { opacity: 1; filter: blur(0px); transform: scale(1); }
+.kettles [id] { scroll-margin-top: 88px; }
+.k-reveal { opacity: 0; transform: translateY(14px); transition: opacity .7s var(--k-ease), transform .7s var(--k-ease); }
+.k-reveal.k-in { opacity: 1; transform: none; }
+.k-stagger > * { opacity: 0; transform: translateY(14px); transition: opacity .7s var(--k-ease), transform .7s var(--k-ease); transition-delay: calc(var(--i, 0) * 80ms); }
+.k-stagger.k-in > * { opacity: 1; transform: none; }
+@media (scripting: none) {
+  .k-reveal, .k-stagger > * { opacity: 1; transform: none; }
+}
+.k-studio-mark {
+  color: var(--k-ink);
+  opacity: 0.08;
+}
 
 /* ---------- tactile press + magnetic ---------- */
 .k-press { transition: transform .12s var(--k-ease), box-shadow .24s var(--k-ease), background .2s var(--k-ease), border-color .2s var(--k-ease); }
@@ -779,11 +786,12 @@ button.landing-pet { cursor: pointer; }
 }
 /* the giant KETTLES wordmark: white+overlay vanishes on white. Make it a
    faint embossed brand-blue watermark instead. */
-[data-theme="light"] .kettles #k-footer-big-text {
+[data-theme="light"] .kettles #k-footer-big-text,
+[data-theme="light"] .kettles .k-studio-mark {
   color: var(--k-accent);
   mix-blend-mode: normal;
-  opacity: 0.1;
-  text-shadow: 0 1px 0 rgba(255,255,255,0.6);
+  opacity: 0.12;
+  text-shadow: none;
   filter: none;
 }
 
