@@ -21,6 +21,7 @@ import {
   EyeSlash,
   Fire,
   Globe,
+  List,
   Lock,
   LockKey,
   Plus,
@@ -40,6 +41,14 @@ import "./landing.css";
    effect (CSS + tiny JS only, no animation library). Tokens live in landing.css
    under .kettles so the app theme is untouched.
    ========================================================================== */
+
+const NAV_LINKS = [
+  ["Features", "#features"],
+  ["How it works", "#how"],
+  ["Reviews", "#reviews"],
+  ["Pricing", "#pricing"],
+  ["FAQ", "#faq"],
+] as const;
 
 const DOT: Record<string, string> = {
   c1: "var(--k-c1)",
@@ -218,7 +227,7 @@ function EmailCapture() {
         </div>
         <button
           type="submit"
-          className="k-press inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[var(--k-accent)] px-6 text-[15px] font-medium text-white shadow-[0_14px_30px_-14px_rgba(0,102,255,0.55)] hover:bg-[var(--k-accent-h)] hover:-translate-y-0.5 transition-transform"
+          className="k-press inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--k-accent)] px-6 text-[15px] font-medium text-white shadow-[0_14px_30px_-14px_rgba(0,102,255,0.55)] transition-transform hover:-translate-y-0.5 hover:bg-[var(--k-accent-h)] sm:w-auto"
         >
           {state === "loading" ? (
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
@@ -240,6 +249,23 @@ function EmailCapture() {
 export function KettlesLanding() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [faqOpen, setFaqOpen] = useState<number | null>(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuOpenRef = useRef(false);
+  menuOpenRef.current = menuOpen;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -307,7 +333,9 @@ export function KettlesLanding() {
       const y = scrollY;
       if (!nav) return;
       nav.classList.toggle("k-nav-solid", y > 16);
-      if (y > 420 && y > lastY + 4) nav.classList.add("k-nav-hide");
+      if (menuOpenRef.current) {
+        nav.classList.remove("k-nav-hide");
+      } else if (y > 420 && y > lastY + 4) nav.classList.add("k-nav-hide");
       else if (y < lastY - 4 || y < 420) nav.classList.remove("k-nav-hide");
       lastY = y;
     };
@@ -558,11 +586,12 @@ export function KettlesLanding() {
       {/* ===================== NAV ===================== */}
       <header
         id="k-nav"
-        className="fixed top-0 left-1/2 -translate-x-1/2 z-50 transition-transform duration-300 ease-[var(--k-ease)] [&.k-nav-hide]:-translate-y-[110%] w-full md:w-auto px-4 md:px-0 pt-0 md:pt-0"
+        className="pointer-events-none fixed inset-x-0 top-0 z-[80] flex justify-center px-3 transition-transform duration-300 ease-[var(--k-ease)] [&.k-nav-hide]:-translate-y-[110%] md:px-0"
       >
         {/* Nav pill stays dark in both themes — a deliberate high-contrast
-            floating bar over the light page (see design ref). */}
-        <div className="relative mx-auto bg-[var(--k-nav-surface)] text-white h-[58px] rounded-b-2xl md:rounded-b-[24px] flex items-center justify-between px-6 gap-8 shadow-[0_12px_30px_-10px_rgba(0,0,0,0.45)] border-x border-b border-white/15 md:min-w-[720px] lg:min-w-[840px]">
+            floating bar over the light page (see design ref).
+            Centred without a translate so a fixed menu is not trapped inside it. */}
+        <div className="pointer-events-auto relative flex h-[58px] w-full items-center justify-between gap-3 rounded-b-2xl border-x border-b border-white/15 bg-[var(--k-nav-surface)] px-4 text-white shadow-[0_12px_30px_-10px_rgba(0,0,0,0.45)] md:w-auto md:min-w-[720px] md:gap-8 md:rounded-b-[24px] md:px-6 lg:min-w-[840px]">
           {/* Left inverse corner */}
           <div
             className="hidden md:block w-6 h-6 absolute top-0 right-full pointer-events-none"
@@ -576,40 +605,49 @@ export function KettlesLanding() {
           />
 
           {/* Logo / Link */}
-          <Link href="#top" aria-label="Kettles home" className="group inline-flex items-center">
-            <Wordmark className="h-[42px] w-auto text-white" />
+          <Link href="#top" aria-label="Kettles home" className="inline-flex min-w-0 shrink items-center">
+            <Wordmark className="h-9 w-auto max-w-[34vw] text-white sm:h-[42px] sm:max-w-none" />
           </Link>
 
           {/* Navigation Links */}
           <nav className="hidden items-center gap-1.5 md:flex" aria-label="Primary">
-            {[
-              ["Features", "#features"],
-              ["How it works", "#how"],
-              ["Reviews", "#reviews"],
-              ["Pricing", "#pricing"],
-              ["FAQ", "#faq"],
-            ].map(([l, h]) => (
-              <Link 
-                key={h} 
-                href={h} 
-                className="px-3 py-1.5 text-[14px] font-medium text-neutral-400 hover:text-white transition-colors duration-200 rounded-md hover:bg-white/5 active:scale-95"
+            {NAV_LINKS.map(([label, href]) => (
+              <Link
+                key={href}
+                href={href}
+                className="rounded-md px-3 py-1.5 text-[14px] font-medium text-neutral-400 transition-colors duration-200 hover:bg-white/5 hover:text-white active:scale-95"
               >
-                {l}
+                {label}
               </Link>
             ))}
           </nav>
 
-          {/* Actions / Buttons */}
-          <div className="flex items-center gap-4">
+          {/* Actions / Buttons — primary stays on the end at every width */}
+          <div className="flex shrink-0 items-center gap-sm sm:gap-lg">
             <Link
               href="/auth"
-              className="hidden text-[14px] font-medium text-neutral-400 hover:text-white transition-colors sm:block"
+              className="hidden text-[14px] font-medium text-neutral-400 transition-colors hover:text-white sm:block"
             >
               Sign in
             </Link>
+            <button
+              type="button"
+              className="grid h-9 w-9 place-items-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white md:hidden"
+              aria-expanded={menuOpen}
+              aria-controls="k-nav-menu"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              onClick={() => {
+                setMenuOpen((open) => {
+                  if (!open) document.getElementById("k-nav")?.classList.remove("k-nav-hide");
+                  return !open;
+                });
+              }}
+            >
+              {menuOpen ? <X size={18} weight="bold" /> : <List size={18} weight="bold" />}
+            </button>
             <Link
               href="/auth"
-              className="bg-white text-black font-semibold rounded-full px-4 py-2 text-[13px] flex items-center gap-1.5 hover:bg-neutral-100 active:scale-95 transition-all shadow-sm shrink-0"
+              className="group flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-2 text-[13px] font-semibold text-black shadow-sm transition-colors hover:bg-neutral-100 active:scale-95 sm:px-4"
             >
               <span>Use now</span>
               <svg
@@ -628,6 +666,40 @@ export function KettlesLanding() {
           </div>
         </div>
       </header>
+
+      {menuOpen && (
+        <div className="fixed inset-0 z-[70] md:hidden">
+          <button
+            type="button"
+            aria-label="Close menu"
+            className="absolute inset-0 bg-black/55"
+            onClick={() => setMenuOpen(false)}
+          />
+          <nav
+            id="k-nav-menu"
+            aria-label="Sections"
+            className="absolute inset-x-3 top-[4.5rem] flex flex-col gap-1 rounded-2xl border border-[var(--k-line)] bg-[var(--k-card)] p-2 shadow-elevation-3"
+          >
+            {NAV_LINKS.map(([label, href]) => (
+              <Link
+                key={href}
+                href={href}
+                onClick={() => setMenuOpen(false)}
+                className="flex min-h-11 items-center rounded-xl px-3 text-[15px] font-medium text-[var(--k-ink)] transition-colors hover:bg-[var(--k-surface-soft)]"
+              >
+                {label}
+              </Link>
+            ))}
+            <Link
+              href="/auth"
+              onClick={() => setMenuOpen(false)}
+              className="flex min-h-11 items-center rounded-xl px-3 text-[15px] font-medium text-[var(--k-ink)] transition-colors hover:bg-[var(--k-surface-soft)] sm:hidden"
+            >
+              Sign in
+            </Link>
+          </nav>
+        </div>
+      )}
 
       <main id="top">
         {/* ===================== HERO (Centered layout + flanking visual cards) ===================== */}
@@ -674,7 +746,7 @@ export function KettlesLanding() {
         </section>
 
         {/* ===================== HOW IT WORKS (Bento Grid) ===================== */}
-        <section id="how" className="relative z-20 -mt-10 k-section bg-[var(--k-bg)] border-t border-[var(--k-line)]">
+        <section id="how" className="k-section relative border-t border-[var(--k-line)] bg-[var(--k-bg)]">
           <div className="mx-auto max-w-[1180px] px-6">
             <div className="k-reveal mb-12 max-w-[46ch] text-left">
               <h2 className="k-h2">Three steps. One honest record.</h2>
@@ -840,7 +912,7 @@ export function KettlesLanding() {
                 Your kettle stays warm while you work, whistles when a brew is done, and wanders off when you go cold. Keep your streak. Keep the kettle on.
               </p>
             </div>
-            <div className="mt-14 grid grid-cols-1 gap-[18px] lg:grid-cols-12">
+            <div className="mt-14 grid grid-cols-1 gap-xl lg:grid-cols-12">
               {/* focal */}
               <article className="group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-[var(--k-line)] bg-[var(--k-card)] p-10 lg:col-span-6 lg:row-span-2 lg:min-h-[420px]">
                 <div className="flex flex-1 items-center justify-center py-6">
@@ -1123,7 +1195,7 @@ export function KettlesLanding() {
             </div>
 
             {/* Navigation Link Columns — only real in-page / app destinations */}
-            <div className="lg:col-span-8 grid grid-cols-2 md:grid-cols-3 gap-8">
+            <div className="grid grid-cols-2 gap-8 lg:col-span-8 lg:grid-cols-4">
               {[
                 ["Product", [["Features", "#features"], ["How it works", "#how"], ["Pricing", "#pricing"], ["Download", "#download"]]],
                 ["Explore", [["Reviews", "#reviews"], ["FAQ", "#faq"], ["Security", "#security"], ["Companion", "#desktop-pet"]]],

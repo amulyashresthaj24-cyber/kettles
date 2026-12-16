@@ -1,8 +1,9 @@
 "use client";
 
 import { useAnalog } from "@/lib/use-analog";
-import { useState, useEffect, useRef } from "react";
+import { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 import { PROJECT_COLORS, PROJECT_ICONS, projectTint, getProjectColor, resolveProjectIcon } from "@/lib/constants";
 import { AppIcon, type IconName } from "@/components/ui/icon";
 import { UploadSimple, X } from "@/components/ui/icon";
@@ -27,23 +28,15 @@ export function ProjectIconPicker({
   onLogoClear,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLButtonElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const analog = useAnalog();
   const displayColor = getProjectColor(color, analog);
 
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
   return (
-    <div className="relative" ref={ref}>
+    <div>
       <button
+        ref={anchorRef}
         type="button"
         onClick={() => setOpen((p) => !p)}
         title="Change logo, icon, and color"
@@ -62,10 +55,15 @@ export function ProjectIconPicker({
         )}
       </button>
 
-      {open && (
-        <div
-          className="absolute left-0 top-[calc(100%+8px)] z-dropdown w-[288px] rounded-lg border border-border-subtle bg-surface-raised shadow-elevation-2 animate-dropdown-in overflow-hidden"
-        >
+      <AnchoredOverlay
+        open={open}
+        anchorRef={anchorRef}
+        onClose={() => setOpen(false)}
+        prefer="bottom"
+        minWidth={288}
+        maxHeight={420}
+        padded={false}
+      >
           <div className="px-3 pt-3 pb-2">
             <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.07em] text-text-faint">
               Color
@@ -167,8 +165,7 @@ export function ProjectIconPicker({
               })}
             </div>
           </div>
-        </div>
-      )}
+      </AnchoredOverlay>
     </div>
   );
 }

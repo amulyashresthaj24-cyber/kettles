@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { CaretLeft, CaretRight, CalendarBlank } from "@/components/ui/icon";
 import { toLocalDateString } from "@/lib/billed";
+import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -22,7 +23,7 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
   const [currentMonth, setCurrentMonth] = useState(
     new Date(new Date().getFullYear(), new Date().getMonth(), 1)
   );
-  const ref = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLButtonElement>(null);
 
   const selectedDate = value
     ? (() => {
@@ -44,17 +45,6 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
       }
     }
   }, [open, value]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
 
   function getDaysInMonth(date: Date) {
     return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
@@ -96,8 +86,9 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
     : "";
 
   return (
-    <div className="relative z-dropdown" ref={ref}>
+    <div>
       <button
+        ref={anchorRef}
         type="button"
         onClick={(e) => {
           e.stopPropagation();
@@ -109,14 +100,16 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
         <span>{displayValue || placeholder}</span>
       </button>
 
-      {open && (
-        <div
-          className="absolute bottom-full mb-2 left-0 bg-surface-raised border border-border rounded-lg shadow-elevation-2 z-10 p-4 w-80 pointer-events-auto"
-          style={{
-            background: "var(--surface-raised)",
-            borderColor: "var(--border-subtle)",
-          }}
-        >
+      <AnchoredOverlay
+        open={open}
+        anchorRef={anchorRef}
+        onClose={() => setOpen(false)}
+        prefer="top"
+        minWidth={288}
+        maxHeight={360}
+        padded={false}
+        className="p-4"
+      >
           {/* Header */}
           <div className="flex items-center justify-between mb-4">
             <button
@@ -197,8 +190,7 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
               Clear
             </button>
           )}
-        </div>
-      )}
+      </AnchoredOverlay>
     </div>
   );
 }

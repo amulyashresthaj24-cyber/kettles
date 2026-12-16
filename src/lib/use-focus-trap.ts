@@ -5,6 +5,51 @@ import * as React from "react";
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+function isVisible(el: HTMLElement): boolean {
+  if (el === document.activeElement) return true;
+  // position:fixed menus report a null offsetParent, so a portaled list
+  // would otherwise drop out of the tab cycle.
+  if (el.closest("[data-anchored-overlay]")) return el.getClientRects().length > 0;
+  return el.offsetParent !== null;
+}
+
+/** Menus portaled to body still belong to the dialog that opened them. */
+function overlaysFor(container: HTMLElement): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>("[data-anchored-overlay]")).filter(
+    (overlay) => {
+      const anchorId = overlay.getAttribute("data-anchor-id");
+      if (!anchorId) return false;
+      const anchor = document.querySelector(`[data-overlay-anchor="${CSS.escape(anchorId)}"]`);
+      return !!anchor && container.contains(anchor);
+    }
+  );
+}
+
+function isInsideTrap(container: HTMLElement, node: Node | null): boolean {
+  if (!node) return false;
+  if (container.contains(node)) return true;
+  const host = node instanceof Element ? node : node.parentElement;
+  const overlay = host?.closest("[data-anchored-overlay]");
+  if (!overlay) return false;
+  return overlaysFor(container).includes(overlay as HTMLElement);
+}
+
+function focusableItems(container: HTMLElement): HTMLElement[] {
+  const items = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(isVisible);
+  for (const overlay of overlaysFor(container)) {
+    const anchorId = overlay.getAttribute("data-anchor-id");
+    const anchor = anchorId
+      ? document.querySelector(`[data-overlay-anchor="${CSS.escape(anchorId)}"]`)
+      : null;
+    const extra = Array.from(overlay.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(isVisible);
+    const index = anchor
+      ? items.findIndex((el) => el === anchor || anchor.contains(el))
+      : -1;
+    items.splice(index === -1 ? items.length : index + 1, 0, ...extra);
+  }
+  return items;
+}
+
 interface FocusTrapOptions {
   /** Usually the dialog's `open` flag. */
   active: boolean;
@@ -64,9 +109,7 @@ export function useFocusTrap({
       const container = containerRef.current;
       if (!container) return;
 
-      const items = Array.from(
-        container.querySelectorAll<HTMLElement>(FOCUSABLE)
-      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      const items = focusableItems(container);
 
       if (items.length === 0) return;
 
@@ -75,7 +118,8 @@ export function useFocusTrap({
       const activeEl = document.activeElement;
 
       // Also pulls focus back in if it has already escaped the container.
-      if (!container.contains(activeEl)) {
+      // Portaled menus anchored inside the dialog count as inside.
+      if (!isInsideTrap(container, activeEl)) {
         e.preventDefault();
         first.focus();
         return;

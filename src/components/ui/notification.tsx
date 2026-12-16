@@ -243,7 +243,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         role="status"
         aria-live="polite"
         aria-relevant="additions"
-        className="pointer-events-none fixed right-6 top-6 z-toast flex w-[360px] max-w-[calc(100vw-48px)] flex-col gap-2.5"
+        className="pointer-events-none fixed right-3 top-[4.75rem] z-toast flex w-[360px] max-w-[calc(100vw-24px)] flex-col gap-sm md:right-6 md:top-6"
       >
         {notifications.map((notification) => (
           <ToastItem

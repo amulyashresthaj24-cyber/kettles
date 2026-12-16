@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useApp } from "@/lib/store-supabase";
 import type { ProjectColor, ProjectStatus } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { X, CaretDown } from "@/components/ui/icon";
+import { X } from "@/components/ui/icon";
+import { PillSelect } from "@/components/ui/pill-select";
 import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON } from "@/lib/constants";
 import { isOnline } from "@/lib/desktop";
 import { uploadProjectLogo } from "@/lib/project-logo-client";
@@ -15,7 +15,7 @@ import { ProjectBillingSection } from "./ProjectBillingSection";
 import { ClientNameField } from "./ClientSelector";
 import { parseRateInput } from "@/lib/rates";
 import { findClientByNormalizedName } from "@/lib/clients";
-import { Modal } from "@/components/ui/modal";
+import { DialogFooter, Modal } from "@/components/ui/modal";
 
 const PROJECT_STATUSES: { label: string; value: ProjectStatus }[] = [
   { label: "Active",     value: "active" },
@@ -23,69 +23,6 @@ const PROJECT_STATUSES: { label: string; value: ProjectStatus }[] = [
   { label: "Completed",  value: "completed" },
   { label: "Archived",   value: "archived" },
 ];
-
-function PillSelect<T extends string>({
-  value,
-  onChange,
-  options,
-  icon,
-  label,
-}: {
-  value: T;
-  onChange: (v: T) => void;
-  options: { label: string; value: T; bg?: string }[];
-  icon: React.ReactNode;
-  label: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const selected = options.find((o) => o.value === value);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen((p) => !p)}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-raised hover:bg-surface-mid text-[12px] font-medium text-text-secondary transition-colors"
-      >
-        {selected?.bg && <span className={cn("w-2 h-2 rounded-full shrink-0", selected.bg)} />}
-        {!selected?.bg && <span className="text-text-muted">{icon}</span>}
-        <span className="max-w-[140px] truncate">{selected ? selected.label : label}</span>
-        <CaretDown size={11} className={cn("text-text-faint transition-transform duration-fast", open && "rotate-180")} />
-      </button>
-
-      {open && (
-        <div className="absolute bottom-full mb-2 left-0 min-w-[180px] max-h-[240px] overflow-y-auto bg-surface-raised border border-border-subtle rounded-lg shadow-elevation-2 z-dropdown p-1 animate-dropdown-in">
-          {options.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              onClick={() => { onChange(o.value); setOpen(false); }}
-              className={cn(
-                "w-full flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[12px] transition-colors text-left",
-                value === o.value
-                  ? "text-text-primary bg-surface-mid font-medium"
-                  : "text-text-secondary hover:bg-surface-mid hover:text-text-primary"
-              )}
-            >
-              {o.bg && <span className={cn("w-2 h-2 rounded-full shrink-0", o.bg)} />}
-              <span>{o.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function AddProjectModal({
   open,
@@ -209,7 +146,7 @@ export function AddProjectModal({
       open={open}
       onClose={onClose}
       ariaLabel={"New project"}
-      className="flex max-w-[560px] flex-col overflow-visible p-0"
+      className="flex max-w-[560px] flex-col p-0"
     >
         <div className="flex items-center justify-between px-xl py-md border-b border-border-subtle">
           <h2 className="text-[13px] text-text-secondary font-medium">
@@ -270,20 +207,20 @@ export function AddProjectModal({
           />
         </div>
 
-        <div className="flex items-center justify-between gap-sm px-xl py-lg border-t border-border-subtle">
-          <div className="flex items-center gap-sm flex-wrap">
+        <DialogFooter
+          start={
+            <>
             <PillSelect
               value={status}
               onChange={setStatus}
               options={PROJECT_STATUSES}
-              icon={<div className="text-[12px]">Status</div>}
+              icon={<span className="text-[12px]">Status</span>}
               label="Status"
             />
-
             <ClientNameField value={clientName} onChange={setClientName} />
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
+            </>
+          }
+        >
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>
               Cancel
             </Button>
@@ -297,8 +234,7 @@ export function AddProjectModal({
             >
               {isSubmitting ? "Creating..." : "Create project"}
             </Button>
-          </div>
-        </div>
+        </DialogFooter>
     </Modal>
   );
 }

@@ -1,20 +1,14 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useApp } from "@/lib/store-supabase";
 import type { Task, TaskStatus, Urgency } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import {
-  X,
-  Folder,
-  Clock,
-  ChartBar,
-  CaretDown,
-} from "@/components/ui/icon";
+import { X, Folder, Clock, ChartBar } from "@/components/ui/icon";
 import { DatePicker } from "./DatePicker";
 import { ProjectMark } from "./ProjectMark";
-import { Modal } from "@/components/ui/modal";
+import { DialogFooter, Modal } from "@/components/ui/modal";
+import { PillSelect } from "@/components/ui/pill-select";
 
 const URGENCY_OPTIONS: { label: string; value: Urgency; dot: string }[] = [
   { label: "Urgent",  value: "urgent", dot: "bg-red-500" },
@@ -24,74 +18,6 @@ const URGENCY_OPTIONS: { label: string; value: Urgency; dot: string }[] = [
 ];
 
 type LegacyDateRange = string | { dueDate?: string | number; startDate?: string | number } | null | undefined;
-
-function PillSelect<T extends string>({
-  value,
-  onChange,
-  options,
-  icon,
-  label,
-}: {
-  value: T;
-  onChange: (v: T) => void;
-  options: { label: string; value: T; dot?: string; leading?: React.ReactNode }[];
-  icon: React.ReactNode;
-  label: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const selected = options.find((o) => o.value === value);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen((p) => !p)}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-raised hover:bg-surface-mid text-[12px] font-medium text-text-secondary transition-colors"
-      >
-        {selected?.leading ?? (
-          selected?.dot ? (
-            <span className={cn("w-2 h-2 rounded-full shrink-0", selected.dot)} />
-          ) : (
-            <span className="text-text-muted">{icon}</span>
-          )
-        )}
-        <span className="max-w-[140px] truncate">{selected ? selected.label : label}</span>
-        <CaretDown size={11} className={cn("text-text-faint transition-transform duration-fast", open && "rotate-180")} />
-      </button>
-
-      {open && (
-        <div className="absolute bottom-full mb-2 left-0 min-w-[180px] max-h-[240px] overflow-y-auto bg-surface-raised border border-border-subtle rounded-lg shadow-elevation-2 z-dropdown p-1 animate-dropdown-in">
-          {options.map((o) => (
-            <button
-              key={o.value || "none"}
-              type="button"
-              onClick={() => { onChange(o.value); setOpen(false); }}
-              className={cn(
-                "w-full flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[12px] transition-colors text-left",
-                value === o.value
-                  ? "text-text-primary bg-surface-mid font-medium"
-                  : "text-text-secondary hover:bg-surface-mid hover:text-text-primary"
-              )}
-            >
-              {o.leading ?? (o.dot && <span className={cn("w-2 h-2 rounded-full shrink-0", o.dot)} />)}
-              <span className="truncate">{o.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function AddTaskModal({
   open,
@@ -218,7 +144,7 @@ export function AddTaskModal({
       open={open}
       onClose={onClose}
       ariaLabel={editingTask ? "Edit task" : "New task"}
-      className="flex max-w-[560px] flex-col overflow-visible p-0"
+      className="flex max-w-[560px] flex-col p-0"
     >
 
         {/* Breadcrumb header */}
@@ -267,10 +193,9 @@ export function AddTaskModal({
         </div>
 
         {/* Footer pill row */}
-        <div className="flex items-center justify-between gap-sm px-xl py-lg border-t border-border-subtle">
-          <div className="flex items-center gap-sm flex-wrap">
-
-            {/* Priority */}
+        <DialogFooter
+          start={
+            <>
             <PillSelect
               value={urgency}
               onChange={setUrgency}
@@ -304,9 +229,9 @@ export function AddTaskModal({
 
             {/* Date picker */}
             <DatePicker value={dateRange} onChange={setDateRange} />
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
+            </>
+          }
+        >
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>
               Cancel
             </Button>
@@ -320,8 +245,7 @@ export function AddTaskModal({
             >
               {isSubmitting ? "Saving..." : editingTask ? "Save changes" : "Create task"}
             </Button>
-          </div>
-        </div>
+        </DialogFooter>
     </Modal>
   );
 }

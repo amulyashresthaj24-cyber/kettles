@@ -395,7 +395,7 @@ export function AddTimeLogDialog({
 
         {error && <p className="text-[12px] text-error">{error}</p>}
 
-        <div className="flex items-center justify-end gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-end gap-sm pt-sm">
           <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
             Cancel
           </Button>

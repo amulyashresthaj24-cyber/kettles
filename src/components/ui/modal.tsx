@@ -158,3 +158,23 @@ export function Modal({
     document.body
   );
 }
+
+/**
+ * Dialog action row. Controls sit on the start, Cancel then the primary
+ * action on the end. On a narrow window the actions wrap onto their own
+ * row instead of crushing the controls.
+ */
+export function DialogFooter({
+  start,
+  children,
+}: {
+  start?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-sm border-t border-border-subtle px-xl py-lg sm:flex-row sm:items-center">
+      {start ? <div className="flex min-w-0 flex-wrap items-center gap-sm">{start}</div> : null}
+      <div className="flex flex-wrap items-center justify-end gap-sm sm:ml-auto">{children}</div>
+    </div>
+  );
+}

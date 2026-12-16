@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useRef, useState } from "react";
 import { X, Plus } from "@/components/ui/icon";
+import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 import { useApp } from "@/lib/store-supabase";
 import type { Task } from "@/lib/types";
 
@@ -15,26 +16,10 @@ export function TagEditor({ task }: TagEditorProps) {
   const updateTask = useApp((s) => s.updateTask);
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const tags = task.tags ?? [];
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-        setSearch("");
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (isOpen) inputRef.current?.focus();
-  }, [isOpen]);
 
   function addTag(tag: string) {
     const trimmed = tag.trim();
@@ -77,8 +62,9 @@ export function TagEditor({ task }: TagEditorProps) {
       )}
 
       {/* Add tag */}
-      <div className="relative" ref={dropdownRef}>
+      <div>
         <button
+          ref={anchorRef}
           onClick={() => setIsOpen(!isOpen)}
           className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-sm transition-colors hover:opacity-80"
           style={{ background: "var(--surface-mid)", color: "var(--text-muted)" }}
@@ -87,13 +73,17 @@ export function TagEditor({ task }: TagEditorProps) {
           Add tag
         </button>
 
-        {isOpen && (
-          <div
-            className="absolute top-full mt-1 left-0 w-44 rounded-lg bg-surface-raised border border-border-subtle shadow-elevation-2 z-dropdown overflow-hidden animate-dropdown-in"
-          >
+        <AnchoredOverlay
+          open={isOpen}
+          anchorRef={anchorRef}
+          onClose={() => { setIsOpen(false); setSearch(""); }}
+          minWidth={176}
+          padded={false}
+        >
             <div className="border-b border-border-subtle">
               <input
                 ref={inputRef}
+                autoFocus
                 type="text"
                 placeholder="Search or create…"
                 value={search}
@@ -130,8 +120,7 @@ export function TagEditor({ task }: TagEditorProps) {
                 </p>
               )}
             </div>
-          </div>
-        )}
+        </AnchoredOverlay>
       </div>
     </div>
   );

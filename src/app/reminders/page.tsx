@@ -177,7 +177,7 @@ function RemindersContent() {
       />
 
       <PageContent>
-        <div className="flex flex-col gap-lg mt-md">
+        <div className="flex flex-col gap-lg">
           {/* Master switch */}
           <section
             className="rounded-xl p-md border flex flex-col gap-md sm:flex-row sm:items-center sm:justify-between"

@@ -221,15 +221,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <SyncStatusBadge />
           </div>
-          <div className="flex items-start justify-end gap-sm px-lg pt-lg md:hidden">
+          <div className="page-pad-x flex items-start justify-end gap-sm pt-[var(--content-padding-y)] md:hidden">
             <div className="min-w-0 flex-1 empty:hidden">
               <ActiveSessionBanner />
             </div>
             <SyncStatusBadge />
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base md:rounded-xl">
-            <div className="h-full overflow-y-auto px-lg pt-lg md:px-3xl md:pt-3xl [&:has(.no-shell-padding)]:p-0 [&:has(.no-shell-padding)]:overflow-hidden">
-              <div className="flex flex-col gap-2xl [&:has(.no-shell-padding)]:gap-0 [&:has(.no-shell-padding)]:h-full">{children}</div>
+            <div className="page-pad h-full overflow-y-auto [&:has(.no-shell-padding)]:overflow-hidden [&:has(.no-shell-padding)]:p-0">
+              <div className="page-stack [&:has(.no-shell-padding)]:h-full [&:has(.no-shell-padding)]:gap-0">{children}</div>
             </div>
           </div>
         </main>

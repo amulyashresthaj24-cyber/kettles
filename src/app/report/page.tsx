@@ -255,7 +255,7 @@ export default function ReportPage() {
         <PageHeader
           title="Reports"
           action={
-            <div className="flex items-center gap-2">
+            <>
               <Button size="sm" variant="secondary" className="gap-1.5" onClick={handleShare}>
                 <ShareNetwork size={14} />
                 Share
@@ -264,7 +264,7 @@ export default function ReportPage() {
                 <Download size={14} />
                 Export
               </Button>
-            </div>
+            </>
           }
         />
 

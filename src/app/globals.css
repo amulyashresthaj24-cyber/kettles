@@ -106,6 +106,8 @@
   --z-sticky: 200;
   --z-overlay: 300;
   --z-modal: 400;
+  /* Portaled menus. Above the dialog that opened them, below toasts. */
+  --z-popover: 450;
   --z-toast: 500;
   --z-tooltip: 600;
 
@@ -115,9 +117,10 @@
   --focus-ring-color: var(--accent);
 
   /* Layout Tokens */
-  /* Content padding & max-width */
-  --content-padding-x: 32px;
-  --content-padding-y: 32px;
+  /* Content padding & max-width.
+     Phones use the 16px step; 768px and up use the 32px page inset. */
+  --content-padding-x: 16px;
+  --content-padding-y: 16px;
   --content-max-width: 1200px;
 
   /* Main gaps/spacing */
@@ -166,6 +169,28 @@
   --radius-full: 9999px;
 
   color-scheme: light;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --content-padding-x: 32px;
+    --content-padding-y: 32px;
+  }
+}
+
+@layer components {
+  .page-pad {
+    padding: var(--content-padding-y) var(--content-padding-x);
+  }
+  .page-pad-x {
+    padding-left: var(--content-padding-x);
+    padding-right: var(--content-padding-x);
+  }
+  .page-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--content-gap);
+  }
 }
 
 [data-theme="dark"] {

@@ -17,6 +17,7 @@ import { taskDateTimestamp } from "@/lib/task-dates";
 import { AddTaskModal } from "@/components/AddTaskModal";
 import { TaskDetailSidebar } from "@/components/TaskDetailSidebar";
 import { Button } from "@/components/ui/button";
+import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 import type { Task, Project, GoogleCalendarEvent } from "@/lib/types";
 import { GOOGLE_CALENDAR_ENABLED, getProjectColor, projectTint } from "@/lib/constants";
 import { ProjectMark } from "@/components/ProjectMark";
@@ -142,7 +143,7 @@ export default function CalendarPage() {
   const [filterProject, setFilterProject] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<"all" | "todo" | "doing" | "done">("all");
   const [projectDropdownOpen, setProjectDropdownOpen] = useState(false);
-  const projectDropdownRef = useRef<HTMLDivElement>(null);
+  const projectDropdownRef = useRef<HTMLButtonElement>(null);
 
   const tasks = useApp((s) => s.tasks);
   const projects = useApp((s) => s.projects);
@@ -172,17 +173,6 @@ export default function CalendarPage() {
     setEditingTask(null);
     setOpenAddTask(true);
   };
-
-  useEffect(() => {
-    if (!projectDropdownOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (projectDropdownRef.current && !projectDropdownRef.current.contains(e.target as Node)) {
-        setProjectDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [projectDropdownOpen]);
 
   function changeView(v: ViewMode) {
     setView(v);
@@ -295,9 +285,15 @@ export default function CalendarPage() {
   return (
     <div className="no-shell-padding flex flex-col h-full overflow-hidden" style={{ background: "var(--base)", color: "var(--text-primary)" }}>
       {/* Header block — matches PageHeader + PageToolbar pattern used in Tasks/Report pages */}
-      <div className="flex shrink-0 flex-col gap-3 border-b border-border-subtle px-lg pb-md pt-lg md:px-3xl md:pt-3xl">
+      <div
+        className="page-pad-x flex shrink-0 flex-col border-b border-border-subtle pb-[var(--toolbar-gap)] pt-[var(--content-padding-y)]"
+        style={{ gap: "var(--content-gap)" }}
+      >
         {/* Row 1 — PageHeader: title + subtitle + primary action */}
-        <header className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <header
+          className="flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between"
+          style={{ gap: "var(--header-gap)" }}
+        >
           <div className="flex flex-col" style={{ gap: 4 }}>
             <h1
               className="font-semibold text-text-primary"
@@ -314,14 +310,17 @@ export default function CalendarPage() {
               {headerLabel()}
             </p>
           </div>
-          <Button variant="primary" size="default" onClick={() => handleOpenAddTask()}>
+          <Button variant="primary" size="sm" className="self-end sm:self-auto" onClick={() => handleOpenAddTask()}>
             <Plus size={14} />
             Add Task
           </Button>
         </header>
 
         {/* Row 2 — PageToolbar: left navigation + filters | right view switcher */}
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div
+          className="flex flex-col md:flex-row md:items-center md:justify-between"
+          style={{ gap: "var(--toolbar-gap)" }}
+        >
           {/* Left: nav arrows + Today + status filter pills */}
           <div className="flex flex-wrap items-center" style={{ gap: "var(--component-gap)" }}>
             {/* Date nav */}
@@ -377,8 +376,9 @@ export default function CalendarPage() {
             </div>
 
             {/* Project filter */}
-            <div className="relative" ref={projectDropdownRef}>
+            <div>
               <button
+                ref={projectDropdownRef}
                 onClick={() => setProjectDropdownOpen((o) => !o)}
                 className="flex h-11 items-center gap-1.5 rounded-control px-2.5 text-[12px] font-medium transition-colors hover:opacity-80 md:h-7"
                 style={{ background: "var(--surface-raised)", color: "var(--text-secondary)" }}
@@ -395,9 +395,13 @@ export default function CalendarPage() {
                   <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </button>
-              {projectDropdownOpen && (
-                <div className="absolute top-full mt-1 left-0 min-w-[140px] rounded-lg bg-surface-raised border border-border-subtle shadow-elevation-2 z-dropdown overflow-hidden animate-dropdown-in">
-                  <div className="p-1">
+              <AnchoredOverlay
+                open={projectDropdownOpen}
+                anchorRef={projectDropdownRef}
+                onClose={() => setProjectDropdownOpen(false)}
+                minWidth={180}
+                maxHeight={280}
+              >
                     <button
                       aria-pressed={filterProject === "all"}
                       onClick={() => { setFilterProject("all"); setProjectDropdownOpen(false); }}
@@ -418,9 +422,7 @@ export default function CalendarPage() {
                         {p.name}
                       </button>
                     ))}
-                  </div>
-                </div>
-              )}
+              </AnchoredOverlay>
             </div>
           </div>
 
@@ -453,7 +455,7 @@ export default function CalendarPage() {
       </div>
 
       {/* View content */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-lg pb-lg md:px-8 md:pb-6">
+      <div className="page-pad-x flex min-h-0 flex-1 flex-col overflow-hidden pb-[var(--content-padding-y)]">
         {GOOGLE_CALENDAR_ENABLED && googleCalendarError === "reconnect_required" && (
           <p className="text-[12px] shrink-0 pt-2" style={{ color: "var(--text-muted)" }}>
             Google Calendar needs reconnection.{" "}
@@ -1225,7 +1227,7 @@ function ListView({
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="shrink-0 px-lg pt-lg md:px-8 md:pt-5">
+      <div className="page-pad-x shrink-0 pt-[var(--content-padding-y)]">
         <h2 className="text-[28px] font-bold tracking-tight mb-1" style={{ color: "var(--text-primary)" }}>
           Upcoming
         </h2>
@@ -1257,7 +1259,7 @@ function ListView({
       </div>
 
       <div
-        className="flex flex-1 flex-col gap-0 overflow-y-auto px-lg pb-lg pt-3 md:px-8 md:pb-6"
+        className="page-pad-x flex flex-1 flex-col gap-0 overflow-y-auto pb-[var(--content-padding-y)] pt-md"
       >
         {overdueEvents.length > 0 && (
           <UpcomingSection

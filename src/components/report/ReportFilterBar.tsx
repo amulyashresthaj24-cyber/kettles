@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Briefcase, CaretDown, CaretLeft, CaretRight, CheckCircle, CurrencyDollar, FolderOpen, Tag } from "@/components/ui/icon";
+import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 import { cn } from "@/lib/utils";
 import type { Client, Project } from "@/lib/types";
 import type { BillableFilter, BilledFilter } from "@/lib/report/data";
@@ -200,25 +201,15 @@ function FilterDropdown({
   selectedLabel,
 }: FilterDropdownProps) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [open]);
+  const anchorRef = useRef<HTMLButtonElement>(null);
 
   const selected = value != null ? options.find((o) => o.value === value) : undefined;
   const currentLabel = value != null ? selectedLabel ?? selected?.label ?? placeholder : placeholder;
 
   return (
-    <div className="relative w-full sm:w-auto sm:shrink-0" ref={containerRef}>
+    <div className="w-full sm:w-auto sm:shrink-0">
       <button
+        ref={anchorRef}
         onClick={() => setOpen((o) => !o)}
         className={cn(
           "flex min-h-11 w-full items-center gap-1.5 rounded-md border px-3 text-[13px] transition-colors sm:w-auto md:min-h-0 md:py-1.5",
@@ -232,8 +223,12 @@ function FilterDropdown({
         <CaretDown size={11} className={cn("shrink-0 transition-transform", open && "rotate-180")} />
       </button>
 
-      {open && (
-        <div className="absolute top-full left-0 mt-1 w-48 max-h-[240px] overflow-y-auto bg-surface-raised border border-border-subtle rounded-lg shadow-elevation-2 z-dropdown p-1 animate-dropdown-in">
+      <AnchoredOverlay
+        open={open}
+        anchorRef={anchorRef}
+        onClose={() => setOpen(false)}
+        minWidth={192}
+      >
           <button
             aria-pressed={value == null}
             className={cn(
@@ -267,8 +262,7 @@ function FilterDropdown({
           {options.length === 0 && (
             <div className="px-2.5 py-1.5 text-[12px] text-text-faint">Nothing to filter by yet.</div>
           )}
-        </div>
-      )}
+      </AnchoredOverlay>
     </div>
   );
 }

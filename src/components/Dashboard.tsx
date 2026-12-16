@@ -297,23 +297,18 @@ export default function Dashboard() {
           title={`${greeting}, ${user?.name ?? "User"}`}
           subtitle={dateStr}
           action={
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Button variant="secondary" size="default" onClick={() => setOpenAdd(true)}>
-                <Plus size={15} />
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setOpenAdd(true)}>
+                <Plus size={14} />
                 New Task
               </Button>
-              <Link
-                href="/timer"
-                className="btn-interactive flex items-center gap-2 px-3 py-1.5 rounded-control text-[13px] font-medium"
-                style={{
-                  background: "var(--accent)",
-                  color: "var(--accent-label, var(--text-primary))",
-                }}
-              >
-                <Timer size={15} />
-                Start Timer
-              </Link>
-            </div>
+              <Button variant="primary" size="sm" asChild>
+                <Link href="/timer">
+                  <Timer size={14} />
+                  Start Timer
+                </Link>
+              </Button>
+            </>
           }
         />
 

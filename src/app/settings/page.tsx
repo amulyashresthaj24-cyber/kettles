@@ -475,7 +475,7 @@ function SettingsContent() {
       />
 
       <PageContent>
-        <div className="grid grid-cols-1 gap-xl lg:grid-cols-[240px_1fr] items-start mt-md">
+        <div className="grid grid-cols-1 items-start gap-xl lg:grid-cols-[240px_1fr]">
           
           {/* Side Nav (Desktop tabs) */}
           <aside 
@@ -958,12 +958,12 @@ function SettingsContent() {
             {activeTab === "projects" && (
               <div className="flex flex-col gap-lg animate-fade-up">
                 <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
-                  <div className="flex items-center justify-between mb-lg">
-                    <div>
+                  <div className="mb-lg flex flex-wrap items-start justify-between gap-sm">
+                    <div className="min-w-0">
                       <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Projects Workspace</h2>
                       <p className="text-[13px] text-text-muted">Review, archive, and manage active system projects.</p>
                     </div>
-                    <Button variant="primary" size="sm" onClick={() => setOpenAddProject(true)} className="gap-1.5">
+                    <Button variant="primary" size="sm" onClick={() => setOpenAddProject(true)} className="ml-auto shrink-0 gap-1.5">
                       <Plus size={14} /> New Project
                     </Button>
                   </div>
@@ -1057,12 +1057,12 @@ function SettingsContent() {
             {activeTab === "clients" && (
               <div className="flex flex-col gap-lg animate-fade-up">
                 <section className="rounded-xl p-xl border" style={{ background: "var(--surface-raised)", borderColor: "var(--border-subtle)" }}>
-                  <div className="flex items-center justify-between mb-lg">
-                    <div>
+                  <div className="mb-lg flex flex-wrap items-start justify-between gap-sm">
+                    <div className="min-w-0">
                       <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Clients & Billing</h2>
                       <p className="text-[13px] text-text-muted">Manage target client profiles, hourly rates, and communication accounts.</p>
                     </div>
-                    <Button variant="primary" size="sm" onClick={handleOpenAddClient} className="gap-1.5">
+                    <Button variant="primary" size="sm" onClick={handleOpenAddClient} className="ml-auto shrink-0 gap-1.5">
                       <Plus size={14} /> New Client
                     </Button>
                   </div>

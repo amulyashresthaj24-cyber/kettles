@@ -35,7 +35,11 @@ export function PageHeader({ title, subtitle, action }: PageHeaderProps) {
           </p>
         )}
       </div>
-      {action && <div className="w-full shrink-0 sm:w-auto">{action}</div>}
+      {action && (
+        <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-sm sm:w-auto">
+          {action}
+        </div>
+      )}
     </header>
   );
 }
