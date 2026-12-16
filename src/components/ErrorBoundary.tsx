@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { panelClass } from "@/components/ui/system";
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -39,8 +40,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     return (
       <div
         role="alert"
-        className={`flex flex-col items-center justify-center gap-sm rounded-lg px-4 py-6 text-center ${this.props.className ?? ""}`}
-        style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}
+        className={panelClass({
+          padding: "none",
+          className: `flex flex-col items-center justify-center gap-sm px-4 py-6 text-center ${this.props.className ?? ""}`,
+        })}
       >
         <p className="text-[13px] font-medium text-text-primary">
           {this.props.label ?? "This section"} couldn&apos;t be shown.

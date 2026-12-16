@@ -185,6 +185,8 @@ components:
 
 # Design System: Flowmate Dashboard
 
+Component recipes that apply these tokens live in [`ui-system.md`](ui-system.md).
+
 ## 1. Visual Theme & Atmosphere
 
 Flowmate's design system is **Linear-inspired** with a refined, "architectural" aesthetic. It prioritizes **precision, density, and functionality** while using **background-driven elevation** to reduce visual noise.

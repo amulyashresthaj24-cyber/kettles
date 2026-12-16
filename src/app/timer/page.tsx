@@ -18,6 +18,7 @@ import { useApp } from "@/lib/store-supabase";
 import { PetSprite } from "@/components/PetSprite";
 import { readCustomMascot } from "@/lib/mascot-custom";
 import { cn } from "@/lib/utils";
+import { panelClass } from "@/components/ui/system";
 import { resolvePetMascot, useAnalog } from "@/lib/use-analog";
 import { formatDuration, formatHMS, formatMinSec, formatMSS, formatWallTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -661,7 +662,7 @@ export default function TimerPage() {
         <>
         <section className="relative flex min-h-[560px] flex-col items-center justify-center gap-6 px-4 pb-28 pt-8 md:p-8">
           {idleVisible && (
-            <div className="flex w-full flex-col items-stretch gap-3 rounded-lg px-4 py-3 sm:flex-row sm:items-center sm:justify-between" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+            <div className={panelClass({ padding: "none", className: "flex w-full flex-col items-stretch gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between" })}>
               <div>
                 <p className="text-[13px] font-semibold text-text-primary">Still working?</p>
                 <p className="text-[12px] text-text-muted">This timer has been running for <LiveDuration session={session} />.</p>
@@ -691,7 +692,7 @@ export default function TimerPage() {
           {!isFinishing && (
             <div className="flex flex-col items-center gap-3">
               {isPaused && confirmDiscard ? (
-                <div className="flex flex-col items-center gap-2 rounded-lg px-4 py-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+                <div className={panelClass({ padding: "none", className: "flex flex-col items-center gap-2 px-4 py-3" })}>
                   <p className="text-[13px] font-medium text-text-primary">Discard this session? Time worked won&apos;t be logged.</p>
                   <div className="flex gap-2">
                     <Button size="sm" variant="ghost" onClick={() => setConfirmDiscard(false)}>Cancel</Button>
@@ -716,7 +717,7 @@ export default function TimerPage() {
           )}
 
           {adjustEditing && (
-            <div className="w-full max-w-[520px] rounded-lg p-4" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+            <div className={panelClass({ padding: "lg", className: "w-full max-w-[520px]" })}>
               <div className="grid grid-cols-3 gap-3">
                 <LabelInput label="Started" type="time" value={adjustStart} onChange={(v) => { setAdjustStart(v); const diff = Math.max(0, timeInputToToday(adjustEnd) - timeInputToToday(v)); setAdjustDuration(String(Math.round(diff / 60000))); }} />
                 <LabelInput label="Ended" type="time" value={adjustEnd} onChange={(v) => { setAdjustEnd(v); const diff = Math.max(0, timeInputToToday(v) - timeInputToToday(adjustStart)); setAdjustDuration(String(Math.round(diff / 60000))); }} />
@@ -743,8 +744,10 @@ export default function TimerPage() {
             aria-label={noteCount > 0 ? `${noteCount} session notes` : "Add note"}
             title={noteCount > 0 ? `${noteCount} session notes` : "Add note"}
             onClick={() => setShowNotes(true)}
-            className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-sticky flex h-12 max-w-[min(300px,calc(100vw-1.5rem))] items-center gap-2.5 rounded-full px-4 shadow-elevation-3 transition hover:scale-[1.03] md:bottom-6 md:right-6"
-            style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}
+            className={panelClass({
+              padding: "none",
+              className: "fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-sticky flex h-12 max-w-[min(300px,calc(100vw-1.5rem))] items-center gap-2.5 rounded-full px-4 shadow-elevation-3 transition hover:scale-[1.03] md:bottom-6 md:right-6",
+            })}
           >
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full" style={{ background: "var(--accent-dim)" }}>
               <PencilSimple size={15} />
@@ -967,7 +970,7 @@ function ActiveSentence({ userName, task, project, clientName, billable, isDraft
         <>
           <Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)}>+ Add task / client</Button>
           {open && (
-            <div className="flex flex-wrap justify-center gap-2 rounded-lg p-3" style={{ background: "var(--surface-raised)", border: "1px solid var(--border)" }}>
+            <div className={panelClass({ padding: "md", className: "flex flex-wrap justify-center gap-2" })}>
               <Select
                 value={taskId}
                 onChange={(e) => {

@@ -3,7 +3,7 @@
 import { AnalogSpot } from "@/components/AnalogSpot";
 import { useRouter } from "next/navigation";
 import { Play, ArrowClockwise, CheckSquare, Archive, Trash, PencilSimple } from "@/components/ui/icon";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Task, TaskStatus } from "@/lib/types";
 import { useApp } from "@/lib/store-supabase";
 import { useTaskArchive } from "@/lib/use-task-archive";
@@ -12,6 +12,8 @@ import { UrgencyDot } from "./UrgencyDot";
 import { ProjectTag } from "./ProjectTag";
 import { ClientBadge } from "./ClientBadge";
 import { Button } from "./ui/button";
+import { panelClass } from "./ui/system";
+import { indexById } from "@/lib/collections";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 
 const URGENCY_ORDER = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
@@ -28,6 +30,8 @@ export function TaskList({
   const router = useRouter();
   const projects = useApp((s) => s.projects);
   const clients = useApp((s) => s.clients);
+  const projectById = useMemo(() => indexById(projects), [projects]);
+  const clientById = useMemo(() => indexById(clients), [clients]);
   const startSession = useApp((s) => s.startSession);
   const activeSessionId = useApp((s) => s.activeSessionId);
   const setTaskStatus = useApp((s) => s.setTaskStatus);
@@ -64,7 +68,7 @@ export function TaskList({
 
   if (tasks.length === 0) {
     return (
-      <div className="flex min-h-[40vh] flex-col items-center justify-center gap-md rounded-lg p-2xl text-center" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+      <div className={panelClass({ padding: "2xl", className: "flex min-h-[40vh] flex-col items-center justify-center gap-md text-center" })}>
         <AnalogSpot kind="tasks" />
         <p className="text-[16px] text-text-secondary">
           No tasks match this filter.
@@ -123,12 +127,10 @@ export function TaskList({
               <span className="text-[12px] text-text-muted">{group.tasks.length}</span>
             </div>
 
-            <div className="flex flex-col rounded-lg overflow-hidden" style={{ background: "var(--surface-raised)", border: "1px solid var(--border-subtle)" }}>
+            <div className={panelClass({ padding: "none", className: "flex flex-col overflow-hidden" })}>
               {group.tasks.map((task, index) => {
-                const project = projects.find((p) => p.id === task.projectId);
-                const client = project?.clientId
-                  ? clients.find((c) => c.id === project.clientId)
-                  : undefined;
+                const project = task.projectId ? projectById.get(task.projectId) : undefined;
+                const client = project?.clientId ? clientById.get(project.clientId) : undefined;
                 const isCompleting = completingTasks[task.id];
                 const isReopening = reopeningTasks[task.id];
                 const isTaskDone = (task.status === "done" && !isReopening) || isCompleting;
