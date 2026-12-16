@@ -16,7 +16,8 @@ export const DEFAULT_SETTINGS = {
   lastNoActiveSessionDate: "",
   lastTagMismatchSessionId: "",
   selectedProjectId: "",
-  selectedTags: []
+  selectedTags: [],
+  shareOpenSite: false
 };
 
 export const STORAGE_KEY = "kettlesExtensionSettings";

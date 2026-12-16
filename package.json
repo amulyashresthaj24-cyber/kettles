@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "node scripts/free-port.mjs 3000 && next dev -p 3000",
     "build": "next build",
+    "browser-usage:harness": "node scripts/browser-usage/harness.mjs",
     "agent:hooks": "node scripts/agent-bridge/install-hooks.mjs",
     "agent:hooks:remove": "node scripts/agent-bridge/install-hooks.mjs --remove",
     "check:stable-version": "node scripts/check-stable-version.mjs",

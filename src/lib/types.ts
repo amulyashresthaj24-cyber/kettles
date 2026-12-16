@@ -95,6 +95,11 @@ export interface UserPreferences {
    * while a timer session is running. Stored locally, never billed.
    */
   appUsageTrackingEnabled?: boolean;
+  /**
+   * Desktop-only, and only while app usage tracking is on. Browser spans
+   * include the hostname reported by the companion extension. Local only.
+   */
+  browserSiteTrackingEnabled?: boolean;
 }
 
 /** Per-user profile + onboarding state (`user_profiles` table). One row per user. */

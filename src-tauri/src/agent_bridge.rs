@@ -76,6 +76,14 @@ struct BeatBody {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct BrowserFocusBody {
+    browser_exe: String,
+    #[serde(default)]
+    host: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DoneBody {
     run_id: String,
     status: String,
@@ -576,13 +584,38 @@ fn serve_loop(server: Server, state: Arc<BridgeState>, app: AppHandle) {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OriginClass {
+    Absent,
+    Extension,
+    Web,
+}
+
+/// Web pages are rejected. The companion extension and local hooks are not.
+fn classify_origin(value: Option<&str>) -> OriginClass {
+    let Some(raw) = value else {
+        return OriginClass::Absent;
+    };
+    let v = raw.trim();
+    if v.is_empty() {
+        return OriginClass::Absent;
+    }
+    if v.starts_with("chrome-extension://") || v.starts_with("moz-extension://") {
+        return OriginClass::Extension;
+    }
+    OriginClass::Web
+}
+
 fn handle_request(mut request: Request, state: &BridgeState, app: &AppHandle) {
     let method = request.method().clone();
     let url = request.url().to_string();
     let path = url.split('?').next().unwrap_or(&url);
+    let origin = classify_origin(header_value(&request, "Origin"));
 
-    // Browsers can POST to localhost without preflight; reject Origin always.
-    if header_present(&request, "Origin") {
+    // A web page can try to POST localhost. The companion extension cannot
+    // read the agent token, so site reports use a separate route that still
+    // refuses ordinary web origins.
+    if origin == OriginClass::Web {
         respond_json(request, 403, r#"{"ok":false,"error":"origin_forbidden"}"#);
         return;
     }
@@ -592,9 +625,63 @@ fn handle_request(mut request: Request, state: &BridgeState, app: &AppHandle) {
             let body = json!({ "ok": true, "version": BRIDGE_VERSION, "port": state.port });
             respond_json(request, 200, &body.to_string());
         }
+        (Method::Post, "/v1/browser/focus") => {
+            if !content_type_is_json(&request) {
+                respond_json(
+                    request,
+                    415,
+                    r#"{"ok":false,"error":"content_type_required"}"#,
+                );
+                return;
+            }
+            let body = match read_body(&mut request) {
+                Ok(b) => b,
+                Err(code) => {
+                    let msg = if code == 413 {
+                        r#"{"ok":false,"error":"body_too_large"}"#
+                    } else {
+                        r#"{"ok":false,"error":"bad_body"}"#
+                    };
+                    respond_json(request, code, msg);
+                    return;
+                }
+            };
+            let parsed = match serde_json::from_slice::<BrowserFocusBody>(&body) {
+                Ok(b) => b,
+                Err(e) => {
+                    respond_json(
+                        request,
+                        400,
+                        &json!({ "ok": false, "error": e.to_string() }).to_string(),
+                    );
+                    return;
+                }
+            };
+            if parsed.browser_exe.trim().is_empty() {
+                respond_json(request, 400, r#"{"ok":false,"error":"browser_required"}"#);
+                return;
+            }
+            let host = parsed
+                .host
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let recorded = crate::app_usage::note_browser_focus(&parsed.browser_exe, host);
+            respond_json(
+                request,
+                200,
+                &json!({ "ok": true, "recorded": recorded }).to_string(),
+            );
+        }
         (Method::Post, "/v1/agent/start")
         | (Method::Post, "/v1/agent/beat")
         | (Method::Post, "/v1/agent/done") => {
+            // Agent hooks are local processes and send no Origin. An extension
+            // that learned the token still cannot open leases.
+            if origin != OriginClass::Absent {
+                respond_json(request, 403, r#"{"ok":false,"error":"origin_forbidden"}"#);
+                return;
+            }
             if !authorize(&request, &state.token) {
                 respond_json(request, 401, r#"{"ok":false,"error":"unauthorized"}"#);
                 return;
@@ -628,9 +715,11 @@ fn handle_request(mut request: Request, state: &BridgeState, app: &AppHandle) {
                             200,
                             &json!({ "ok": true, "leaseSeconds": 90 }).to_string(),
                         ),
-                        Err(e) => {
-                            respond_json(request, 400, &json!({ "ok": false, "error": e }).to_string())
-                        }
+                        Err(e) => respond_json(
+                            request,
+                            400,
+                            &json!({ "ok": false, "error": e }).to_string(),
+                        ),
                     },
                     Err(e) => respond_json(
                         request,
@@ -670,13 +759,6 @@ fn handle_request(mut request: Request, state: &BridgeState, app: &AppHandle) {
 // ---------------------------------------------------------------------------
 // HTTP helpers
 // ---------------------------------------------------------------------------
-
-fn header_present(request: &Request, name: &str) -> bool {
-    request.headers().iter().any(|h| {
-        let field: &str = h.field.as_str().as_ref();
-        field.eq_ignore_ascii_case(name)
-    })
-}
 
 fn header_value<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
     request.headers().iter().find_map(|h| {
@@ -741,4 +823,26 @@ fn respond_json(request: Request, status: i32, body: &str) {
         response = response.with_header(h);
     }
     let _ = request.respond(response);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{classify_origin, OriginClass};
+
+    #[test]
+    fn web_pages_are_not_the_companion() {
+        assert_eq!(classify_origin(None), OriginClass::Absent);
+        assert_eq!(classify_origin(Some("")), OriginClass::Absent);
+        assert_eq!(classify_origin(Some("  ")), OriginClass::Absent);
+        assert_eq!(
+            classify_origin(Some("chrome-extension://abcdefghijklmnop")),
+            OriginClass::Extension
+        );
+        assert_eq!(
+            classify_origin(Some("moz-extension://abcdefghijklmnop")),
+            OriginClass::Extension
+        );
+        assert_eq!(classify_origin(Some("https://evil.test")), OriginClass::Web);
+        assert_eq!(classify_origin(Some("null")), OriginClass::Web);
+    }
 }

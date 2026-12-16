@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Kettles Companion",
-  "description": "A lightweight Kettles companion for focus awareness, working tags, and local reminders.",
-  "version": "0.1.0",
+  "description": "A lightweight Kettles companion for focus awareness, working tags, local reminders, and optional site sharing with the desktop app.",
+  "version": "0.2.0",
   "action": {
     "default_popup": "popup/index.html",
     "default_title": "Kettles"
@@ -22,7 +22,19 @@
   ],
   "host_permissions": [
     "http://localhost:3000/*",
-    "https://*.supabase.co/*"
+    "https://*.supabase.co/*",
+    "http://127.0.0.1:41999/*",
+    "http://127.0.0.1:42000/*",
+    "http://127.0.0.1:42001/*",
+    "http://127.0.0.1:42002/*",
+    "http://127.0.0.1:42003/*",
+    "http://127.0.0.1:42004/*",
+    "http://127.0.0.1:42005/*",
+    "http://127.0.0.1:42006/*",
+    "http://127.0.0.1:42007/*",
+    "http://127.0.0.1:42008/*",
+    "http://127.0.0.1:42009/*",
+    "http://127.0.0.1:42010/*"
   ],
   "icons": {
     "16": "assets/icon-16.png",

@@ -8,6 +8,7 @@ import {
   setIdleDetectionEnabled,
   setIdleThresholdSeconds,
   setAppUsageEnabled,
+  setBrowserSiteTracking,
   setAppUsageSession,
   showDesktopNotification,
 } from "@/lib/desktop";
@@ -86,6 +87,7 @@ export function DesktopShell() {
   const discardSession = useApp((s) => s.discardSession);
   const autoPauseOnIdleEnabled = useApp((s) => s.preferences?.autoPauseOnIdleEnabled !== false);
   const appUsageTrackingEnabled = useApp((s) => s.preferences?.appUsageTrackingEnabled === true);
+  const browserSiteTrackingEnabled = useApp((s) => s.preferences?.browserSiteTrackingEnabled === true);
   const idleThresholdMinutes = useApp((s) => {
     const raw = Number(s.preferences?.idleThresholdMinutes);
     // A 0 or NaN preference must not turn every reading pause into an idle gap.
@@ -765,6 +767,11 @@ export function DesktopShell() {
     if (!isDesktop()) return;
     void setAppUsageEnabled(appUsageTrackingEnabled);
   }, [appUsageTrackingEnabled]);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    void setBrowserSiteTracking(appUsageTrackingEnabled && browserSiteTrackingEnabled);
+  }, [appUsageTrackingEnabled, browserSiteTrackingEnabled]);
 
   // Updates are handled by DesktopUpdatePrompt, which offers rather than
   // forces — installing terminates the process on Windows NSIS, so it must not

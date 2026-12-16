@@ -28,4 +28,5 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   agentFinishCelebrationEnabled: true,
   idleThresholdMinutes: 5,
   appUsageTrackingEnabled: false,
+  browserSiteTrackingEnabled: false,
 };

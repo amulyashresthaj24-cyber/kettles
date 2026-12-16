@@ -804,7 +804,7 @@ function SettingsContent() {
                   <div className="flex flex-col gap-1 mb-lg sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <h2 className="text-[17px] font-semibold tracking-[-0.012em] text-text-primary mb-1">Personal app activity</h2>
-                      <p className="text-[13px] text-text-muted">See which apps were focused while a timer was running. Stored only on this PC.</p>
+                      <p className="text-[13px] text-text-muted">See which apps were focused while a timer was running. A browser can include the site. Stored only on this PC.</p>
                     </div>
                     <Badge variant={desktopAvailable ? "success" : "raised"}>
                       {desktopAvailable ? "Desktop active" : "Desktop only"}
@@ -830,7 +830,32 @@ function SettingsContent() {
                           Record focused app while a timer is running
                         </label>
                         <p className="text-[12px] text-text-muted">
-                          Saves the application name (for example VS Code or Chrome), not window titles. Never billed and never included in shared reports.
+                          Saves the application name, for example VS Code or Chrome. Window titles stay off this record. Never billed and never included in shared reports.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className={`flex items-start gap-3 rounded-lg border border-border-subtle bg-surface p-md ${preferences?.appUsageTrackingEnabled === true ? "" : "opacity-60"}`}>
+                      <Checkbox
+                        id="browserSiteTrackingEnabled"
+                        checked={preferences?.browserSiteTrackingEnabled === true}
+                        disabled={preferences?.appUsageTrackingEnabled !== true}
+                        onChange={(val) => setPreferences({ browserSiteTrackingEnabled: val })}
+                      />
+                      <div
+                        className="flex flex-col gap-0.5 select-none"
+                        onClick={() => {
+                          if (preferences?.appUsageTrackingEnabled !== true) return;
+                          setPreferences({
+                            browserSiteTrackingEnabled: !(preferences?.browserSiteTrackingEnabled === true),
+                          });
+                        }}
+                      >
+                        <label htmlFor="browserSiteTrackingEnabled" className="text-[13px] font-semibold text-text-primary cursor-pointer">
+                          Include the website while a browser is focused
+                        </label>
+                        <p className="text-[12px] text-text-muted">
+                          The Kettles companion extension sends the hostname, for example github.com. Page addresses and titles stay in the browser. Turn on Share the open site in the extension.
                         </p>
                       </div>
                     </div>

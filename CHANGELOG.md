@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Browser sites in personal app activity.** On the desktop app, an opted-in timer can record the hostname open in the browser (for example github.com) next to the focused app. The companion extension sends the hostname only. It stays on this PC, is not billed, and stays out of shared reports. The timer finish screen can copy those hostnames into a session note.
+
 ## [1.1.8] - 2026-12-12
 
 Faster, steadier and safer: the timer reacts on click, screens never sit on a spinner, every popup looks and behaves the same, and the backend and desktop app are locked down further.

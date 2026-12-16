@@ -1,6 +1,6 @@
 # Kettles Companion Extension
 
-Manifest V3 Chrome extension. Version 0.1.0, unpacked only — not on the Chrome Web Store.
+Manifest V3 Chrome extension. Version 0.2.0, unpacked only — not on the Chrome Web Store.
 
 ## What this is
 
@@ -32,6 +32,10 @@ Write:
 - Add a tag to the active task.
 - Save a single working note on the active session. The extension owns exactly one note slot and overwrites it each save — it does not append to your note history.
 
+Optional, off until you turn it on in extension settings:
+
+- Share the open site with the desktop app. While Kettles is running, the extension posts the **hostname** of the active tab to the local app (`127.0.0.1`, ports 41999–42010). Paths, queries, titles, and anything you type are not sent. The desktop app files that hostname onto the focused-app history for a running timer, and only when site tracking is also on in Settings.
+
 Notify — local Chrome notifications for:
 
 - long-running sessions
@@ -58,7 +62,7 @@ The extension runs a one-shot script in that tab, reads the Supabase `sb-*-auth-
 
 These are current V1 boundaries, not bugs to be surprised by:
 
-- **Localhost only.** `host_permissions` in `manifest.json` covers `http://localhost:3000/*` and `https://*.supabase.co/*`. Pointing the extension at a deployed Kettles origin requires adding that origin to the manifest and reloading the extension. Changing only the app URL in settings is not enough.
+- **Localhost, Supabase, and the desktop app.** `host_permissions` covers `http://localhost:3000/*`, `https://*.supabase.co/*`, and `http://127.0.0.1` ports 41999–42010 so site sharing can reach Kettles. Pointing the extension at a deployed Kettles origin requires adding that origin to the manifest and reloading the extension. Changing only the app URL in settings is not enough.
 - **No token refresh.** Only the access token is stored — not the refresh token. `connect.js` reads `expires_at` but nothing persists or checks it. When the token expires, requests start returning 401 and you get a "Kettles needs reconnecting" notification. Reconnecting from a signed-in tab is the only recovery.
 - **Token at rest.** `chrome.storage.local` is not encrypted. Anything with access to the Chrome profile can read the token until it expires. Treat this as you would a session cookie.
 - **Reminders drift.** Scheduling is local via `chrome.alarms`, clamped to a 5-minute minimum (default 25). Chrome throttles alarms for suspended service workers, so reminders are approximate, not scheduled events.
@@ -70,6 +74,7 @@ These are current V1 boundaries, not bugs to be surprised by:
 
 Open extension settings to configure:
 
+- Share the open site with the desktop app
 - Kettles app URL
 - notification toggles
 - reminder interval

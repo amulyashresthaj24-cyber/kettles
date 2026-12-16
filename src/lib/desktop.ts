@@ -138,6 +138,11 @@ export async function setAppUsageEnabled(enabled: boolean): Promise<void> {
   await invoke("set_app_usage_enabled", { enabled });
 }
 
+/** Opt-in hostname capture for browser spans. Requires app-usage capture. */
+export async function setBrowserSiteTracking(enabled: boolean): Promise<void> {
+  await invoke("set_browser_site_tracking", { enabled });
+}
+
 /** Tell the capture thread whether a timer session is currently running. */
 export async function setAppUsageSession(
   sessionId: string | null,

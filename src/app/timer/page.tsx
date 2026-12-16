@@ -34,7 +34,10 @@ import { TaskFinishedState } from "@/components/TaskFinishedState";
 import { IdleRecoveryCard } from "@/components/IdleRecoveryCard";
 import { AgentPresenceBar } from "@/components/AgentPresenceBar";
 import type { Project, Session, Task } from "@/lib/types";
+import { describeSessionSites } from "@/lib/browser-activity";
+import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
+import { SessionBrowserSites } from "@/components/SessionBrowserSites";
 import { useNow } from "@/lib/use-now";
 import { Modal } from "@/components/ui/modal";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -226,6 +229,7 @@ export default function TimerPage() {
   const idleWarningShown = useRef(false);
   const processedFinishParam = useRef(false);
   const lastSyncedTaskRef = useRef<string | null>(null);
+  const siteSummaryGen = useRef(0);
 
   const activeTask = session ? tasks.find((t) => t.id === session.taskId) : tasks.find((t) => t.id === taskId);
   const activeProject = session ? projects.find((p) => p.id === session.projectId) : projects.find((p) => p.id === projectId);
@@ -414,6 +418,14 @@ export default function TimerPage() {
     const notesCountSnapshot = session?.notes?.length ?? 0;
     const sessionIdAtConfirm = session?.id;
     const confirming = confirmSession(seconds);
+    const siteGen = ++siteSummaryGen.current;
+    const wantSites =
+      celebrate &&
+      isDesktop() &&
+      preferences?.appUsageTrackingEnabled === true &&
+      preferences?.browserSiteTrackingEnabled === true &&
+      !!session &&
+      !!sessionIdAtConfirm;
 
     if (!celebrate) {
       router.push("/timer");
@@ -449,11 +461,23 @@ export default function TimerPage() {
           }),
           isCompleted: completed,
         });
+        if (wantSites && session) {
+          const startedAt = session.startedAt;
+          void getAppUsageSummary(startedAt, Date.now()).then((spans) => {
+            if (siteSummaryGen.current !== siteGen) return;
+            const line = describeSessionSites(
+              spans.filter((span) => span.sessionId === sessionIdAtConfirm)
+            )?.line;
+            if (!line) return;
+            setLoggedSession((prev) => (prev && !prev.reflection ? { ...prev, reflection: line } : prev));
+          });
+        }
       }
     }
 
     const logged = await confirming;
     if (!logged) {
+      siteSummaryGen.current += 1;
       setLoggedSession(null);
       return;
     }
@@ -542,6 +566,7 @@ export default function TimerPage() {
         reflection={loggedSession.reflection}
         isCompleted={loggedSession.isCompleted}
         onStartAnother={() => {
+          siteSummaryGen.current += 1;
           setLoggedSession(null);
           setTaskId("");
           setProjectId("");
@@ -713,6 +738,7 @@ export default function TimerPage() {
                 </div>
               )}
               <p className="hidden text-[11px] text-text-faint sm:block">Space pause · F finish · N note</p>
+              <SessionBrowserSites variant="live" />
             </div>
           )}
 
@@ -1146,6 +1172,7 @@ function FinishOverlay(props: {
 
       {/* Session Notes section */}
       <div className="flex flex-col gap-2 border-t border-border-subtle pt-4">
+        <SessionBrowserSites variant="finish" />
         <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">Session Notes</h4>
         
         {props.notes.length > 0 && (
