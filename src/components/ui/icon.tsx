@@ -88,6 +88,7 @@ import {
   Sun,
   Moon,
   Gear,
+  Monitor,
   Bell,
   BellRinging,
   // Empty state / decorative
@@ -195,6 +196,7 @@ export const Icons = {
   sun:          Sun,
   moon:         Moon,
   settings:     Gear,
+  monitor:      Monitor,
   bell:         Bell,
   bellRinging:  BellRinging,
 
@@ -309,6 +311,7 @@ export {
   Sun,
   Moon,
   Gear,
+  Monitor,
   Bell,
   BellRinging,
   Checks,

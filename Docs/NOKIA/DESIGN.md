@@ -44,7 +44,7 @@ Analog is a **modifier, not a third theme**. Light/dark stays as it is, and Anal
 | Storage | `localStorage["flowmate-analog"] = "on"` | Per device, like `flowmate-theme`. Not synced in preferences. |
 | Sync | `flowmate-theme-changed` event | Reuse the existing event so open views update together. |
 | Apply | [`AppShell.tsx:66-69`](../../src/components/AppShell.tsx) | Read the flag next to the theme, set or remove `dataset.analog`. |
-| Control | Settings → Timer & Theme → Display ([`settings/page.tsx:612`](../../src/app/settings/page.tsx)) | The first row holds the Analog switch. A Light/Dark selector and a sample timer show the two independent choices. |
+| Control | Settings → Display ([`settings/page.tsx`](../../src/app/settings/page.tsx)) | The first row is the Analog switch. Appearance is a Light/Dark control under it, and a sample timer sits below those two choices. |
 
 **Settings copy**
 - Label: `Analog display`
