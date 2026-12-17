@@ -314,18 +314,18 @@ export default function Dashboard() {
           title={`${greeting}, ${user?.name ?? "User"}`}
           subtitle={dateStr}
           action={
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Button variant="secondary" size="default" onClick={() => setOpenAdd(true)}>
-                <Plus size={15} />
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setOpenAdd(true)}>
+                <Plus size={14} />
                 New Task
               </Button>
-              <Button asChild variant="primary">
+              <Button variant="primary" size="sm" asChild>
                 <Link href="/timer">
-                  <Timer size={15} />
+                  <Timer size={14} />
                   Start Timer
                 </Link>
               </Button>
-            </div>
+            </>
           }
         />
 
@@ -480,7 +480,7 @@ export default function Dashboard() {
                       </button>
                       <div className="flex-1 min-w-0 flex flex-col gap-1">
                         <p className={cn(
-                          "text-[14px] font-medium truncate text-text-primary transition duration-slow",
+                          "max-md:line-clamp-2 text-[14px] font-medium text-text-primary transition duration-slow md:truncate",
                           isCompleting && "text-text-muted line-through"
                         )}>
                           {task.title}
@@ -510,7 +510,7 @@ export default function Dashboard() {
                             e.stopPropagation();
                             void handleFocusTask(task);
                           }}
-                          className="flex items-center gap-1 rounded-control bg-surface-raised px-2 py-1 text-[12px] text-text-muted opacity-100 btn-interactive hover:text-text-primary md:opacity-0 md:group-hover:opacity-100"
+                          className="btn-interactive flex items-center gap-1 rounded-control bg-surface-raised px-2 py-1 text-[12px] text-text-muted opacity-100 hover:text-text-primary md:opacity-0 md:group-hover:opacity-100"
                           style={{ transition: `opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out)` }}
                         >
                           <Timer size={12} />

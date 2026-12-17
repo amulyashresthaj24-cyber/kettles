@@ -141,7 +141,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
 
   return (
     <div className="no-shell-padding flex h-full flex-col overflow-hidden bg-base">
-      <header className="flex flex-wrap items-center justify-between gap-sm border-b border-border-subtle bg-base px-lg py-sm">
+      <header className="page-pad-x flex flex-wrap items-center justify-between gap-sm border-b border-border-subtle bg-base py-sm">
         <div className="flex min-w-0 items-center gap-sm">
           <button
             onClick={onBack}
@@ -171,7 +171,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
           <Badge className="ml-sm hidden sm:inline-flex" variant={STATUS_BADGE_VARIANT[status]}>{STATUS_LABELS[status]}</Badge>
         </div>
 
-        <div className="flex items-center gap-sm">
+        <div className="ml-auto flex shrink-0 items-center gap-sm">
           <span className="hidden items-center gap-xs rounded-md bg-surface-raised px-sm py-xs text-xs text-text-secondary md:flex">
             <User size={13} />
             {user?.name ?? "Owner"}
@@ -189,7 +189,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
         </div>
       </header>
 
-      <nav className="relative flex items-center gap-lg overflow-x-auto border-b border-border-subtle bg-base px-lg md:gap-2xl" aria-label="Project sections">
+      <nav className="page-pad-x relative flex items-center gap-lg overflow-x-auto border-b border-border-subtle bg-base md:gap-2xl" aria-label="Project sections">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -275,11 +275,11 @@ function TabContent(props: TabContentProps) {
 
   if (props.activeTab === "tasks") {
     return (
-      <div className="h-full overflow-y-auto p-lg">
-        <div className="mb-lg flex items-center justify-between">
+      <div className="page-pad h-full overflow-y-auto">
+        <div className="mb-lg flex flex-wrap items-center justify-between gap-sm">
           <h2 className="text-lg font-semibold text-text-primary">Tasks ({props.tasks.length})</h2>
-          <Button onClick={props.onAddTask}>
-            <Plus size={16} />
+          <Button size="sm" className="ml-auto" onClick={props.onAddTask}>
+            <Plus size={14} />
             Add Task
           </Button>
         </div>
@@ -290,11 +290,11 @@ function TabContent(props: TabContentProps) {
 
   if (props.activeTab === "board") {
     return (
-      <div className="h-full overflow-y-auto p-lg">
-        <div className="mb-lg flex items-center justify-between">
+      <div className="page-pad h-full overflow-y-auto">
+        <div className="mb-lg flex flex-wrap items-center justify-between gap-sm">
           <h2 className="text-lg font-semibold text-text-primary">Board ({props.tasks.length})</h2>
-          <Button onClick={props.onAddTask}>
-            <Plus size={16} />
+          <Button size="sm" className="ml-auto" onClick={props.onAddTask}>
+            <Plus size={14} />
             Add Task
           </Button>
         </div>
@@ -348,7 +348,7 @@ function ProjectOverview({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="grid gap-lg p-lg xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="page-pad grid gap-lg xl:grid-cols-[minmax(0,1fr)_340px]">
         <section className="flex flex-col gap-lg">
           <div className="overflow-hidden rounded-lg border border-border-subtle bg-surface-raised">
             <div className="flex items-start justify-between gap-lg border-b border-border-subtle p-xl">
@@ -633,11 +633,11 @@ function BillingPanel({
                   />
                   <span className="text-xs text-text-muted">/hr</span>
                 </span>
-                <Button size="sm" onClick={save} loading={saving}>
-                  {saving ? "Saving..." : "Save"}
-                </Button>
                 <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
                   Cancel
+                </Button>
+                <Button size="sm" onClick={save} loading={saving}>
+                  {saving ? "Saving..." : "Save"}
                 </Button>
               </div>
               <p className={cn("text-xs", error ? "text-error" : "text-text-muted")}>

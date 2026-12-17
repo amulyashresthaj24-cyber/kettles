@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Urbanist } from "next/font/google";
+import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
@@ -12,12 +12,12 @@ import {
   buildTwitter,
 } from "@/lib/site-metadata";
 
-/* Self-hosted by next/font: no render-blocking @import, no extra round-trip
-   to Google, and no layout shift. Weights cover what the UI actually uses —
-   800/900 were previously synthesised because the old import stopped at 700. */
-const urbanist = Urbanist({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800", "900"],
+/* Variable Urbanist, checked in so production builds do not download it from
+   Google. The file is the latin cut and holds weights 400–900. Same subset the
+   Google loader used. License: src/app/fonts/OFL.txt. */
+const urbanist = localFont({
+  src: "./fonts/urbanist-latin.woff2",
+  weight: "400 900",
   variable: "--font-urbanist",
   display: "swap",
 });

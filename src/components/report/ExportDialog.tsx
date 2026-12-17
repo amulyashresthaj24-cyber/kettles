@@ -190,7 +190,7 @@ export function ExportDialog({ open, onClose, getData }: ExportDialogProps) {
         </p>
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-end gap-sm pt-sm">
           <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
             Cancel
           </Button>

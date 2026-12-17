@@ -257,7 +257,7 @@ export default function ReportPage() {
         <PageHeader
           title="Reports"
           action={
-            <div className="flex flex-wrap items-center gap-2">
+            <>
               <Button asChild size="sm" variant="secondary" className="gap-1.5">
                 <Link href="/invoices">
                   <Receipt size={14} />
@@ -272,7 +272,7 @@ export default function ReportPage() {
                 <Download size={14} />
                 Export
               </Button>
-            </div>
+            </>
           }
         />
 

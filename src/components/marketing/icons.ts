@@ -32,6 +32,7 @@ export {
   Fire,
   Globe,
   Key,
+  List,
   Lock,
   LockKey,
   Pause,

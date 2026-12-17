@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { CaretDown } from "@/components/ui/icon";
+import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 
 export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'onChange' | 'size'> {
   value?: string;
@@ -37,17 +38,6 @@ export const Select = React.forwardRef<HTMLDivElement, SelectProps>(
 
     const selectedIndex = options.findIndex((o) => o.value === value);
     const [activeIndex, setActiveIndex] = React.useState(selectedIndex < 0 ? 0 : selectedIndex);
-
-    // Close on click outside
-    React.useEffect(() => {
-      const handleClickOutside = (e: MouseEvent) => {
-        if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-          setOpen(false);
-        }
-      };
-      document.addEventListener("mousedown", handleClickOutside);
-      return () => document.removeEventListener("mousedown", handleClickOutside);
-    }, []);
 
     // Open onto the current selection, and keep the active option in view.
     React.useEffect(() => {
@@ -161,16 +151,21 @@ export const Select = React.forwardRef<HTMLDivElement, SelectProps>(
           />
         </button>
 
-        {open && !props.disabled && (
+        <AnchoredOverlay
+          open={open && !props.disabled}
+          anchorRef={triggerRef}
+          onClose={() => setOpen(false)}
+          prefer={isPill ? "top" : "bottom"}
+          matchWidth={!isPill}
+          minWidth={isPill ? 160 : 180}
+          className="p-0"
+        >
           <div
             ref={listRef}
             id={listboxId}
             role="listbox"
             aria-activedescendant={`${listboxId}-${activeIndex}`}
-            className={cn(
-              "absolute z-dropdown overflow-y-auto max-h-[240px] border border-border-subtle bg-surface-raised p-1 shadow-elevation-2 animate-dropdown-in",
-              isPill ? "bottom-full mb-2 min-w-[160px] rounded-lg" : "top-full mt-1 w-full min-w-[180px] rounded-lg"
-            )}
+            className="p-1"
           >
             {options.map((opt, index) => {
               const isSelected = opt.value === value;
@@ -200,7 +195,7 @@ export const Select = React.forwardRef<HTMLDivElement, SelectProps>(
               );
             })}
           </div>
-        )}
+        </AnchoredOverlay>
       </div>
     );
   }
