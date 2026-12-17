@@ -73,7 +73,7 @@ export const SETTINGS_INDEX: SettingsIndexRow[] = [
     screen: "desktop",
     section: "Desktop",
     label: "Desktop",
-    keywords: ["idle", "pause", "auto-pause", "update", "version", "app activity", "focused app", "windows", "notification"],
+    keywords: ["idle", "pause", "auto-pause", "update", "version", "app activity", "focused app", "windows", "notification", "browser", "site", "website", "hostname", "extension"],
   },
   {
     screen: "pet",

@@ -1,5 +1,6 @@
 import { REMINDER_ALARM_NAME } from "../shared/config.js";
 import { loadKettlesSnapshot } from "../shared/api.js";
+import { BROWSER_FOCUS_ALARM, reportOpenTab, scheduleBrowserFocusAlarm } from "../shared/browser-focus.js";
 import { buildReminder } from "../shared/reminders.js";
 import { getSettings, saveSettings } from "../shared/storage.js";
 
@@ -46,20 +47,26 @@ async function runReminderCheck() {
 
 chrome.runtime.onInstalled.addListener(() => {
   scheduleReminderAlarm();
+  void scheduleBrowserFocusAlarm();
 });
 
 chrome.runtime.onStartup.addListener(() => {
   scheduleReminderAlarm();
+  void scheduleBrowserFocusAlarm();
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes.kettlesExtensionSettings) {
     scheduleReminderAlarm();
+    void scheduleBrowserFocusAlarm();
   }
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === REMINDER_ALARM_NAME) {
     runReminderCheck();
+  }
+  if (alarm.name === BROWSER_FOCUS_ALARM) {
+    void reportOpenTab({ force: true });
   }
 });

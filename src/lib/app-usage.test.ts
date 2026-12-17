@@ -71,6 +71,20 @@ describe("aggregateAppUsage", () => {
     expect(slices).toEqual([]);
   });
 
+  it("groups browser time by site and ignores a site that is really an address", () => {
+    const slices = aggregateAppUsage([
+      span({ exe: "chrome.exe", sessionId: "s1", site: "github.com", endedAt: T0 + 90_000 }),
+      span({ exe: "msedge.exe", sessionId: "s1", site: "GitHub.com", endedAt: T0 + 30_000 }),
+      span({ exe: "chrome.exe", sessionId: "s1", site: "github.com/secret?token=1", endedAt: T0 + 20_000 }),
+      span({ exe: "Code.exe", sessionId: "s1", endedAt: T0 + 10_000 }),
+    ]);
+    expect(slices.map((s) => ({ name: s.name, seconds: s.seconds, site: s.site ?? null }))).toEqual([
+      { name: "github.com", seconds: 120, site: "github.com" },
+      { name: "Chrome", seconds: 20, site: null },
+      { name: "VS Code", seconds: 10, site: null },
+    ]);
+  });
+
   it("assigns a stable color per exe key", () => {
     const [first, second] = aggregateAppUsage([
       span({ exe: "Code.exe", sessionId: "s1" }),

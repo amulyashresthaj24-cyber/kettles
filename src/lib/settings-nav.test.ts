@@ -50,6 +50,9 @@ describe("settings navigation", () => {
 
     const theme = filterSettingsIndex("dark theme");
     expect(theme.rows.map((row) => row.screen)).toEqual(["display"]);
+
+    const sites = filterSettingsIndex("website", { includeDesktop: true });
+    expect(sites.rows.map((row) => row.screen)).toEqual(["desktop"]);
   });
 
   it("keeps consecutive rows under one section header", () => {

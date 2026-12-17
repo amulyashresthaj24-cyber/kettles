@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Browser activity test bench</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --base: #08090a;
+        --surface: #0f1011;
+        --surface-mid: #161718;
+        --border: #2a2b2c;
+        --border-subtle: #1e1f20;
+        --text-primary: #f7f8f8;
+        --text-secondary: #d0d6e0;
+        --text-muted: #8a8f98;
+        --text-faint: #62666d;
+        --accent: #0066ff;
+        --accent-dim: rgba(0, 102, 255, 0.15);
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--base);
+        color: var(--text-primary);
+        font-family: Urbanist, Geist, "Segoe UI", system-ui, sans-serif;
+      }
+      main { width: min(1040px, calc(100% - 32px)); margin: 0 auto; padding: 32px 0 64px; }
+      h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -0.02em; }
+      h2 { margin: 0 0 8px; font-size: 16px; }
+      p { margin: 0; }
+      .lede { color: var(--text-muted); font-size: 14px; max-width: 68ch; line-height: 1.5; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 24px; }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .wide { margin-top: 16px; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; }
+      button, .app {
+        border: 1px solid var(--border);
+        background: var(--surface-mid);
+        color: var(--text-primary);
+        border-radius: 8px;
+        padding: 8px 12px;
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button.primary, .app[aria-pressed="true"] {
+        background: var(--accent-dim);
+        border-color: var(--accent);
+      }
+      label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-muted); }
+      input[type="url"] {
+        height: 36px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--base);
+        color: var(--text-primary);
+        padding: 0 10px;
+        font: inherit;
+        font-size: 13px;
+      }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border-subtle); }
+      th { color: var(--text-faint); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+      .muted { color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+      .bar { height: 8px; border-radius: 99px; background: var(--accent); }
+      .slice { display: grid; grid-template-columns: 160px 1fr 56px; gap: 8px; align-items: center; font-size: 13px; }
+      .status { color: var(--text-secondary); font-size: 13px; }
+      @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } .slice { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Browser activity test bench</h1>
+      <p class="lede">This plays the desktop recorder without Windows. Focus an app, then report a browser tab. The stored value is the hostname. Paths, queries, and titles stay out.</p>
+      <p id="status" class="status" style="margin-top: 12px"></p>
+
+      <div class="grid">
+        <section class="card">
+          <div>
+            <h2>Focused app</h2>
+            <p class="muted">Stands in for the Windows foreground poll. The timer is running.</p>
+          </div>
+          <div class="row" id="apps"></div>
+          <div class="row">
+            <button type="button" id="away">No focused window</button>
+            <button type="button" id="advance">Advance 60s</button>
+            <button type="button" id="age">Age the site report</button>
+            <button type="button" id="reset">Reset</button>
+          </div>
+        </section>
+        <section class="card">
+          <div>
+            <h2>Open tab</h2>
+            <p class="muted">Same extraction the companion extension uses before it talks to the desktop app.</p>
+          </div>
+          <label>
+            Page address
+            <input id="url" type="url" value="https://github.com/kettles/app/pull/12?token=secret">
+          </label>
+          <div class="row" id="presets"></div>
+          <button type="button" class="primary" id="report">Report this tab</button>
+          <p id="extracted" class="muted"></p>
+        </section>
+      </div>
+
+      <section class="card wide">
+        <h2>What the report would show</h2>
+        <div id="slices"></div>
+        <table>
+          <thead>
+            <tr><th>App</th><th>Stored site</th><th>Seconds</th></tr>
+          </thead>
+          <tbody id="spans"></tbody>
+        </table>
+      </section>
+    </main>
+    <script>
+      const apps = [
+        ["Code.exe", "VS Code"],
+        ["chrome.exe", "Chrome"],
+        ["msedge.exe", "Edge"],
+        ["brave.exe", "Brave"],
+        ["slack.exe", "Slack"],
+      ];
+      const presets = [
+        ["GitHub", "https://github.com/kettles/app/pull/12?token=secret"],
+        ["Gmail", "https://mail.google.com/mail/u/0/#inbox"],
+        ["Docs", "https://docs.google.com/document/d/PRIVATE_ID/edit"],
+        ["YouTube", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
+        ["Localhost", "http://localhost:3000/timer"],
+        ["New tab", "chrome://newtab"],
+      ];
+      const appRow = document.querySelector("#apps");
+      const presetRow = document.querySelector("#presets");
+      const urlInput = document.querySelector("#url");
+      let foreground = null;
+
+      function button(label) {
+        const el = document.createElement("button");
+        el.type = "button";
+        el.textContent = label;
+        return el;
+      }
+
+      for (const [exe, label] of apps) {
+        const el = button(label);
+        el.className = "app";
+        el.dataset.exe = exe;
+        el.addEventListener("click", () => { void focus(exe).then(() => refresh()); });
+        appRow.append(el);
+      }
+      for (const [label, value] of presets) {
+        const el = button(label);
+        el.addEventListener("click", () => {
+          urlInput.value = value;
+          report();
+        });
+        presetRow.append(el);
+      }
+
+      async function post(path, body) {
+        const res = await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body || {}),
+        });
+        return res.json();
+      }
+
+      function focus(exe) {
+        foreground = exe;
+        paintApps();
+        return post("/v1/usage/foreground", { exe });
+      }
+
+      function paintApps() {
+        for (const el of appRow.querySelectorAll(".app")) {
+          el.setAttribute("aria-pressed", el.dataset.exe === foreground ? "true" : "false");
+        }
+      }
+
+      async function report() {
+        const browserExe = foreground && /edge/i.test(foreground) ? "msedge.exe"
+          : foreground === "brave.exe" ? "brave.exe"
+          : "chrome.exe";
+        const result = await post("/v1/browser/focus", { url: urlInput.value, browserExe });
+        const extracted = document.querySelector("#extracted");
+        extracted.textContent = result.host
+          ? "Stored host: " + result.host
+          : "Nothing stored. This page has no website hostname.";
+        await refresh();
+      }
+
+      function hostLabel(site) {
+        return site || "app only";
+      }
+
+      async function refresh() {
+        const state = await fetch("/v1/usage/state").then((res) => res.json());
+        foreground = state.foreground;
+        paintApps();
+        document.querySelector("#status").textContent =
+          "Listening on 127.0.0.1:" + state.port +
+          " · focused " + (state.foreground || "nothing") +
+          " · site tracking " + (state.browserSites ? "on" : "off");
+
+        const slices = document.querySelector("#slices");
+        slices.replaceChildren();
+        const max = Math.max(1, ...state.slices.map((slice) => slice.seconds));
+        if (state.slices.length === 0) {
+          const empty = document.createElement("p");
+          empty.className = "muted";
+          empty.textContent = "No finished time yet. Focus an app and advance the clock.";
+          slices.append(empty);
+        }
+        for (const slice of state.slices) {
+          const row = document.createElement("div");
+          row.className = "slice";
+          const name = document.createElement("span");
+          name.textContent = slice.name;
+          const track = document.createElement("div");
+          const bar = document.createElement("div");
+          bar.className = "bar";
+          bar.style.width = Math.max(4, Math.round((slice.seconds / max) * 100)) + "%";
+          track.append(bar);
+          const seconds = document.createElement("span");
+          seconds.textContent = slice.seconds + "s";
+          row.append(name, track, seconds);
+          slices.append(row);
+        }
+
+        const body = document.querySelector("#spans");
+        body.replaceChildren();
+        for (const span of state.spans) {
+          const tr = document.createElement("tr");
+          for (const value of [span.exe, hostLabel(span.site), String(span.seconds)]) {
+            const td = document.createElement("td");
+            td.textContent = value;
+            tr.append(td);
+          }
+          body.append(tr);
+        }
+      }
+
+      document.querySelector("#report").addEventListener("click", () => void report());
+      document.querySelector("#away").addEventListener("click", () => { foreground = null; void post("/v1/usage/foreground", { exe: null }).then(refresh); });
+      document.querySelector("#advance").addEventListener("click", () => void post("/v1/usage/advance", { ms: 60000 }).then(refresh));
+      document.querySelector("#age").addEventListener("click", () => void post("/v1/usage/age", { ms: 181000 }).then(refresh));
+      document.querySelector("#reset").addEventListener("click", () => { foreground = null; void post("/v1/usage/reset", {}).then(refresh); });
+      refresh();
+      setInterval(() => void refresh(), 1000);
+    </script>
+  </body>
+</html>

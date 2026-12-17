@@ -17,9 +17,9 @@ interface AppUsageCardProps {
 export function AppUsageCard({
   slices,
   trackingEnabled,
-  title = "Apps during timed sessions",
+  title = "Apps and sites during timed sessions",
   maxItems = 8,
-  emptyWhenOn = "No app activity in this period. It records while a timer is running.",
+  emptyWhenOn = "No app activity in this period. It records while a timer is running. Sites show up when the browser companion is sharing them.",
 }: AppUsageCardProps) {
   const analog = useAnalog();
   const totalSeconds = slices.reduce((sum, s) => sum + s.seconds, 0);
@@ -55,7 +55,7 @@ export function AppUsageCard({
             ))}
           </ul>
           <p className="text-[11px] text-text-faint">
-            Personal and local to this PC. Not billed, not included in exports or shared reports.
+            Personal and local to this PC. Sites are hostnames from the browser companion. Not billed, and left out of exports and shared reports.
           </p>
         </div>
       )}

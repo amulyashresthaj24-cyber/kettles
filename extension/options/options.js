@@ -1,3 +1,4 @@
+import { desktopStatus } from "../shared/browser-focus.js";
 import { connectFromActiveKettlesTab } from "../shared/connect.js";
 import { getSettings, saveSettings, clearConnection } from "../shared/storage.js";
 
@@ -11,13 +12,16 @@ const fields = {
   reminderIntervalMinutes: document.querySelector("#reminderIntervalMinutes"),
   workdayStart: document.querySelector("#workdayStart"),
   workdayEnd: document.querySelector("#workdayEnd"),
-  workingTags: document.querySelector("#workingTags")
+  workingTags: document.querySelector("#workingTags"),
+  shareOpenSite: document.querySelector("#shareOpenSite")
 };
 
 const connectButton = document.querySelector("#connectButton");
 const disconnectButton = document.querySelector("#disconnectButton");
 const saveButton = document.querySelector("#saveButton");
 const testButton = document.querySelector("#testButton");
+const desktopButton = document.querySelector("#desktopButton");
+const desktopStatusEl = document.querySelector("#desktopStatus");
 const connectionStatus = document.querySelector("#connectionStatus");
 const saveStatus = document.querySelector("#saveStatus");
 const tagPreview = document.querySelector("#tagPreview");
@@ -55,6 +59,7 @@ function fillForm() {
   fields.workdayStart.value = settings.workdayStart || "09:00";
   fields.workdayEnd.value = settings.workdayEnd || "18:00";
   fields.workingTags.value = (settings.workingTags || []).join(", ");
+  fields.shareOpenSite.checked = Boolean(settings.shareOpenSite);
   renderTagPreview();
   renderConnectionStatus();
 }
@@ -72,7 +77,8 @@ function readForm() {
     reminderIntervalMinutes: Math.max(5, Number(fields.reminderIntervalMinutes.value || 25)),
     workdayStart: fields.workdayStart.value || "09:00",
     workdayEnd: fields.workdayEnd.value || "18:00",
-    workingTags: parseTags(fields.workingTags.value)
+    workingTags: parseTags(fields.workingTags.value),
+    shareOpenSite: fields.shareOpenSite.checked
   };
 }
 
@@ -112,6 +118,13 @@ disconnectButton.addEventListener("click", async () => {
 });
 
 saveButton.addEventListener("click", () => saveForm());
+desktopButton.addEventListener("click", async () => {
+  desktopStatusEl.textContent = "Looking for the desktop app…";
+  const found = await desktopStatus();
+  desktopStatusEl.textContent = found.ok
+    ? `Desktop app is listening on port ${found.port}.`
+    : "No desktop app is listening. Open Kettles, or run the browser activity test bench.";
+});
 testButton.addEventListener("click", async () => {
   await saveForm("");
   chrome.notifications.create({

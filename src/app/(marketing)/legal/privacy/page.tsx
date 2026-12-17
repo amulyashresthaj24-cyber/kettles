@@ -60,10 +60,13 @@ const sections: LegalSection[] = [
         <p>
           <strong>Desktop app activity (optional).</strong> If you turn this on in the Windows
           desktop app, we record the executable name of the application in the foreground while a
-          timer session is running (for example Code.exe). This stays on your device
-          and is not uploaded to our servers. It is not used for billing and is not included in
-          shared reports or exports. You can turn it off and delete the local history at any time
-          in Settings.
+          timer session is running (for example Code.exe). If you also turn on browser sites, and
+          the Kettles browser companion is allowed to share them, we add the website hostname
+          (for example github.com) for the time a browser is in front. We record the hostname
+          only: page addresses, query strings, page titles, and anything you type stay out of
+          this record. This stays on your device and is not uploaded to our servers. It is not
+          used for billing and is not included in shared reports or exports. You can turn it off
+          and delete the local history at any time in Settings.
         </p>
         <p><strong>Communications.</strong> If you email us or contact support, we keep the content of that correspondence and related contact details so we can respond.</p>
       </>

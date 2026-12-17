@@ -640,6 +640,7 @@ pub fn run() {
             set_idle_detection_enabled,
             set_idle_threshold_seconds,
             app_usage::set_app_usage_enabled,
+            app_usage::set_browser_site_tracking,
             app_usage::set_app_usage_session,
             app_usage::get_app_usage_summary,
             app_usage::clear_app_usage,

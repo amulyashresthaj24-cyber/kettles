@@ -601,11 +601,11 @@ export default function Dashboard() {
 
             {desktopAvailable && (
               <AppUsageCard
-                title="Today's apps"
+                title="Today's apps and sites"
                 slices={appUsageSlices}
                 trackingEnabled={preferences?.appUsageTrackingEnabled === true}
                 maxItems={5}
-                emptyWhenOn="No app activity today. It records while a timer is running."
+                emptyWhenOn="No app activity today. It records while a timer is running. Sites show up when the browser companion is sharing them."
               />
             )}
 

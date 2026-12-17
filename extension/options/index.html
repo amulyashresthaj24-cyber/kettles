@@ -84,6 +84,23 @@
 
       <section class="section">
         <div>
+          <h2>Desktop site sharing</h2>
+          <p class="muted">While a Kettles timer is running, the desktop app can file the open site with that session. Only the hostname is sent, and only to this computer.</p>
+        </div>
+        <div class="stack">
+          <label class="check">
+            <input id="shareOpenSite" type="checkbox">
+            Share the open site with the desktop app
+          </label>
+          <div class="row">
+            <button id="desktopButton" class="button secondary" type="button">Check desktop app</button>
+          </div>
+          <p id="desktopStatus" class="muted"></p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div>
           <h2>Working tags</h2>
           <p class="muted">Use comma-separated tags such as Design, Dev, Review.</p>
         </div>

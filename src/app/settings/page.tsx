@@ -811,12 +811,19 @@ function SettingsContent() {
                         onChange={(value) => setPreferences({ autoPauseOnIdleEnabled: value })}
                       />
                     </SettingsGroup>
-                    <SettingsGroup footer="Saves the app name while a timer runs, not window titles. Stays on this PC and never goes on a shared report.">
+                    <SettingsGroup footer="Saves the app name while a timer runs, not window titles. Include the open site only sends the hostname, such as github.com, and only when the companion extension has Share the open site on. Stays on this PC, is not billed, and never goes on a shared report.">
                       <SwitchRow
                         id="appUsageTrackingEnabled"
                         label="Record focused app"
                         checked={preferences?.appUsageTrackingEnabled === true}
                         onChange={(value) => setPreferences({ appUsageTrackingEnabled: value })}
+                      />
+                      <SwitchRow
+                        id="browserSiteTrackingEnabled"
+                        label="Include the open site"
+                        checked={preferences?.browserSiteTrackingEnabled === true}
+                        disabled={preferences?.appUsageTrackingEnabled !== true}
+                        onChange={(value) => setPreferences({ browserSiteTrackingEnabled: value })}
                       />
                     </SettingsGroup>
                     {desktopAvailable ? (
