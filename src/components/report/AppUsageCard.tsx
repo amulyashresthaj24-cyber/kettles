@@ -37,7 +37,7 @@ export function AppUsageCard({
           message={
             trackingEnabled
               ? emptyWhenOn
-              : "Turn on Personal app activity in Settings → Timer & Theme."
+              : "Turn on Record focused app in Settings → Desktop."
           }
         />
       ) : (
