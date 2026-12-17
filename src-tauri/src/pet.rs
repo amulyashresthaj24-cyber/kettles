@@ -51,12 +51,14 @@ pub const PET_H: f64 = 500.0;
 
 static TRACKING: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_os = "windows")]
 #[repr(C)]
 struct POINT {
     x: i32,
     y: i32,
 }
 
+#[cfg(target_os = "windows")]
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct RECT {
@@ -66,6 +68,7 @@ struct RECT {
     bottom: i32,
 }
 
+#[cfg(target_os = "windows")]
 extern "system" {
     fn GetCursorPos(lpPoint: *mut POINT) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
@@ -79,13 +82,19 @@ extern "system" {
 
 // SM_C[XY]SCREEN — PRIMARY monitor size (physical px). The primary monitor is
 // always anchored at (0,0) in Windows screen coords.
+#[cfg(target_os = "windows")]
 const SM_CXSCREEN: i32 = 0;
+#[cfg(target_os = "windows")]
 const SM_CYSCREEN: i32 = 1;
 // Bounding box of every monitor, which may start negative if one sits left
 // or above the primary.
+#[cfg(target_os = "windows")]
 const SM_XVIRTUALSCREEN: i32 = 76;
+#[cfg(target_os = "windows")]
 const SM_YVIRTUALSCREEN: i32 = 77;
+#[cfg(target_os = "windows")]
 const SM_CXVIRTUALSCREEN: i32 = 78;
+#[cfg(target_os = "windows")]
 const SM_CYVIRTUALSCREEN: i32 = 79;
 
 /// Smallest overlap (on both axes, physical px) that still keeps the mascot
@@ -126,6 +135,7 @@ impl ScreenRect {
 /// small (`PET_W` x `PET_H`) — a transparent WebView2 that spans the whole
 /// virtual desktop fails to composite on mixed-height setups. Position is
 /// independent: after launch the pet can be dragged to any monitor.
+#[cfg(target_os = "windows")]
 fn primary_screen() -> (i32, i32, i32, i32) {
     unsafe {
         let w = GetSystemMetrics(SM_CXSCREEN);
@@ -138,6 +148,15 @@ fn primary_screen() -> (i32, i32, i32, i32) {
     }
 }
 
+/// Linux and other non-Windows builds have no Win32 screen metrics. The desktop
+/// app ships on Windows; this fallback keeps the overlay module buildable for
+/// local development.
+#[cfg(not(target_os = "windows"))]
+fn primary_screen() -> (i32, i32, i32, i32) {
+    (0, 0, 1920, 1080)
+}
+
+#[cfg(target_os = "windows")]
 fn virtual_screen() -> ScreenRect {
     unsafe {
         let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
@@ -153,6 +172,13 @@ fn virtual_screen() -> ScreenRect {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
+fn virtual_screen() -> ScreenRect {
+    let (_, _, w, h) = primary_screen();
+    ScreenRect::from_xywh(0.0, 0.0, w as f64, h as f64)
+}
+
+#[cfg(target_os = "windows")]
 unsafe extern "system" fn collect_monitor(
     _hmon: isize,
     _hdc: isize,
@@ -181,6 +207,7 @@ unsafe extern "system" fn collect_monitor(
 /// from a command thread is both main-thread-only and the source of the
 /// "stuck on one screen" trap (it never reports the destination monitor
 /// because the old clamp refused to leave the current one).
+#[cfg(target_os = "windows")]
 fn display_monitors() -> Vec<ScreenRect> {
     let mut out: Vec<ScreenRect> = Vec::new();
     unsafe {
@@ -195,6 +222,11 @@ fn display_monitors() -> Vec<ScreenRect> {
         out.push(virtual_screen());
     }
     out
+}
+
+#[cfg(not(target_os = "windows"))]
+fn display_monitors() -> Vec<ScreenRect> {
+    vec![virtual_screen()]
 }
 
 fn clamp_inside(x: f64, y: f64, ww: f64, wh: f64, m: ScreenRect) -> (f64, f64) {
@@ -388,6 +420,10 @@ pub fn pet_init(app: &AppHandle) -> Result<(), String> {
     let y = (ph as f64) - (PET_H * scale) - margin;
     let _ = win.set_position(PhysicalPosition::new(x.max(0.0) as i32, y.max(0.0) as i32));
 
+    // Windows applies click-through to the still-hidden overlay here. On Linux
+    // the GTK window isn't realized until it's shown, and tao panics trying to
+    // grab the underlying gdk::Window — so there it's applied in pet_open.
+    #[cfg(target_os = "windows")]
     let _ = win.set_ignore_cursor_events(true);
     log::info!("pet_init: pet overlay window created ({PET_W}x{PET_H} @ {x},{y})");
     Ok(())
@@ -408,6 +444,8 @@ pub fn pet_open(app: AppHandle, _x: Option<f64>, _y: Option<f64>) -> Result<(), 
         log::info!("showing pet overlay window");
         win.show().map_err(|e| e.to_string())?;
         let _ = win.set_always_on_top(true);
+        #[cfg(not(target_os = "windows"))]
+        let _ = win.set_ignore_cursor_events(true);
     }
     Ok(())
 }
@@ -527,6 +565,7 @@ pub fn pet_set_clickthrough(app: AppHandle, enabled: bool) -> Result<(), String>
 /// pet window subtracts its own outer position + divides by devicePixelRatio to
 /// get window-relative px. No Tauri monitor calls here (those corrupt the heap
 /// from a background thread).
+#[cfg(target_os = "windows")]
 fn cursor_pos() -> Result<CursorPos, String> {
     let mut pt = POINT { x: 0, y: 0 };
     unsafe {
@@ -541,9 +580,91 @@ fn cursor_pos() -> Result<CursorPos, String> {
     }
 }
 
+/// Linux global cursor position via X11 `XQueryPointer` on the root window,
+/// in physical screen px (the same contract as Win32 `GetCursorPos`).
+#[cfg(target_os = "linux")]
+mod linux_cursor {
+    use std::cell::Cell;
+    use std::os::raw::{c_char, c_int, c_uint, c_ulong};
+
+    type Display = std::ffi::c_void;
+    type Window = c_ulong;
+
+    #[link(name = "X11")]
+    extern "C" {
+        fn XOpenDisplay(name: *const c_char) -> *mut Display;
+        fn XDefaultRootWindow(display: *mut Display) -> Window;
+        #[allow(clippy::too_many_arguments)]
+        fn XQueryPointer(
+            display: *mut Display,
+            w: Window,
+            root_return: *mut Window,
+            child_return: *mut Window,
+            root_x_return: *mut c_int,
+            root_y_return: *mut c_int,
+            win_x_return: *mut c_int,
+            win_y_return: *mut c_int,
+            mask_return: *mut c_uint,
+        ) -> c_int;
+    }
+
+    thread_local! {
+        static DISPLAY: Cell<*mut Display> = const { Cell::new(std::ptr::null_mut()) };
+    }
+
+    pub fn query() -> Option<(f64, f64)> {
+        DISPLAY.with(|slot| {
+            let mut dpy = slot.get();
+            if dpy.is_null() {
+                dpy = unsafe { XOpenDisplay(std::ptr::null()) };
+                if dpy.is_null() {
+                    return None;
+                }
+                slot.set(dpy);
+            }
+            unsafe {
+                let root = XDefaultRootWindow(dpy);
+                let (mut root_ret, mut child_ret): (Window, Window) = (0, 0);
+                let (mut rx, mut ry, mut wx, mut wy): (c_int, c_int, c_int, c_int) = (0, 0, 0, 0);
+                let mut mask: c_uint = 0;
+                let ok = XQueryPointer(
+                    dpy,
+                    root,
+                    &mut root_ret,
+                    &mut child_ret,
+                    &mut rx,
+                    &mut ry,
+                    &mut wx,
+                    &mut wy,
+                    &mut mask,
+                );
+                if ok != 0 {
+                    Some((rx as f64, ry as f64))
+                } else {
+                    None
+                }
+            }
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn cursor_pos() -> Result<CursorPos, String> {
+    match linux_cursor::query() {
+        Some((x, y)) => Ok(CursorPos { x, y }),
+        None => Err("Failed to get cursor position".into()),
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn cursor_pos() -> Result<CursorPos, String> {
+    Err("cursor tracking is not supported on this platform".into())
+}
+
 /// Start or stop the global cursor tracking thread. The thread only does a bare
-/// Win32 `GetCursorPos` + `emit_to` (both thread-safe) — no Manager/monitor
-/// calls, which are main-thread-only on Windows.
+/// platform cursor query (Win32 `GetCursorPos` on Windows, X11 `XQueryPointer`
+/// on Linux) + `emit_to` — no Manager/monitor calls, which are main-thread-only
+/// on Windows.
 #[tauri::command]
 pub fn pet_tracking(app: AppHandle, enabled: bool) -> Result<(), String> {
     if !enabled {
