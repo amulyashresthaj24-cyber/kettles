@@ -2,9 +2,21 @@
 
 ## [Unreleased]
 
+## [1.1.9] - 2026-12-17
+
+Menus, settings, and the marketing site land together, and the desktop app can name the site open in a browser while a timer runs.
+
 ### Added
 
-- **Browser sites in personal app activity.** On the desktop app, an opted-in timer can record the hostname open in the browser (for example github.com) next to the focused app. The companion extension sends the hostname only. It stays on this PC, is not billed, and stays out of shared reports. The timer finish screen can copy those hostnames into a session note.
+- **Browser sites in personal app activity.** On the desktop app, an opted-in timer can record the hostname open in the browser (for example github.com) next to the focused app. The companion extension sends the hostname only. It stays on this PC, is not billed, and stays out of shared reports. The timer finish screen can copy those hostnames into a session note. Settings → Desktop has the switch, off until focused-app recording is on.
+- **Features and pricing pages.** The marketing site is a homepage, a feature tour, and a pricing page. Pricing says Kettles is free during beta.
+- **Grouped settings.** Settings is one list — Appearance, Focus, Desktop, Workspace, and Data — and each row opens its own screen. Old `?tab=` links still open the right screen.
+- **Linux pet for local development.** The overlay's Win32 cursor and screen calls are Windows-only, click-through waits until the window is shown on other platforms, and on Linux the mascot follows the pointer through X11. The Windows app is unchanged.
+
+### Changed
+
+- Dropdowns in dialogs, the calendar, the timer, and report filters render on the document, above the dialog and below toasts. Page inset is 16px below 768px and 32px from there up. Phone rows keep their actions visible.
+- The landing hero no longer fades out the bottoms of the cards, the phone menu stays on screen, and the FAQ matches the Windows app and PDF/Excel export.
 
 ## [1.1.8] - 2026-12-12
 
