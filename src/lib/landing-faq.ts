@@ -11,11 +11,11 @@ export const LANDING_FAQS: readonly [question: string, answer: string][] = [
   ],
   [
     "Which platforms are supported?",
-    "Kettles runs in the browser, plus native macOS and Windows apps with a floating always-on-top mini-timer. A browser extension keeps everything in sync.",
+    "Kettles runs in the browser. The desktop app is a Windows installer and keeps the timer, and the kettle, on top of your other work.",
   ],
   [
     "Can I export for invoicing?",
-    "Every weekly report exports to PDF or CSV in one click, with hours broken down per client, ready to attach to an invoice or send straight to a client.",
+    "Every report exports to PDF or Excel, with hours broken down per client. An invoice draft copies the unbilled hours and amount so you can paste them into the email you send. The draft is not a tax invoice.",
   ],
   [
     "Is my data private?",

@@ -6,22 +6,19 @@ import { useRouter } from "next/navigation";
 import { HeroVisuals } from "@/components/marketing/MockComponents";
 import { WorkflowPreview } from "@/components/marketing/ProductSections";
 import { LandingPet } from "@/components/marketing/LandingPet";
+import { MarketingFrame } from "@/components/marketing/MarketingFrame";
 import { PetShowcase } from "@/components/marketing/PetShowcase";
 import { SteamMotif } from "@/components/marketing/art";
 import { LANDING_FAQS } from "@/lib/landing-faq";
-import { BeamsBackground } from "@/components/ui/beams-background";
+import { FEATURE_PATHS } from "@/lib/marketing-offer";
 import DisplayCards from "@/components/ui/display-cards";
 import {
   ArrowRight,
-  ArrowUpRight,
   ArrowsClockwise,
-  CalendarBlank,
   Check,
   Coins,
   EyeSlash,
   Fire,
-  Globe,
-  List,
   Lock,
   LockKey,
   Plus,
@@ -30,9 +27,7 @@ import {
   User,
   WarningOctagon,
   X,
-  DownloadSimple,
 } from "@/components/marketing/icons";
-import "./landing.css";
 
 /* ============================================================================
    Kettles landing — full Tailwind rebuild from the Claude Design handoff.
@@ -41,22 +36,6 @@ import "./landing.css";
    effect (CSS + tiny JS only, no animation library). Tokens live in landing.css
    under .kettles so the app theme is untouched.
    ========================================================================== */
-
-const NAV_LINKS = [
-  ["Features", "#features"],
-  ["How it works", "#how"],
-  ["Reviews", "#reviews"],
-  ["Pricing", "#pricing"],
-  ["FAQ", "#faq"],
-] as const;
-
-const DOT: Record<string, string> = {
-  c1: "var(--k-c1)",
-  c2: "var(--k-c2)",
-  c3: "var(--k-c3)",
-  c4: "var(--k-c4)",
-  c5: "var(--k-c5)",
-};
 
 // ----- kettle mascot -------------------------------------------------------
 function Kettle({
@@ -94,28 +73,6 @@ function Kettle({
   );
 }
 
-function Wordmark({ className = "" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 384.43 119.83" className={className} role="img" aria-label="Kettles">
-      <g>
-        <rect fill="var(--k-steam)" x="48.83" y="16.27" width="17.77" height="41.08" transform="translate(94.53 -20.91) rotate(90)" />
-        <rect fill="var(--k-steam)" x="48.83" y="51.82" width="17.77" height="41.08" transform="translate(130.08 14.64) rotate(90)" />
-        <rect fill="var(--k-steam)" x="51.95" y="66.48" width="11.53" height="41.08" transform="translate(144.74 29.3) rotate(90)" />
-        <polygon fill="var(--k-accent2)" points="37.49 63.48 60.17 45.7 101.25 45.7 101.25 63.48 37.49 63.48" />
-      </g>
-      <g fill="currentColor">
-        <path d="M151.04,55.64l17.37-20.01h-15.11l-15.77,18.56v-18.56h-12.86v46.38h12.86v-12.05l4.64-5.17h.13l11.26,17.22h15.77l-18.29-26.37Z" />
-        <path d="M200.67,68.96v-.63c0-2.69-.22-4.96-.66-6.78-2.54-9.63-8.47-14.45-17.76-14.45-5.21.09-9.59,1.85-13.11,5.31-3.54,3.45-5.3,7.74-5.3,12.83,0,4.4,1.67,8.46,5.04,12.19,3.35,3.71,8.16,5.58,14.43,5.58,6.74,0,12.3-3.86,16.71-11.6v-.13h-11.94c-1.41,1.76-2.89,2.66-4.43,2.66h-.47c-1.16,0-2.41-.35-3.7-1.03-1.39-.69-2.45-1.97-3.19-3.82v-.13h24.39ZM176.16,61.13c.73-2.69,2.89-4.04,6.49-4.04,1.26,0,2.5.31,3.71.92,1.32,1.09,1.98,2.1,1.98,3.02v.09h-12.19Z" />
-        <path d="M226.51,57.56v-9.35h-9.91v-12.26h-13.24v12.26h-3.35v9.35h3.35v6.43c0,8.19,2.83,13.67,8.52,16.43,3.08,1.06,6.18,1.59,9.26,1.59h5.37v-9.1c-4.89-.25-7.69-.9-8.46-1.97-.97-1.34-1.45-2.77-1.45-4.3v-5.21l-5.48-3.86h15.39Z" />
-        <path d="M254.73,48.21h-9.9v-12.26h-13.26v12.26h-3.35v9.35h3.35v6.43c0,8.19,2.83,13.67,8.52,16.43,3.1,1.06,6.18,1.59,9.28,1.59h5.36v-9.1c-4.87-.25-7.69-.9-8.44-1.97-.97-1.34-1.45-2.77-1.45-4.3v-5.24l-5.45-3.83h15.34v-9.35Z" />
-        <path d="M258.05,35.63v46.38h13.26v-46.38h-13.26Z" />
-        <path d="M310.33,68.96v-.63c0-2.69-.22-4.96-.66-6.78-2.54-9.63-8.46-14.45-17.76-14.45-5.21.09-9.59,1.85-13.11,5.31-3.54,3.45-5.3,7.74-5.3,12.83,0,4.4,1.67,8.46,5.04,12.19,3.35,3.71,8.16,5.58,14.45,5.58,6.72,0,12.3-3.86,16.69-11.6v-.13h-11.92c-1.42,1.76-2.91,2.66-4.45,2.66h-.46c-1.17,0-2.41-.35-3.71-1.03-1.39-.69-2.45-1.97-3.19-3.82v-.13h24.39ZM285.81,61.13c.73-2.69,2.89-4.04,6.49-4.04,1.26,0,2.5.31,3.71.92,1.32,1.09,2,2.1,2,3.02v.09h-12.2Z" />
-        <path d="M339.25,64.71c-1.63-1.5-4.96-2.94-10.01-4.3-3.52-.78-5.3-1.53-5.3-2.26.25-1.15,1.04-1.72,2.39-1.72h.82c1.48,0,3.3.31,5.48.92l4.54,1.26c2.89-5.08,4.33-7.74,4.33-7.96-4.92-2.64-9.76-3.96-14.53-3.96h-1.56c-.92,0-2.08.09-3.48.26-7.27,1.69-10.91,5.53-10.91,11.52,0,1.81.47,3.54,1.39,5.17,1.54,2.48,4.89,4.39,10.01,5.77,4.65.88,6.99,1.94,6.99,3.17,0,.88-.98,1.34-2.95,1.34h-.82c-3.79,0-7.55-1-11.28-2.99h-.13c-.13.03-1.76,2.5-4.9,7.43v.13c5.21,3.45,10.95,5.17,17.19,5.17h1c1,0,2.3-.09,3.91-.26,7.27-1.53,10.91-5.37,10.91-11.52,0-2.98-1.03-5.37-3.08-7.16Z" />
-      </g>
-    </svg>
-  );
-}
-
 // ----- shared atoms --------------------------------------------------------
 function PrimaryBtn({ href, children, magnet = false, big = false, solid = false, id }: { href: string; children: React.ReactNode; magnet?: boolean; big?: boolean; solid?: boolean; id?: string }) {
   if (solid) {
@@ -124,7 +81,7 @@ function PrimaryBtn({ href, children, magnet = false, big = false, solid = false
         id={id}
         href={href}
         data-magnet={magnet ? "" : undefined}
-        className={`k-press ${magnet ? "k-magnet" : ""} group inline-flex items-center justify-center gap-2 rounded-full bg-[var(--k-accent)] font-semibold text-white shadow-[0_14px_30px_-14px_rgba(0,102,255,0.55)] hover:bg-[var(--k-accent-h)] transition-all duration-200 whitespace-nowrap shrink-0 ${big ? "px-7 py-3.5 text-[16px]" : "px-5 py-2.5 text-[14px]"}`}
+        className={`k-press ${magnet ? "k-magnet" : ""} group inline-flex items-center justify-center gap-2 rounded-full bg-[var(--k-accent)] font-semibold text-white shadow-[0_14px_30px_-14px_rgba(0,102,255,0.55)] hover:bg-[var(--k-accent-h)] whitespace-nowrap shrink-0 ${big ? "px-7 py-3.5 text-[16px]" : "px-5 py-2.5 text-[14px]"}`}
       >
         <span>{children}</span>
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={`transform transition-transform duration-200 group-hover:translate-x-1 shrink-0 ${big ? "h-[18px] w-[18px]" : "h-4 w-4"}`}>
@@ -139,7 +96,7 @@ function PrimaryBtn({ href, children, magnet = false, big = false, solid = false
       id={id}
       href={href}
       data-magnet={magnet ? "" : undefined}
-      className={`k-press ${magnet ? "k-magnet" : ""} group inline-flex items-center justify-center gap-1.5 font-semibold text-[var(--k-accent2)] hover:text-[var(--k-accent)] transition-all duration-200 whitespace-nowrap shrink-0 ${big ? "text-[18px] py-1" : "text-[15px] py-1"}`}
+        className={`k-press ${magnet ? "k-magnet" : ""} group inline-flex items-center justify-center gap-1.5 font-semibold text-[var(--k-accent2)] hover:text-[var(--k-accent)] whitespace-nowrap shrink-0 ${big ? "text-[18px] py-1" : "text-[15px] py-1"}`}
     >
       <span>{children}</span>
       <svg
@@ -249,23 +206,6 @@ function EmailCapture() {
 export function KettlesLanding() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [faqOpen, setFaqOpen] = useState<number | null>(0);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuOpenRef = useRef(false);
-  menuOpenRef.current = menuOpen;
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = previous;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpen]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -303,7 +243,7 @@ export function KettlesLanding() {
               ro.unobserve(e.target);
             }
           }),
-        { threshold: 0.14, rootMargin: "0px 0px -7% 0px" }
+        { threshold: 0.01, rootMargin: "0px" }
       );
       observers.push(ro);
       revs.forEach((e) => ro.observe(e));
@@ -325,22 +265,6 @@ export function KettlesLanding() {
       observers.push(o);
       o.observe(el);
     };
-
-    // nav hide / shadow
-    const nav = $("#k-nav");
-    let lastY = 0;
-    const navScroll = () => {
-      const y = scrollY;
-      if (!nav) return;
-      nav.classList.toggle("k-nav-solid", y > 16);
-      if (menuOpenRef.current) {
-        nav.classList.remove("k-nav-hide");
-      } else if (y > 420 && y > lastY + 4 && y - lastY < 280) nav.classList.add("k-nav-hide");
-      else if (y < lastY - 4 || y < 420) nav.classList.remove("k-nav-hide");
-      lastY = y;
-    };
-    on(window, "scroll", navScroll, { passive: true });
-    navScroll();
 
     // count-ups
     const countUp = (node: HTMLElement) => {
@@ -504,74 +428,6 @@ export function KettlesLanding() {
       on(finalSec, "mouseleave", () => paths.forEach((p) => (p.style.strokeWidth = "")));
     }
 
-    // Cinematic footer scroll zoom / clip effect
-    const cfPortal = $("#k-cinematic-portal") as HTMLElement | null;
-    const cfImg = $("#k-cinematic-image") as HTMLElement | null;
-    if (cfPortal && cfImg && !reduce) {
-      const handleCfScroll = () => {
-        const rect = cfPortal.getBoundingClientRect();
-        const winH = window.innerHeight;
-        
-        // Budget-aware scroll reveal since it's the absolute end element
-        const docH = document.documentElement.scrollHeight;
-        const scrollY = window.scrollY;
-        const maxScroll = docH - winH;
-        const portalTopFromBottom = winH - rect.top;
-        const scrollRemaining = maxScroll - scrollY;
-
-        let progress = 0;
-        if (portalTopFromBottom > 0) {
-          if (scrollRemaining <= 1) {
-            progress = 1;
-          } else {
-            progress = portalTopFromBottom / (portalTopFromBottom + scrollRemaining);
-            progress = Math.max(0, Math.min(1, progress));
-          }
-        }
-
-        // Only clip/animate vertically, leave width 100%
-        const insetY = Math.max(0, 15 - progress * 15); // 15% down to exactly 0%
-        const imgScale = 1.15 - progress * 0.15;         // 1.15 down to exactly 1.0
-
-        cfPortal.style.clipPath = `inset(0% 0% ${insetY}% 0%)`;
-        cfImg.style.transform = `scale(${imgScale})`;
-      };
-      on(window, "scroll", handleCfScroll, { passive: true });
-      handleCfScroll();
-    }
-
-    // kinetic scroll stream animation on the big "KETTLES" text in the footer
-    const footerSec = $("#k-textured-footer") as HTMLElement | null;
-    const footerText = $("#k-footer-big-text") as HTMLElement | null;
-    if (footerSec && footerText && !reduce) {
-      const letters = Array.from(footerText.children) as HTMLElement[];
-      const handleFooterTextScroll = () => {
-        const rect = footerSec.getBoundingClientRect();
-        const winH = window.innerHeight;
-        
-        // Calculate visibility ratio
-        const visibleAmt = winH - rect.top;
-        if (visibleAmt > 0) {
-          const totalDistance = rect.height + 150;
-          const progress = Math.max(0, Math.min(1, visibleAmt / totalDistance));
-          
-          letters.forEach((letter, i) => {
-            const invProgress = 1 - progress;
-            // horizontal offset: staggering left-to-right drift
-            const tx = invProgress * (80 + i * 20);
-            // movie trailer effect: scale(1.08) -> scale(1.0)
-            const scale = 1.0 + invProgress * 0.08;
-            
-            letter.style.transform = `translate3d(${tx}px, 0, 0) scale(${scale})`;
-            letter.style.opacity = String(0.1 + progress * 0.9);
-            letter.style.filter = `blur(${invProgress * 12}px)`;
-          });
-        }
-      };
-      on(window, "scroll", handleFooterTextScroll, { passive: true });
-      handleFooterTextScroll();
-    }
-
     return () => {
       cleanups.forEach((f) => f());
       timers.forEach((id) => clearInterval(id));
@@ -582,125 +438,8 @@ export function KettlesLanding() {
   const faqs = LANDING_FAQS;
 
   return (
-    <BeamsBackground ref={rootRef} className="kettles min-h-[100dvh] bg-transparent" intensity="strong">
-      {/* ===================== NAV ===================== */}
-      <header
-        id="k-nav"
-        className="pointer-events-none fixed inset-x-0 top-0 z-[80] flex justify-center px-3 transition-transform duration-300 ease-[var(--k-ease)] [&.k-nav-hide]:-translate-y-[110%] md:px-0"
-      >
-        {/* Nav pill stays dark in both themes — a deliberate high-contrast
-            floating bar over the light page (see design ref).
-            Centred without a translate so a fixed menu is not trapped inside it. */}
-        <div className="pointer-events-auto relative flex h-[58px] w-full items-center justify-between gap-3 rounded-b-2xl border-x border-b border-white/15 bg-[var(--k-nav-surface)] px-4 text-white shadow-[0_12px_30px_-10px_rgba(0,0,0,0.45)] md:w-auto md:min-w-[720px] md:gap-8 md:rounded-b-[24px] md:px-6 lg:min-w-[840px]">
-          {/* Left inverse corner */}
-          <div
-            className="hidden md:block w-6 h-6 absolute top-0 right-full pointer-events-none"
-            style={{ background: "radial-gradient(circle at left bottom, transparent 23px, rgba(255,255,255,0.15) 23px, rgba(255,255,255,0.15) 24px, var(--k-nav-surface) 24px)" }}
-          />
-
-          {/* Right inverse corner */}
-          <div
-            className="hidden md:block w-6 h-6 absolute top-0 left-full pointer-events-none"
-            style={{ background: "radial-gradient(circle at right bottom, transparent 23px, rgba(255,255,255,0.15) 23px, rgba(255,255,255,0.15) 24px, var(--k-nav-surface) 24px)" }}
-          />
-
-          {/* Logo / Link */}
-          <Link href="#top" aria-label="Kettles home" className="inline-flex min-w-0 shrink items-center">
-            <Wordmark className="h-9 w-auto max-w-[34vw] text-white sm:h-[42px] sm:max-w-none" />
-          </Link>
-
-          {/* Navigation Links */}
-          <nav className="hidden items-center gap-1.5 md:flex" aria-label="Primary">
-            {NAV_LINKS.map(([label, href]) => (
-              <Link
-                key={href}
-                href={href}
-                className="rounded-md px-3 py-1.5 text-[14px] font-medium text-neutral-400 transition-colors duration-200 hover:bg-white/5 hover:text-white active:scale-95"
-              >
-                {label}
-              </Link>
-            ))}
-          </nav>
-
-          {/* Actions / Buttons — primary stays on the end at every width */}
-          <div className="flex shrink-0 items-center gap-sm sm:gap-lg">
-            <Link
-              href="/auth"
-              className="hidden text-[14px] font-medium text-neutral-400 transition-colors hover:text-white sm:block"
-            >
-              Sign in
-            </Link>
-            <button
-              type="button"
-              className="grid h-9 w-9 place-items-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white md:hidden"
-              aria-expanded={menuOpen}
-              aria-controls="k-nav-menu"
-              aria-label={menuOpen ? "Close menu" : "Open menu"}
-              onClick={() => {
-                setMenuOpen((open) => {
-                  if (!open) document.getElementById("k-nav")?.classList.remove("k-nav-hide");
-                  return !open;
-                });
-              }}
-            >
-              {menuOpen ? <X size={18} weight="bold" /> : <List size={18} weight="bold" />}
-            </button>
-            <Link
-              href="/auth"
-              className="group flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-2 text-[13px] font-semibold text-black shadow-sm transition-colors hover:bg-neutral-100 active:scale-95 sm:px-4"
-            >
-              <span>Use now</span>
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-[15px] w-[15px] transition-transform duration-200 group-hover:translate-x-1 shrink-0 -translate-y-[0.5px]"
-              >
-                <path d="M13.75 8.125L17.5 11.875L13.75 15.625" />
-                <path d="M2.5 4.375C2.5 6.36412 3.29018 8.27178 4.6967 9.6783C6.10322 11.0848 8.01088 11.875 10 11.875H17.5" />
-              </svg>
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      {menuOpen && (
-        <div className="fixed inset-0 z-[70] md:hidden">
-          <button
-            type="button"
-            aria-label="Close menu"
-            className="absolute inset-0 bg-black/90 backdrop-blur-md"
-            onClick={() => setMenuOpen(false)}
-          />
-          <nav
-            id="k-nav-menu"
-            aria-label="Sections"
-            className="absolute inset-x-3 top-[4.5rem] flex flex-col gap-1 rounded-2xl border border-[var(--k-line)] bg-[var(--k-card)] p-2 shadow-elevation-3"
-          >
-            {NAV_LINKS.map(([label, href]) => (
-              <Link
-                key={href}
-                href={href}
-                onClick={() => setMenuOpen(false)}
-                className="flex min-h-11 items-center rounded-xl px-3 text-[15px] font-medium text-[var(--k-ink)] transition-colors hover:bg-[var(--k-surface-soft)]"
-              >
-                {label}
-              </Link>
-            ))}
-            <Link
-              href="/auth"
-              onClick={() => setMenuOpen(false)}
-              className="flex min-h-11 items-center rounded-xl px-3 text-[15px] font-medium text-[var(--k-ink)] transition-colors hover:bg-[var(--k-surface-soft)] sm:hidden"
-            >
-              Sign in
-            </Link>
-          </nav>
-        </div>
-      )}
-
+    <MarketingFrame>
+      <div ref={rootRef}>
       <main id="top">
         {/* ===================== HERO (Centered layout + flanking visual cards) ===================== */}
         <section className="relative isolate z-10 mx-auto flex min-h-[100dvh] w-full max-w-[1240px] flex-col items-center justify-between px-6 pb-6xl pt-[clamp(104px,13vh,146px)] text-center">
@@ -732,26 +471,44 @@ export function KettlesLanding() {
             </div>
           </div>
 
-          {/* Cards stay fully painted. On large screens the pet sits in the
-              task card's empty lower half; on a phone it follows the stack
-              so it does not cover the analytics card. */}
           <div className="k-reveal relative z-10 mt-12 flex w-full flex-col items-center">
             <HeroVisuals />
-            <div className="pointer-events-none relative z-20 mt-6 self-start lg:absolute lg:bottom-4 lg:left-[clamp(0rem,5vw,4.5rem)] lg:mt-0">
-              <SteamMotif className="k-hero-steam pointer-events-none absolute -right-5 bottom-12 z-0 h-24 w-auto" />
+            <div className="relative mt-6 flex h-28 items-end justify-center">
+              <SteamMotif className="k-hero-steam pointer-events-none absolute bottom-16 h-24 w-auto" />
               <LandingPet scale={0.58} className="pointer-events-auto relative z-10" />
             </div>
           </div>
         </section>
 
+        <nav aria-label="Product areas" className="relative z-20 border-y border-[var(--k-line)] bg-[var(--k-bg)]">
+          <div className="mx-auto grid max-w-[1180px] grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+            {FEATURE_PATHS.map((path) => (
+              <Link
+                key={path.id}
+                href={`/features#${path.id}`}
+                className="group flex items-start gap-4 border-b border-[var(--k-line)] px-6 py-6 transition-colors duration-fast hover:bg-[var(--k-surface-soft)] last:border-b-0 lg:border-b-0 lg:border-r lg:last:border-r-0"
+              >
+                <span className="k-mono pt-1 text-[12px] text-[var(--k-faint)]">{path.index}</span>
+                <span>
+                  <span className="block text-[16px] font-semibold text-[var(--k-ink)]">{path.label}</span>
+                  <span className="mt-1 block text-[13px] text-[var(--k-muted)]">{path.line}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </nav>
+
         {/* ===================== HOW IT WORKS (Bento Grid) ===================== */}
-        <section id="how" className="k-section relative border-t border-[var(--k-line)] bg-[var(--k-bg)]">
+        <section id="how" className="relative z-20 k-section bg-[var(--k-bg)]">
           <div className="mx-auto max-w-[1180px] px-6">
             <div className="k-reveal mb-12 max-w-[46ch] text-left">
               <h2 className="k-h2">Three steps. One honest record.</h2>
               <p className="mt-4 k-lede">
                 No stopwatch guesswork. Pick the task, let the kettle boil, and the time locks itself to the work.
               </p>
+              <Link href="/features" className="mt-5 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[var(--k-accent2)] hover:text-[var(--k-ink)]">
+                Full feature tour <ArrowRight size={15} weight="bold" />
+              </Link>
             </div>
             
             {/* Asymmetric bento: a wide opener, a narrow middle beat, and a
@@ -881,7 +638,7 @@ export function KettlesLanding() {
                     icon: <WarningOctagon size={20} weight="bold" />,
                     title: "The distraction tax",
                     description: "A guessed timesheet is a story, not a record.",
-                    accent: "var(--k-c5)",
+                    accent: "var(--k-accent2)",
                   },
                   {
                     icon: <X size={20} weight="bold" />,
@@ -1000,9 +757,9 @@ export function KettlesLanding() {
           {/* no section bg — let the fixed beam backdrop show through (parallax) */}
           <div className="relative z-10 mx-auto max-w-[1180px] px-6 flex flex-col gap-6">
             <div className="k-reveal mx-auto max-w-[740px] text-center mb-10">
-              <h2 className="k-h2">People love using Kettles.</h2>
+              <h2 className="k-h2">The record is the proof.</h2>
               <p className="mt-4 k-lede">
-                Built for freelancers and small teams who bill real hours, not guessed ones.
+                Hours lock to the task. Reports export. A draft copies the unbilled amount into the email you were going to send.
               </p>
             </div>
 
@@ -1012,32 +769,14 @@ export function KettlesLanding() {
                 <div className="absolute -top-24 -left-24 w-80 h-80 rounded-full bg-gradient-to-br from-[var(--k-wash-10)] via-[var(--k-wash-05)] to-transparent blur-3xl opacity-50 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
                 <div className="absolute -bottom-24 -right-24 w-80 h-80 rounded-full bg-gradient-to-tl from-[var(--k-wash-10)] via-[var(--k-wash-05)] to-transparent blur-3xl opacity-50 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
                 
-                <div className="relative h-full flex flex-col justify-between bg-[var(--k-surface)]/60 rounded-[22px] p-8 md:p-12 backdrop-blur-md border border-[var(--k-hairline)] shadow-2xl">
-                  <div className="flex justify-center w-full relative z-10">
-                    <div className="relative w-16 h-16 rounded-2xl border border-white/10 bg-[image:var(--k-chip-grad)] shadow-2xl flex items-center justify-center transition-transform duration-500 group-hover:scale-105 group-hover:-translate-y-1">
-                      <svg viewBox="0 0 24 24" fill="currentColor" className="h-6 w-6 text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.5)]" aria-hidden>
-                        <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-                      </svg>
-                    </div>
-                  </div>
-
-                  <div className="my-8 text-center relative z-10">
-                    <p className="text-[22px] md:text-[26px] lg:text-[30px] font-semibold leading-snug tracking-tight text-[var(--k-ink)] max-w-[20ch] mx-auto">
-                      &ldquo;Once you experience using Kettles to track your work, there is no going back.&rdquo;
-                    </p>
-                  </div>
-
-                  <div className="flex justify-center relative z-10">
-                    <div className="flex items-center gap-3 bg-[var(--k-surface-soft)] border border-[var(--k-hairline2)] px-4 py-2 rounded-full backdrop-blur-md transition-transform duration-300 group-hover:scale-105 group-hover:bg-[var(--k-tint)] group-hover:border-[var(--k-line3)]">
-                      <div className="h-8 w-8 rounded-full bg-[image:var(--k-chip-grad)] border border-white/10 flex items-center justify-center text-[10px] font-bold text-white uppercase shadow-sm">
-                        SS
-                      </div>
-                      <div className="flex flex-col text-left">
-                        <span className="text-[13px] font-semibold text-[var(--k-ink)] leading-tight">Samreshan Sahani</span>
-                        <span className="text-[11px] text-[var(--k-muted)] leading-none mt-0.5">Creative Director</span>
-                      </div>
-                    </div>
-                  </div>
+                <div className="relative flex h-full flex-col justify-between bg-[var(--k-surface)]/60 rounded-[22px] border border-[var(--k-hairline)] p-8 backdrop-blur-md md:p-12">
+                  <p className="k-mono text-[12px] uppercase tracking-[0.14em] text-[var(--k-accent2)]">No borrowed quotes</p>
+                  <p className="my-8 text-[clamp(22px,2.4vw,32px)] font-semibold leading-snug tracking-tight text-[var(--k-ink)]">
+                    A log you can open next to the task you actually did.
+                  </p>
+                  <Link href="/features" className="inline-flex w-fit items-center gap-1.5 text-[14px] font-semibold text-[var(--k-accent2)] hover:text-[var(--k-ink)]">
+                    Read the feature tour <ArrowRight size={15} weight="bold" />
+                  </Link>
                 </div>
               </div>
 
@@ -1076,7 +815,7 @@ export function KettlesLanding() {
             </div>
 
             {/* Integrated Pricing Card (Same border/gradient styling to fit Bento visual theme) */}
-            <div id="pricing" className="k-reveal overflow-hidden rounded-3xl border border-[var(--k-hairline2)] bg-gradient-to-br from-[var(--k-card2)] to-[var(--k-card)] shadow-2xl transition-all duration-300 hover:border-[var(--k-line3)] mt-2">
+            <div id="pricing" className="k-reveal mt-2 overflow-hidden rounded-3xl border border-[var(--k-hairline2)] bg-gradient-to-br from-[var(--k-card2)] to-[var(--k-card)] shadow-2xl transition-colors duration-base hover:border-[var(--k-line3)]">
               <div className="grid grid-cols-1 items-center gap-10 p-10 md:grid-cols-12 md:p-12">
                 <div className="md:col-span-7">
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--k-accent2)] mb-2 block">Pricing</span>
@@ -1084,10 +823,13 @@ export function KettlesLanding() {
                   <p className="mt-3.5 k-lede">
                     Track every client and the whole ritual at no cost while Kettles is in beta.
                   </p>
-                  <div className="mt-5">
+                  <div className="mt-5 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
                     <PrimaryBtn href="/auth" big magnet>
                       Start free
                     </PrimaryBtn>
+                    <Link href="/pricing" className="text-[14px] font-semibold text-[var(--k-accent2)] hover:text-[var(--k-ink)]">
+                      Full pricing page
+                    </Link>
                   </div>
                 </div>
                 <div className="md:col-span-5 md:border-l md:border-[var(--k-hairline2)] md:pl-12">
@@ -1172,103 +914,8 @@ export function KettlesLanding() {
       </main>
 
 
-      {/* ===================== FOOTER ===================== */}
-      <footer className="relative z-10 border-t border-[var(--k-line)] px-6 pb-12 pt-20" style={{ backgroundColor: 'var(--k-bg)' }}>
-        <div className="mx-auto max-w-[1180px]">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12">
-            
-            {/* Studio Branding Card */}
-            <div className="lg:col-span-4 flex flex-col justify-between gap-8 group relative rounded-3xl border border-[var(--k-hairline)] bg-[var(--k-surface-soft)]/20 p-8 backdrop-blur-md overflow-hidden min-h-[220px] transition-all duration-300 hover:border-[var(--k-hairline2)] hover:bg-[var(--k-surface-soft)]/30">
-              {/* Subtle background glow */}
-              <div className="absolute -top-20 -left-20 w-48 h-48 rounded-full bg-gradient-to-br from-[var(--k-wash-10)] to-transparent blur-3xl opacity-50 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
-              
-              <div className="relative z-10">
-                <Wordmark className="h-7 w-auto text-[var(--k-ink)]" />
-                <p className="mt-4 max-w-[28ch] text-[14px] leading-relaxed text-[var(--k-muted)] font-medium">
-                  Task-linked time tracking, made for focused work.
-                </p>
-              </div>
-              <div className="relative z-10">
-                <PrimaryBtn href="/auth">Start free</PrimaryBtn>
-              </div>
-            </div>
-
-            {/* Navigation Link Columns — only real in-page / app destinations */}
-            <div className="grid grid-cols-2 gap-8 lg:col-span-8 lg:grid-cols-4">
-              {[
-                ["Product", [["Features", "#features"], ["How it works", "#how"], ["Pricing", "#pricing"], ["Download", "#download"]]],
-                ["Explore", [["Reviews", "#reviews"], ["FAQ", "#faq"], ["Security", "#security"], ["Companion", "#desktop-pet"]]],
-                ["Account", [["Sign in", "/auth"], ["Start free", "/auth"]]],
-                ["Legal", [["Privacy", "/legal/privacy"], ["Terms", "/legal/terms"]]],
-              ].map(([h, links]) => (
-                <div key={h as string}>
-                  <h5 className="mb-4 text-[11px] font-bold tracking-[0.1em] uppercase text-[var(--k-muted)]">{h as string}</h5>
-                  {(links as [string, string][]).map(([l, href]) => (
-                    <Link key={l} href={href} className="block w-fit py-1.5 text-[13px] font-medium text-[var(--k-faint)] transition duration-200 hover:text-[var(--k-ink)]">
-                      {l}
-                    </Link>
-                  ))}
-                </div>
-              ))}
-            </div>
-
-          </div>
-
-          {/* Bottom Copyright Area */}
-          <div className="mt-16 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-[var(--k-hairline)] pt-8">
-            <p className="text-[13px] text-[var(--k-faint)] font-medium">© 2026 Kettles. Made for focused work.</p>
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] text-[var(--k-faint)] font-medium">
-              <Link href="/legal/privacy" className="hover:text-[var(--k-ink)] transition">Privacy Policy</Link>
-              <span className="opacity-30" aria-hidden>•</span>
-              <Link href="/legal/terms" className="hover:text-[var(--k-ink)] transition">Terms of Service</Link>
-              <span className="opacity-30" aria-hidden>•</span>
-              <Link href="#faq" className="hover:text-[var(--k-ink)] transition">FAQ</Link>
-            </div>
-          </div>
-
-        </div>
-      </footer>
-
-      {/* ===================== TEXTURED GRADIENT FOOTER ===================== */}
-      <section id="k-textured-footer" className="relative h-[400px] w-full overflow-hidden bg-[var(--k-bg)]">
-        {/* Blue Bottom Glow */}
-        <div className="k-tf-glow absolute -bottom-[40%] left-1/2 h-[80%] w-[100%] max-w-[1200px] -translate-x-1/2 rounded-[100%] bg-blue-600/40 blur-[100px]" />
-        <div className="k-tf-glow absolute -bottom-[20%] left-1/2 h-[50%] w-[60%] max-w-[800px] -translate-x-1/2 rounded-[100%] bg-blue-500/60 blur-[80px]" />
-
-        {/* Big Studio Text */}
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-10 pt-10">
-           <span id="k-footer-big-text" className="text-[clamp(80px,20vw,360px)] font-black leading-none tracking-[-0.05em] text-white mix-blend-overlay opacity-90 drop-shadow-[0_0_30px_rgba(255,255,255,0.2)] whitespace-nowrap select-none">
-             {Array.from("KETTLES").map((char, index) => (
-               <span
-                 key={index}
-                 className="inline-block will-change-transform"
-               >
-                 {char}
-               </span>
-             ))}
-           </span>
-        </div>
-
-        {/* Vertical Columns */}
-        <div className="absolute inset-0 mx-auto grid max-w-[1180px] grid-cols-5 px-6">
-          {[...Array(5)].map((_, i) => (
-            <div 
-              key={i} 
-              className={`h-full w-full border-r border-dashed border-[var(--k-hairline2)] ${i === 0 ? 'border-l' : ''}`}
-            />
-          ))}
-        </div>
-
-        {/* Grain Texture Overlay */}
-        <div
-          className="k-tf-grain pointer-events-none absolute inset-0 z-10 opacity-[0.15] mix-blend-overlay"
-          style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg viewBox=%220 0 200 200%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cfilter id=%22noiseFilter%22%3E%3CfeTurbulence type=%22fractalNoise%22 baseFrequency=%220.8%22 numOctaves=%223%22 stitchTiles=%22stitch%22/%3E%3C/filter%3E%3Crect width=%22100%25%22 height=%22100%25%22 filter=%22url(%23noiseFilter)%22/%3E%3C/svg%3E")' }}
-        />
-        
-        {/* Top Fade to blend with the footer above */}
-        <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[var(--k-bg)] to-transparent" />
-      </section>
-    </BeamsBackground>
+      </div>
+    </MarketingFrame>
   );
 }
 
@@ -1284,128 +931,6 @@ function CompanionState({ tone, pill, title, desc }: { tone: "idle" | "lost"; pi
         <p className="mt-1.5 max-w-[34ch] k-body">{desc}</p>
       </div>
     </article>
-  );
-}
-
-function Testimonial({ quote, name, role, color }: { quote: string; name: string; role: string; color: string }) {
-  const initials = name.split(" ").map((w) => w[0]).join("").slice(0, 2);
-  return (
-    <div className="rounded-[18px] border border-[var(--k-line)] bg-[var(--k-card)] p-6">
-      <div className="mb-3.5 flex gap-0.5 text-[var(--k-star)]">
-        {[...Array(5)].map((_, i) => (
-          <svg key={i} viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5">
-            <path d="M12 2l3 7h7l-5.5 4 2 7L12 17l-6.5 4 2-7L2 9h7z" />
-          </svg>
-        ))}
-      </div>
-      <p className="text-[15px] leading-relaxed text-[var(--k-ink2)]">&ldquo;{quote}&rdquo;</p>
-      <div className="mt-4 flex items-center gap-3">
-        <span className="grid h-9 w-9 flex-none place-items-center rounded-full text-[13px] font-semibold text-white" style={{ background: DOT[color] }}>
-          {initials}
-        </span>
-        <div>
-          <div className="text-[13px] font-semibold">{name}</div>
-          <div className="text-[12px] text-[var(--k-faint)]">{role}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function LaurelBadge({ label, subLabel, rank }: { label: string; subLabel?: string; rank?: string }) {
-  return (
-    <div className="flex flex-col items-center text-center opacity-20 select-none pointer-events-none scale-90">
-      <div className="relative flex items-center justify-center w-24 h-24">
-        {/* Laurel Wreath */}
-        <svg className="absolute inset-0 w-full h-full text-white/40 drop-shadow-[0_0_8px_rgba(255,255,255,0.3)] transition-all duration-500" viewBox="0 0 100 100" fill="none" stroke="currentColor">
-          {/* Left arc */}
-          <path d="M 35 75 A 22 25 0 0 1 35 25" strokeWidth="1.5" strokeLinecap="round" />
-          {/* Left Leaves */}
-          <path d="M 32 72 Q 24 70 26 63 Q 32 66 33 70" fill="currentColor" />
-          <path d="M 28 60 Q 20 56 24 49 Q 30 52 30 57" fill="currentColor" />
-          <path d="M 28 46 Q 21 40 26 33 Q 31 37 30 43" fill="currentColor" />
-          <path d="M 32 32 Q 28 24 35 20 Q 37 27 34 31" fill="currentColor" />
-          
-          {/* Right arc */}
-          <path d="M 65 75 A 22 25 0 0 0 65 25" strokeWidth="1.5" strokeLinecap="round" />
-          {/* Right Leaves */}
-          <path d="M 68 72 Q 76 70 74 63 Q 68 66 67 70" fill="currentColor" />
-          <path d="M 72 60 Q 80 56 76 49 Q 70 52 70 57" fill="currentColor" />
-          <path d="M 72 46 Q 79 40 74 33 Q 69 37 70 43" fill="currentColor" />
-          <path d="M 68 32 Q 72 24 65 20 Q 63 27 66 31" fill="currentColor" />
-        </svg>
-        {/* Rank & label inside */}
-        <div className="z-10 flex flex-col items-center justify-center mt-[-4px]">
-          <span className="text-[10px] font-bold tracking-wider uppercase opacity-90 max-w-[60px] leading-none text-center text-white drop-shadow-md">{label}</span>
-          {subLabel && (
-            <span className="text-[9px] font-bold uppercase opacity-80 text-white/80 leading-none mt-0.5 drop-shadow-sm">{subLabel}</span>
-          )}
-          {rank && (
-            <span className="text-lg font-extrabold mt-1 text-white leading-none">{rank}</span>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function G2Badge() {
-  return (
-    <div className="relative flex flex-col items-center justify-between bg-[image:var(--k-chip-grad)] text-white rounded-xl w-[135px] h-[175px] p-3.5 shadow-[0_0_30px_rgba(0,102,255,0.3)] border border-white/10 select-none">
-      {/* G2 Logo at top */}
-      <div className="flex items-center justify-center w-7 h-7 bg-gradient-to-br from-[var(--k-accent)] to-[var(--k-accent2)] shadow-[0_0_10px_rgba(51,133,255,0.5)] rounded-md text-white font-extrabold text-base">
-        G
-      </div>
-      
-      {/* Title */}
-      <div className="text-center mt-1 flex flex-col">
-        <span className="text-[12px] font-extrabold text-white leading-none drop-shadow-md">Highest User</span>
-        <span className="text-[12px] font-extrabold text-white leading-tight drop-shadow-md">Adoption</span>
-      </div>
-      
-      {/* Blue Ribbon Banner */}
-      <div className="relative w-[118%] bg-[var(--k-accent-deep)] border-y border-white/10 text-white text-[9px] font-bold uppercase tracking-wider py-1.5 text-center my-1.5 shadow-md">
-        SUMMER
-        {/* Ribbon ears/tails under the main fold */}
-        <div className="absolute left-0 bottom-[-4px] border-t-[4px] border-t-[color:var(--k-accent-deeper)] border-l-[4px] border-l-transparent"></div>
-        <div className="absolute right-0 bottom-[-4px] border-t-[4px] border-t-[color:var(--k-accent-deeper)] border-r-[4px] border-r-transparent"></div>
-      </div>
-      
-      {/* Year */}
-      <div className="text-[16px] font-extrabold text-white tracking-tight leading-none drop-shadow-md">
-        2026
-      </div>
-    </div>
-  );
-}
-
-function FadedG2Badge({ title, sub }: { title: string; sub: string }) {
-  return (
-    <div className="flex flex-col items-center justify-between bg-[image:var(--k-chip-grad)] text-white rounded-lg w-[105px] h-[140px] p-2.5 shadow-lg border border-white/10 select-none">
-      {/* G2 Logo at top */}
-      <div className="flex items-center justify-center w-6 h-6 bg-gradient-to-br from-[var(--k-accent)] to-[var(--k-accent2)] shadow-[0_0_8px_rgba(51,133,255,0.4)] rounded-md text-white font-bold text-xs">
-        G
-      </div>
-      
-      {/* Title */}
-      <div className="text-[10px] font-extrabold text-white leading-none text-center">
-        {title}
-      </div>
-      {/* Sub */}
-      <div className="text-[8px] font-extrabold text-white/60 uppercase tracking-tight text-center leading-none mt-0.5">
-        {sub}
-      </div>
-      
-      {/* Ribbon */}
-      <div className="w-[115%] bg-[var(--k-accent-deep)] border-y border-white/10 text-white text-[8px] font-black uppercase py-1 text-center my-1 leading-normal">
-        SUMMER
-      </div>
-      
-      {/* Year */}
-      <div className="text-[12px] font-black text-white leading-none">
-        2026
-      </div>
-    </div>
   );
 }
 
