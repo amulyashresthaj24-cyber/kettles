@@ -18,8 +18,27 @@ import { describeSessionSites, liveBrowserLine, usableSite } from "./browser-act
 
 const T = 1_700_000_000_000;
 
-function boot(sites = true) {
-  const state = createState();
+type OpenSpan = {
+  exe: string;
+  site: string | null;
+  startedAt: number;
+  sessionId: string | null;
+};
+
+type RecordedSpan = OpenSpan & { endedAt: number };
+
+type RecorderState = {
+  enabled: boolean;
+  browserSites: boolean;
+  sessionId: string | null;
+  running: boolean;
+  current: OpenSpan | null;
+  spans: RecordedSpan[];
+  sightings: { exe: string; host: string; seenAt: number }[];
+};
+
+function boot(sites = true): RecorderState {
+  const state = createState() as RecorderState;
   setTracking(state, { app: true, sites, now: T });
   setSession(state, "s1", true, T);
   return state;
@@ -109,7 +128,7 @@ describe("usage recorder", () => {
     noteBrowserFocus(state, { browserExe: "chrome.exe", host: "github.com", now: T });
     applyForeground(state, { exe: "brave.exe", now: T + 1_000 });
     expect(siteForForeground(state, "brave.exe", T + 1_000)).toBe("github.com");
-    expect(state.current.site).toBe("github.com");
+    expect(state.current).toMatchObject({ site: "github.com" });
   });
 
   it("leaves the site off when two browsers have reported", () => {
@@ -117,7 +136,7 @@ describe("usage recorder", () => {
     noteBrowserFocus(state, { browserExe: "chrome.exe", host: "github.com", now: T });
     noteBrowserFocus(state, { browserExe: "msedge.exe", host: "mail.google.com", now: T });
     applyForeground(state, { exe: "brave.exe", now: T + 1_000 });
-    expect(state.current.site).toBeNull();
+    expect(state.current).toMatchObject({ site: null });
   });
 
   it("does not attach a site to a non-browser", () => {
@@ -165,7 +184,7 @@ describe("usage recorder", () => {
     applyForeground(state, { exe: "chrome.exe", now: T + 10_000 });
     setSession(state, "s2", false, T + 20_000);
     const spans = summarize(snapshot(state, 0, T + 30_000, T + 20_000));
-    expect(spans.map((span) => span.sessionId)).toEqual(["s1", "s2"]);
+    expect(spans.map((span: { sessionId: string | null }) => span.sessionId)).toEqual(["s1", "s2"]);
 
     const old = boot();
     const ancient = T - 100 * 86_400_000;
@@ -184,7 +203,7 @@ describe("usage recorder", () => {
     applyForeground(state, { exe: "chrome.exe", now: T });
     noteBrowserFocus(state, { browserExe: "chrome.exe", host: "github.com", now: T + 2_000 });
     ageSightings(state, 181_000, T + 10_000);
-    expect(state.current.site).toBeNull();
+    expect(state.current).toMatchObject({ site: null });
     const closed = state.spans.find((span) => span.site === "github.com");
     expect(closed).toBeTruthy();
   });
