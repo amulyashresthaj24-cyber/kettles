@@ -88,6 +88,11 @@ export interface UserPreferences {
   petIntelligenceEnabled?: boolean;
   /** Pet jump + cue when a tracked AI agent run finishes. Defaults on. */
   agentFinishCelebrationEnabled?: boolean;
+  /**
+   * Record AI agent work on sessions and drafts. Defaults on.
+   * Idle suppression still follows the desktop bridge when this is off.
+   */
+  agentTrackingEnabled?: boolean;
   /** Minutes without input before the timer auto-pauses. Floored at 30s. */
   idleThresholdMinutes?: number;
   /**

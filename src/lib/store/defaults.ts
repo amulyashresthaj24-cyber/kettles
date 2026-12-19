@@ -26,6 +26,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   petNotesIntegrationEnabled: false,
   petIntelligenceEnabled: true,
   agentFinishCelebrationEnabled: true,
+  agentTrackingEnabled: true,
   idleThresholdMinutes: 5,
   appUsageTrackingEnabled: false,
   browserSiteTrackingEnabled: false,

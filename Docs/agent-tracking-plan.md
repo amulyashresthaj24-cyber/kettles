@@ -584,17 +584,14 @@ Required cases, and they are the spec:
 
 ## 7. M2 / M3 — status
 
-**M2 — visible state. Shipped.** `AgentPresenceBar` renders on `/timer`; `DesktopShell`
-feeds the pet card and mini detail lines from `summarizeLiveAgents` /
-`describeLiveAgents`. The manual "AI running" toggle runs end to end — the bar calls
-`setManualAgentActive` (`lib/desktop.ts`) → `set_manual_agent_active`
-(`agent_bridge.rs:166`), which **is** registered in the `invoke_handler` list
-(`lib.rs:637`), so trap F10 is satisfied. The deferred "N concurrent segments or one
-merged span" UI call was resolved as N — see `listLiveAgentLines`.
-
-A tray menu entry for the manual toggle was never part of the M2 contract and does not
-exist. Worth adding only if people ask for it — the in-app toggle already covers the
-fallback the milestone specified.
+**M2 — visible state. Shipped, then narrowed.** The timer no longer shows
+`AgentPresenceBar` or the manual "AI running" toggle. Hooked work is recorded on the
+session and shown as a notes list (`SessionAiNotes`) when Settings → Timer → Track AI
+work is on. `DesktopShell` still feeds the pet card and mini detail lines from
+`summarizeLiveAgents` / `describeLiveAgents`. `setManualAgentActive` remains registered
+in the `invoke_handler` list (`lib.rs`) for the desktop bridge, but the timer does not
+call it. The deferred "N concurrent segments or one merged span" UI call was resolved
+as N — see `listLiveAgentLines`.
 
 **M3 — report attribution. Shipped.** `agentSecondsIn` / `splitSessionTime` in
 `agent-runs.ts` derive the split from `agentSegments`; overlapping concurrent runs are

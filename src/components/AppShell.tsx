@@ -221,13 +221,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:gap-lg md:p-lg md:pb-lg">
           <div className="hidden items-center gap-lg md:flex">
             <div className="flex-1">
-              <ActiveSessionBanner />
+              {pathname !== "/timer" && <ActiveSessionBanner />}
             </div>
             <SyncStatusBadge />
           </div>
           <div className="page-pad-x flex items-start justify-end gap-sm pt-[var(--content-padding-y)] md:hidden">
             <div className="min-w-0 flex-1 empty:hidden">
-              <ActiveSessionBanner />
+              {pathname !== "/timer" && <ActiveSessionBanner />}
             </div>
             <SyncStatusBadge />
           </div>

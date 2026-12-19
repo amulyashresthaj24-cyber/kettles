@@ -32,7 +32,7 @@ import { AddTaskModal } from "@/components/AddTaskModal";
 import { AddProjectModal } from "@/components/AddProjectModal";
 import { TaskFinishedState } from "@/components/TaskFinishedState";
 import { IdleRecoveryCard } from "@/components/IdleRecoveryCard";
-import { AgentPresenceBar } from "@/components/AgentPresenceBar";
+import { SessionAiNotes } from "@/components/SessionAiNotes";
 import type { Project, Session, Task } from "@/lib/types";
 import { describeSessionSites } from "@/lib/browser-activity";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
@@ -180,7 +180,6 @@ export default function TimerPage() {
   const resumeFromFinishing = useApp((s) => s.resumeFromFinishing);
   const confirmSession = useApp((s) => s.confirmSession);
   const saveSessionAsDraft = useApp((s) => s.saveSessionAsDraft);
-  const reviewDraftSession = useApp((s) => s.reviewDraftSession);
   const discardSession = useApp((s) => s.discardSession);
   const classifyDraftSession = useApp((s) => s.classifyDraftSession);
   const addSessionNote = useApp((s) => s.addSessionNote);
@@ -588,11 +587,6 @@ export default function TimerPage() {
         <IdleRecoveryCard />
       </ErrorBoundary>
 
-      {/* M2 — live agents + manual AI toggle (hooks optional). */}
-      <ErrorBoundary label="AI agent status">
-        <AgentPresenceBar />
-      </ErrorBoundary>
-
       {!session && (
         <header className="flex flex-col gap-1.5">
           <h1 className="text-[32px] font-semibold leading-[1.25] text-text-primary">Focus Mode</h1>
@@ -739,9 +733,10 @@ export default function TimerPage() {
                 </div>
               )}
               <p className="hidden text-[11px] text-text-faint sm:block">Space pause · F finish · N note</p>
-              <SessionBrowserSites variant="live" />
             </div>
           )}
+
+          <SessionAiNotes session={session} includeLive />
 
           {adjustEditing && (
             <div className={panelClass({ padding: "lg", className: "w-full max-w-[520px]" })}>
@@ -843,6 +838,7 @@ export default function TimerPage() {
             draftErrors={draftErrors}
             savedDraft={savedDraft}
             notes={session.notes ?? []}
+            session={session}
             onAddNote={addSessionNote}
             onDeleteNote={deleteSessionNote}
             onFinished={() =>
@@ -869,8 +865,13 @@ export default function TimerPage() {
 
       {!session && (
         <>
-          <DraftLedger drafts={draftSessions} projects={projects} tasks={tasks} onReview={reviewDraftSession} />
+          <SessionAiNotes includeLive />
           <QuickPick tasks={quickPick} projects={projects} onStart={handleQuickStart} />
+          <div className="flex justify-center pb-2">
+            <Button size="sm" variant="ghost" onClick={() => router.push("/drafts")}>
+              Drafts{draftSessions.length > 0 ? ` · ${draftSessions.length}` : ""}
+            </Button>
+          </div>
           <AddTaskModal open={taskModalOpen} onClose={() => setTaskModalOpen(false)} defaultProjectId={projectId || undefined} />
           <AddProjectModal open={projectModalOpen} onClose={() => setProjectModalOpen(false)} />
         </>
@@ -954,10 +955,15 @@ function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: 
     );
   }
   if (isPaused) {
+    const pausedDisplay = estimateSec === 0
+      ? formatHMS(elapsed)
+      : isOvertime
+        ? `+${formatMSS(elapsed - estimateSec)}`
+        : formatMSS(remaining ?? 0);
     return (
       <div className="z-10 flex flex-col items-center gap-2 text-center">
-        <span className="font-mono text-[56px] font-semibold tabular-nums leading-none text-text-primary">Paused</span>
-        <span className="text-[14px] font-medium text-text-secondary">Paused at {formatHMS(elapsed)}</span>
+        <span className="font-mono text-[68px] font-semibold tabular-nums leading-none text-text-primary">{pausedDisplay}</span>
+        <span className="text-[14px] font-medium text-text-secondary">Paused</span>
         <span className="text-[13px] text-text-faint">Paused time is not counted</span>
       </div>
     );
@@ -1058,6 +1064,7 @@ function FinishOverlay(props: {
   draftErrors: string[];
   savedDraft: boolean;
   notes: { id: string; timestamp: number; text: string }[];
+  session: Session;
   onAddNote: (text: string) => void;
   onDeleteNote: (id: string) => void;
   onFinished: () => void;
@@ -1078,9 +1085,9 @@ function FinishOverlay(props: {
   if (props.savedDraft) {
     return (
       <div className="flex w-full flex-col items-center gap-4 text-center">
-        <h3 className="text-[18px] font-semibold text-text-primary">Saved to Draft Work Log</h3>
-        <p className="text-[13px] text-text-muted">Confirm it later before it counts in reports.</p>
-        <Button variant="primary" onClick={() => window.location.reload()}>Start another session</Button>
+        <h3 className="text-[18px] font-semibold text-text-primary">Saved to drafts</h3>
+        <p className="text-[13px] text-text-muted">Confirm it later before it counts in reports. Drafts are removed after 7 days.</p>
+        <Button variant="primary" onClick={() => window.location.assign("/drafts")}>Open drafts</Button>
       </div>
     );
   }
@@ -1170,6 +1177,8 @@ function FinishOverlay(props: {
           {props.draftErrors.length > 0 && <div className="flex flex-col gap-1 text-[12px] text-error">{props.draftErrors.map((e) => <p key={e}>{e}</p>)}</div>}
         </>
       )}
+
+      <SessionAiNotes session={props.session} />
 
       {/* Session Notes section */}
       <div className="flex flex-col gap-2 border-t border-border-subtle pt-4">
@@ -1316,53 +1325,6 @@ function NoteRow({
         </div>
       </div>
     </div>
-  );
-}
-
-function DraftLedger({ drafts, projects, tasks, onReview }: { drafts: Session[]; projects: Project[]; tasks: Task[]; onReview: (id: string) => void }) {
-  if (drafts.length === 0) {
-    return (
-      <section className="flex flex-col gap-3">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">Draft Work Log</h2>
-        <div className="flex items-center justify-between rounded-xl px-5 py-4" style={{ background: "var(--surface)", border: "1px solid var(--border-subtle)" }}>
-          <div>
-            <p className="text-[14px] font-medium text-text-primary">All drafts cleared.</p>
-            <p className="mt-1 text-[12px] text-text-muted">Your work log is clean.</p>
-          </div>
-          <CheckCircle size={18} className="text-success" aria-hidden />
-        </div>
-      </section>
-    );
-  }
-  return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">Draft Work Log</h2>
-          <p className="mt-1 text-[12px] text-text-faint">
-            {drafts.length} session{drafts.length === 1 ? "" : "s"} need confirmation before they count.
-          </p>
-        </div>
-      </div>
-      <div className="flex flex-col overflow-hidden rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--border-subtle)" }}>
-        {drafts.map((draft, index) => {
-          const task = tasks.find((t) => t.id === draft.taskId);
-          const project = projects.find((p) => p.id === draft.projectId);
-          return (
-            <div key={draft.id}>
-              <div className="flex items-center gap-4 px-5 py-3.5">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px] font-medium text-text-primary">{task?.title ?? "Needs confirmation"}</p>
-                  <p className="text-[12px] text-text-muted">{project?.name ?? "Add client"} · {formatDuration(draft.durationSeconds)} · Not in reports</p>
-                </div>
-                <Button size="sm" variant="secondary" onClick={() => onReview(draft.id)}>Confirm session</Button>
-              </div>
-              {index < drafts.length - 1 && <div className="mx-5 h-px" style={{ background: "var(--border-subtle)" }} />}
-            </div>
-          );
-        })}
-      </div>
-    </section>
   );
 }
 
