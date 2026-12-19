@@ -13,6 +13,7 @@ import {
   X,
   Trash,
   CheckCircle,
+  MagnifyingGlass,
 } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
 import { PetSprite } from "@/components/PetSprite";
@@ -194,6 +195,8 @@ export default function TimerPage() {
   const [projectId, setProjectId] = useState("");
   const [billable, setBillable] = useState(true);
   const [estimateMin, setEstimateMin] = useState("");
+  const [taskQuery, setTaskQuery] = useState("");
+  const [draftSetup, setDraftSetup] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
@@ -226,6 +229,7 @@ export default function TimerPage() {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const audioReady = useRef(false);
   const finishReturnPaused = useRef(false);
+  const setupRef = useRef<HTMLElement>(null);
   const idleWarningShown = useRef(false);
   const processedFinishParam = useRef(false);
   const lastSyncedTaskRef = useRef<string | null>(null);
@@ -316,13 +320,18 @@ export default function TimerPage() {
     setConfirmDiscard(false);
   }, [session?.id, session?.state]);
 
+  useEffect(() => {
+    if (!taskId && !draftSetup) return;
+    setupRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [taskId, draftSetup]);
+
   // Keep the shortcut body in a ref so the listener registers once. Inlining it
   // in the effect with no dep array re-bound window on every render — and every
   // elapsed-second tick is a render.
   const shortcutHandler = useRef<(e: KeyboardEvent) => void>(() => {});
   shortcutHandler.current = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
-    if (!session) return;
+    if (!session || session.state === "finishing") return;
     if (e.key === " ") {
       e.preventDefault();
       session.state === "running" ? pauseSession() : resumeSession();
@@ -341,14 +350,21 @@ export default function TimerPage() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  const quickPick = useMemo(
-    () =>
-      tasks
-        .filter((t) => t.status !== "done")
-        .sort((a, b) => URGENCY_ORDER[a.urgency] - URGENCY_ORDER[b.urgency])
-        .slice(0, 6),
-    [tasks]
-  );
+  const openTasks = useMemo(() => {
+    const query = taskQuery.trim().toLowerCase();
+    return tasks
+      .filter((t) => t.status !== "done" && !t.archived && !t.deletedAt)
+      .filter((t) => {
+        if (!query) return true;
+        const projectName = projects.find((p) => p.id === t.projectId)?.name ?? "";
+        return t.title.toLowerCase().includes(query) || projectName.toLowerCase().includes(query);
+      })
+      .sort((a, b) => {
+        const doing = Number(b.status === "doing") - Number(a.status === "doing");
+        if (doing !== 0) return doing;
+        return URGENCY_ORDER[a.urgency] - URGENCY_ORDER[b.urgency];
+      });
+  }, [tasks, projects, taskQuery]);
 
   // start*Session resolve to null on failure. Clicking "Start Focus" on a
   // network blip used to do nothing at all, with no explanation.
@@ -373,9 +389,19 @@ export default function TimerPage() {
   };
 
   const handleSelectTask = (t: Task) => {
+    setDraftSetup(false);
     setTaskId(t.id);
     setProjectId(t.projectId ?? "");
+    const project = projects.find((p) => p.id === t.projectId);
+    setBillable(project?.billable ?? true);
     if (t.estimateMinutes) setEstimateMin(String(t.estimateMinutes));
+  };
+
+  const clearSelection = () => {
+    setTaskId("");
+    setProjectId("");
+    setDraftSetup(false);
+    setTaskQuery("");
   };
 
   const handleQuickStart = async (t: Task) => {
@@ -407,6 +433,8 @@ export default function TimerPage() {
     setTaskId("");
     setProjectId("");
     setEstimateMin("");
+    setDraftSetup(false);
+    setTaskQuery("");
     router.push("/timer");
   };
 
@@ -592,6 +620,8 @@ export default function TimerPage() {
           setTaskId("");
           setProjectId("");
           setEstimateMin("");
+          setDraftSetup(false);
+          setTaskQuery("");
           router.push("/timer");
         }}
         onViewWorkLog={() => router.push("/report")}
@@ -611,113 +641,99 @@ export default function TimerPage() {
       {!session && (
         <header className="flex flex-col gap-1.5">
           <h1 className="text-[32px] font-semibold leading-[1.25] text-text-primary">Focus</h1>
-          <p className="text-[14px] text-text-muted">Choose a task, set how long, then start.</p>
+          <p className="text-[14px] text-text-muted">Pick a task, set how long, then start.</p>
         </header>
       )}
 
       {!session ? (
         <div className="flex animate-fade-in flex-col gap-6">
           <QuickPick
-            tasks={quickPick}
+            tasks={openTasks}
             projects={projects}
+            query={taskQuery}
+            onQuery={setTaskQuery}
             selectedTaskId={taskId}
             onSelect={handleSelectTask}
             onStart={handleQuickStart}
+            onCreate={() => setTaskModalOpen(true)}
+            emptyLabel={taskQuery.trim() ? "No tasks match that search." : "No open tasks. Create one, or start without a task."}
           />
 
-          <section className="relative flex flex-col items-center gap-7 rounded-lg p-5 sm:p-8" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-            <div className="flex w-full flex-col items-center gap-3 text-center">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
-                {taskId ? "Selected" : "Set up the session"}
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <EntitySelectPill
-                  value={taskId}
-                  onChange={setTaskId}
-                  placeholder="Choose a task"
-                  items={tasks.filter((t) => t.status !== "done").map((t) => ({
-                    value: t.id,
-                    label: t.title,
-                    meta: t.estimateMinutes ? `${t.estimateMinutes}m` : undefined,
-                  }))}
-                  createLabel="Create task"
-                  onCreate={() => setTaskModalOpen(true)}
-                />
-                <EntitySelectPill
-                  value={projectId}
-                  onChange={setProjectId}
-                  placeholder="Project"
-                  items={[
-                    { value: "", label: "No project" },
-                    ...projects.map((p) => ({
-                      value: p.id,
-                      label: p.name,
-                      meta: p.billable ? "Billable" : "Internal",
-                      leading: <ProjectMark project={p} size={14} />,
-                    })),
-                  ]}
-                  createLabel="Create project"
-                  onCreate={() => setProjectModalOpen(true)}
-                />
-                <BillingToggle billable={billable} onToggle={() => setBillable((b) => !b)} />
+          {(taskId || draftSetup) && (
+            <section ref={setupRef} className="relative flex animate-fade-up flex-col items-center gap-5 rounded-lg p-5" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+              <div className="flex w-full flex-col items-center gap-3 text-center">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+                  {taskId ? "Ready to start" : "Start without a task"}
+                </p>
+                {taskId ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <p className="text-[18px] font-semibold text-text-primary">{activeTask?.title ?? "Selected task"}</p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <span className="text-[13px] text-text-muted">{activeProject?.name ?? "No project"}</span>
+                      <BillingToggle billable={billable} onToggle={() => setBillable((b) => !b)} />
+                    </div>
+                    <button type="button" onClick={clearSelection} className="min-h-11 text-[12px] text-text-muted transition-colors duration-fast hover:text-text-primary sm:min-h-0">
+                      Choose a different task
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <EntitySelectPill
+                      value={projectId}
+                      onChange={setProjectId}
+                      placeholder="Project"
+                      items={[
+                        { value: "", label: "No project" },
+                        ...projects.map((p) => ({
+                          value: p.id,
+                          label: p.name,
+                          meta: p.billable ? "Billable" : "Internal",
+                          leading: <ProjectMark project={p} size={14} />,
+                        })),
+                      ]}
+                      createLabel="Create project"
+                      onCreate={() => setProjectModalOpen(true)}
+                    />
+                    <BillingToggle billable={billable} onToggle={() => setBillable((b) => !b)} />
+                  </div>
+                )}
               </div>
-            </div>
 
-            <div className="flex flex-col items-center gap-4">
-              <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
-                <Clock size={11} /> How long?
-              </label>
-              <div className="flex flex-wrap justify-center gap-2">
-                <button
-                  onClick={() => setEstimateMin("")}
-                  className="h-11 rounded-full px-4 text-[13px] font-medium transition-colors duration-fast md:h-9 md:px-5"
-                  style={{
-                    background: !estimateMin || Number(estimateMin) <= 0 ? "var(--accent)" : "var(--surface-raised)",
-                    color: !estimateMin || Number(estimateMin) <= 0 ? "var(--accent-label, var(--text-primary))" : "var(--text-secondary)",
-                  }}
+              <DurationPicker estimateMin={estimateMin} onChange={setEstimateMin} />
+
+              <div className="flex w-full max-w-[360px] flex-col items-center gap-3">
+                <Button
+                  onClick={taskId ? handleStart : handleStartDraft}
+                  variant="primary"
+                  size="lg"
+                  className="min-h-11 w-full justify-center sm:min-h-10"
                 >
-                  Open
-                </button>
-                {[15, 25, 30, 45, 60, 90].map((m) => (
-                  <button
-                    key={m}
-                    onClick={() => setEstimateMin(estimateMin === String(m) ? "" : String(m))}
-                    className="h-11 rounded-full px-4 text-[13px] font-medium transition-colors duration-fast md:h-9 md:px-5"
-                    style={{ background: estimateMin === String(m) ? "var(--accent)" : "var(--surface-raised)", color: estimateMin === String(m) ? "var(--accent-label, var(--text-primary))" : "var(--text-secondary)" }}
-                  >
-                    {m}m
+                  <Play size={16} />
+                  {taskId ? "Start" : "Start draft"}
+                </Button>
+                {draftSetup && (
+                  <button type="button" onClick={clearSelection} className="min-h-11 text-[13px] text-text-muted transition-colors duration-fast hover:text-text-primary sm:min-h-0">
+                    Back to tasks
                   </button>
-                ))}
-                <Input
-                  className="h-9 w-24 rounded-full text-center text-[13px]"
-                  type="number"
-                  min="1"
-                  max="480"
-                  placeholder="custom"
-                  value={[15, 25, 30, 45, 60, 90].includes(Number(estimateMin)) ? "" : estimateMin}
-                  onChange={(e) => setEstimateMin(e.target.value)}
-                />
+                )}
               </div>
-              <p className="text-[11px] text-text-faint">
-                {Number(estimateMin) > 0
-                  ? `Countdown from ${estimateMin}m`
-                  : "Count up from zero · no planned end"}
-              </p>
-            </div>
+            </section>
+          )}
 
-            <div className="flex w-full max-w-[360px] flex-col items-center gap-3">
-              <Button disabled={!taskId} onClick={handleStart} variant="primary" size="lg" className="w-full justify-center">
-                <Play size={16} />Start
-              </Button>
+          {!taskId && !draftSetup && (
+            <div className="flex justify-center">
               <button
                 type="button"
-                onClick={handleStartDraft}
-                className="text-[13px] text-text-muted transition-colors duration-fast hover:text-text-primary"
+                onClick={() => {
+                  setDraftSetup(true);
+                  setProjectId("");
+                }}
+                className="min-h-11 px-3 text-[13px] text-text-muted transition-colors duration-fast hover:text-text-primary sm:min-h-0"
               >
                 Start without a task
               </button>
             </div>
-          </section>
+          )}
         </div>
       ) : (
         <>
@@ -742,6 +758,7 @@ export default function TimerPage() {
             clientName={activeClient?.name}
             billable={session.billable}
             isDraft={isDraft}
+            isPaused={isPaused}
             projects={projects}
             tasks={tasks}
             onClassify={classifyDraftSession}
@@ -750,32 +767,32 @@ export default function TimerPage() {
           <FocusRing session={session} estimateSec={estimateSec} isPaused={isPaused} isFinishing={isFinishing} />
 
           {!isFinishing && (
-            <div key={isPaused ? "paused" : "running"} className="flex animate-fade-in flex-col items-center gap-3">
+            <div key={isPaused ? "paused" : "running"} className="flex w-full max-w-[360px] animate-fade-up flex-col items-center gap-3">
               {isPaused && confirmDiscard ? (
-                <div className={panelClass({ padding: "none", className: "flex flex-col items-center gap-2 px-4 py-3" })}>
-                  <p className="text-[13px] font-medium text-text-primary">Discard this session? Time worked won&apos;t be logged.</p>
-                  <div className="flex gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => setConfirmDiscard(false)}>Cancel</Button>
-                    <Button size="sm" variant="primary" className="text-error" onClick={handleDiscardActive}><Trash size={14} />Discard</Button>
+                <div className={panelClass({ padding: "none", className: "flex w-full flex-col items-center gap-3 px-4 py-4" })}>
+                  <p className="text-center text-[13px] font-medium text-text-primary">Discard this session? Time worked won&apos;t be logged.</p>
+                  <div className="flex w-full gap-2">
+                    <Button variant="secondary" className="min-h-11 flex-1 justify-center" onClick={() => setConfirmDiscard(false)}>Keep session</Button>
+                    <Button variant="danger" className="min-h-11 flex-1 justify-center" onClick={handleDiscardActive}><Trash size={14} />Discard</Button>
                   </div>
                 </div>
               ) : isPaused ? (
-                <div className="flex w-full max-w-[320px] flex-col items-center gap-3">
-                  <Button variant="primary" size="lg" className="w-full justify-center" onClick={() => { setConfirmDiscard(false); resumeSession(); }}>
+                <div className="flex w-full flex-col items-center gap-3">
+                  <Button variant="primary" size="lg" className="min-h-11 w-full justify-center" onClick={() => { setConfirmDiscard(false); resumeSession(); }}>
                     <Play size={16} />Resume
                   </Button>
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button variant="secondary" onClick={handleFinish}><CheckCircle size={14} />Finish</Button>
-                    <Button variant="ghost" className="text-error" onClick={() => setConfirmDiscard(true)}><Trash size={14} />Discard</Button>
+                  <div className="flex w-full gap-2">
+                    <Button variant="secondary" className="min-h-11 flex-1 justify-center" onClick={handleFinish}><CheckCircle size={14} />Finish</Button>
+                    <Button variant="ghost" className="min-h-11 flex-1 justify-center text-error" onClick={() => setConfirmDiscard(true)}><Trash size={14} />Discard</Button>
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-wrap justify-center gap-2">
-                  <Button variant="primary" size="lg" onClick={pauseSession}><Pause size={16} />Pause</Button>
-                  <Button variant="secondary" size="lg" onClick={handleFinish}><CheckCircle size={16} />Finish</Button>
+                <div className="flex w-full flex-col gap-2 sm:flex-row">
+                  <Button variant="primary" size="lg" className="min-h-11 w-full justify-center sm:flex-1" onClick={pauseSession}><Pause size={16} />Pause</Button>
+                  <Button variant="secondary" size="lg" className="min-h-11 w-full justify-center sm:flex-1" onClick={handleFinish}><CheckCircle size={16} />Finish</Button>
                 </div>
               )}
-              <p className="hidden text-[11px] text-text-faint sm:block">Space pause · F finish · N note</p>
+              <p className="hidden text-[11px] text-text-faint sm:block">Space {isPaused ? "resume" : "pause"} · F finish · N note</p>
             </div>
           )}
 
@@ -811,7 +828,7 @@ export default function TimerPage() {
             onClick={() => setShowNotes(true)}
             className={panelClass({
               padding: "none",
-              className: "fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-overlay flex h-12 max-w-[min(300px,calc(100vw-1.5rem))] items-center gap-2.5 rounded-full px-4 shadow-elevation-3 transition hover:scale-[1.03] md:bottom-6 md:right-6",
+              className: "fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 z-overlay flex h-12 max-w-[min(300px,calc(100vw-1.5rem))] items-center gap-2.5 rounded-full px-4 shadow-elevation-3 transition-[background-color,border-color] duration-fast md:bottom-6 md:right-6",
             })}
           >
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full" style={{ background: "var(--accent-dim)" }}>
@@ -945,7 +962,7 @@ function FocusRing({
   const focusRingOffset = FOCUS_RING_CIRC * (1 - progress);
 
   return (
-    <div className={`relative flex items-center justify-center transition-opacity duration-base ${isFinishing ? "opacity-45" : isPaused ? "opacity-80" : "opacity-100"}`} style={{ width: FOCUS_RING_SIZE, height: FOCUS_RING_SIZE }}>
+    <div className={`relative flex items-center justify-center transition-opacity duration-base ${isFinishing ? "opacity-45" : isPaused ? "opacity-70" : "opacity-100"}`} style={{ width: FOCUS_RING_SIZE, height: FOCUS_RING_SIZE }}>
       <svg width={FOCUS_RING_SIZE} height={FOCUS_RING_SIZE} className="absolute inset-0 -rotate-90">
         <circle cx={FOCUS_RING_SIZE / 2} cy={FOCUS_RING_SIZE / 2} r={FOCUS_RING_R} fill="none" strokeWidth="3" stroke="var(--surface-raised)" className={estimateSec === 0 && session.state === "running" ? "animate-slow-pulse" : ""} />
         {estimateSec > 0 && (
@@ -1029,7 +1046,7 @@ function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: 
   );
 }
 
-function ActiveSentence({ task, project, clientName, billable, isDraft, projects, tasks, onClassify }: { task?: Task; project?: Project; clientName?: string; billable: boolean; isDraft: boolean; projects: Project[]; tasks: Task[]; onClassify: (taskId: string, projectId: string, billable: boolean) => void }) {
+function ActiveSentence({ task, project, clientName, billable, isDraft, isPaused, projects, tasks, onClassify }: { task?: Task; project?: Project; clientName?: string; billable: boolean; isDraft: boolean; isPaused: boolean; projects: Project[]; tasks: Task[]; onClassify: (taskId: string, projectId: string, billable: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const [taskId, setTaskId] = useState("");
   const [projectId, setProjectId] = useState("");
@@ -1040,6 +1057,11 @@ function ActiveSentence({ task, project, clientName, billable, isDraft, projects
       <span className="text-[12px] text-text-faint">
         {isDraft ? "Add a task and project before this counts in reports" : `${project?.name ?? clientName ?? "No project"} · ${billable ? "Billable" : "Non-billable"}`}
       </span>
+      {!isPaused && (
+        <span className="rounded-full px-2.5 py-0.5 text-[11px] font-medium" style={{ background: "var(--accent-dim)", color: "var(--accent-hover)" }}>
+          Running
+        </span>
+      )}
       {isDraft && (
         <>
           <Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)}>+ Add task and project</Button>
@@ -1139,7 +1161,7 @@ function FinishOverlay(props: {
         <Button variant="primary" className="min-h-11 w-full justify-center sm:min-h-9 sm:w-auto sm:flex-1" onClick={props.onContinueLater}>
           Log time
         </Button>
-        <Button variant="secondary" className="min-h-11 w-full justify-center sm:min-h-9 sm:w-auto sm:flex-1" onClick={props.onFinished}>
+        <Button variant="secondary" className="min-h-11 w-full justify-center border-border sm:min-h-9 sm:w-auto sm:flex-1" onClick={props.onFinished}>
           <CheckCircle size={16} />Log and mark done
         </Button>
       </div>
@@ -1370,37 +1392,122 @@ function NoteRow({
   );
 }
 
+function DurationPicker({ estimateMin, onChange }: { estimateMin: string; onChange: (value: string) => void }) {
+  const presets = [15, 25, 30, 45, 60, 90];
+  const open = !estimateMin || Number(estimateMin) <= 0;
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+        <Clock size={11} /> How long?
+      </label>
+      <div className="flex flex-wrap justify-center gap-2">
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          className="h-11 rounded-full px-4 text-[13px] font-medium transition-colors duration-fast md:h-9 md:px-5"
+          style={{
+            background: open ? "var(--accent)" : "var(--surface-raised)",
+            color: open ? "var(--accent-label, var(--text-primary))" : "var(--text-secondary)",
+          }}
+        >
+          Open
+        </button>
+        {presets.map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => onChange(estimateMin === String(m) ? "" : String(m))}
+            className="h-11 rounded-full px-4 text-[13px] font-medium transition-colors duration-fast md:h-9 md:px-5"
+            style={{ background: estimateMin === String(m) ? "var(--accent)" : "var(--surface-raised)", color: estimateMin === String(m) ? "var(--accent-label, var(--text-primary))" : "var(--text-secondary)" }}
+          >
+            {m}m
+          </button>
+        ))}
+        <Input
+          className="h-11 w-24 rounded-full text-center text-[13px] md:h-9"
+          type="number"
+          min="1"
+          max="480"
+          placeholder="custom"
+          value={presets.includes(Number(estimateMin)) ? "" : estimateMin}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </div>
+      <p className="text-[11px] text-text-faint">
+        {Number(estimateMin) > 0
+          ? `Countdown from ${estimateMin}m`
+          : "Count up from zero · no planned end"}
+      </p>
+    </div>
+  );
+}
+
 function QuickPick({
   tasks,
   projects,
+  query,
+  onQuery,
   selectedTaskId,
   onSelect,
   onStart,
+  onCreate,
+  emptyLabel,
 }: {
   tasks: Task[];
   projects: Project[];
+  query: string;
+  onQuery: (value: string) => void;
   selectedTaskId: string;
   onSelect: (task: Task) => void;
   onStart: (task: Task) => void;
+  onCreate: () => void;
+  emptyLabel: string;
 }) {
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">Your tasks</h2>
-      <div className="flex flex-col overflow-hidden rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--border-subtle)" }}>
-        {tasks.length === 0 && <p className="px-5 py-4 text-[13px] text-text-muted">No tasks yet. Create one, or start without a task.</p>}
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">Your tasks</h2>
+        <button type="button" onClick={onCreate} className="inline-flex min-h-11 items-center gap-1 text-[12px] font-medium text-text-muted transition-colors duration-fast hover:text-text-primary sm:min-h-0">
+          <Plus size={12} />
+          New task
+        </button>
+      </div>
+      <label className="relative block">
+        <MagnifyingGlass size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
+        <Input
+          value={query}
+          onChange={(e) => onQuery(e.target.value)}
+          placeholder="Search tasks or projects"
+          aria-label="Search tasks or projects"
+          className="h-11 pl-9 md:h-9"
+        />
+      </label>
+      <div className="flex max-h-[420px] flex-col overflow-y-auto rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--border-subtle)" }}>
+        {tasks.length === 0 && <p className="px-5 py-4 text-[13px] text-text-muted">{emptyLabel}</p>}
         {tasks.map((t, i) => {
           const proj = projects.find((p) => p.id === t.projectId);
           const selected = t.id === selectedTaskId;
           return (
             <div key={t.id}>
-              <div className={`group flex flex-wrap items-center gap-2 px-4 py-3.5 transition-colors duration-fast sm:gap-4 sm:px-5 ${selected ? "bg-surface-raised" : "hover:bg-surface-raised"}`}>
-                <button type="button" onClick={() => onSelect(t)} className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-4">
+              <div
+                className={`flex flex-wrap items-center gap-2 px-4 py-3 transition-colors duration-fast sm:gap-4 sm:px-5 ${selected ? "bg-surface-raised" : "hover:bg-surface-raised"}`}
+                style={selected ? { boxShadow: "inset 2px 0 0 var(--accent)" } : undefined}
+              >
+                <button type="button" onClick={() => onSelect(t)} aria-pressed={selected} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left sm:gap-4">
                   <UrgencyDot urgency={t.urgency} />
                   <span className="min-w-0 flex-1 truncate text-[14px] text-text-primary">{t.title}</span>
-                  {t.estimateMinutes && <span className="text-[11px] text-text-faint tabular-nums">{t.estimateMinutes}m</span>}
+                  {t.status === "doing" && <span className="text-[11px] text-text-muted">In progress</span>}
+                  {t.estimateMinutes ? <span className="text-[11px] text-text-faint tabular-nums">{t.estimateMinutes}m</span> : null}
                   <span className="hidden text-[12px] text-text-muted sm:inline">{proj?.name}</span>
                 </button>
-                <button onClick={() => onStart(t)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium transition-opacity duration-fast md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100" style={{ background: "var(--accent)", color: "var(--accent-label, var(--text-primary))" }}><Lightning size={11} />Start</button>
+                <button
+                  type="button"
+                  onClick={() => onStart(t)}
+                  className="flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors duration-fast md:min-h-9"
+                  style={{ background: "var(--accent)", color: "var(--accent-label, var(--text-primary))" }}
+                >
+                  <Lightning size={11} />Start
+                </button>
               </div>
               {i < tasks.length - 1 && <div className="mx-5 h-px" style={{ background: "var(--border-subtle)" }} />}
             </div>
