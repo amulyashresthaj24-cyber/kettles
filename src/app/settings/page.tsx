@@ -798,6 +798,14 @@ function SettingsContent() {
                         onChange={(value) => setPreferences({ autoBreakEnabled: value })}
                       />
                     </SettingsGroup>
+                    <SettingsGroup footer="When on, finished AI runs are saved as notes on the session. Idle pause still waits while a hooked agent is working.">
+                      <SwitchRow
+                        id="agentTrackingEnabled"
+                        label="Track AI work"
+                        checked={preferences?.agentTrackingEnabled !== false}
+                        onChange={(value) => setPreferences({ agentTrackingEnabled: value })}
+                      />
+                    </SettingsGroup>
                   </div>
                 )}
 
