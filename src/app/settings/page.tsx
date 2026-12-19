@@ -572,7 +572,7 @@ function SettingsContent() {
                     </SettingsSection>
                   ))}
                   {query.trim() && !filtered.account && filtered.rows.length === 0 ? (
-                    <p className="px-4 py-10 text-center text-[16px] text-text-muted">No Results</p>
+                    <p className="px-4 py-10 text-center text-[13px] text-text-muted">No Results</p>
                   ) : null}
                 </div>
               </PageContent>
@@ -679,7 +679,7 @@ function SettingsContent() {
                     </SettingsGroup>
                   </form>
                 ) : screen === "password" ? (
-                  <p className="px-4 text-[16px] leading-snug text-text-muted">
+                  <p className="px-1 text-[13px] leading-snug text-text-muted">
                     You sign in with Google, so there is no Kettles password to change.
                   </p>
                 ) : null}
@@ -713,7 +713,7 @@ function SettingsContent() {
                     <figure
                       aria-label="Analog timer preview"
                       data-analog-preview
-                      className="flex min-h-[120px] flex-col justify-between gap-3 rounded-xl border border-[var(--lcd-preview-border)] bg-[var(--lcd-screen)] p-4 font-mono text-[var(--lcd-ink)]"
+                      className="flex min-h-[132px] flex-col justify-between gap-3 overflow-visible rounded-lg border border-[var(--lcd-preview-border)] bg-[var(--lcd-screen)] p-4 font-mono text-[var(--lcd-ink)]"
                     >
                       <figcaption className="flex items-center justify-between gap-2 text-[11px]">
                         <span className="flex items-center gap-1.5">
@@ -726,7 +726,7 @@ function SettingsContent() {
                         </span>
                         <span>{currentTheme === "dark" ? "Night" : "Day"}</span>
                       </figcaption>
-                      <span aria-hidden className="border-t border-current pt-2 text-[30px] font-medium leading-none tabular-nums">
+                      <span aria-hidden className="border-t border-current pt-2 text-[28px] font-medium leading-none tabular-nums sm:text-[30px]">
                         00:08:42
                       </span>
                     </figure>
@@ -917,18 +917,18 @@ function SettingsContent() {
                           className="focus-ring flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left transition-colors duration-fast ease-out-soft hover:bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)]"
                         >
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[16px] text-text-primary">{client.name}</span>
+                            <span className="block truncate text-[14px] text-text-primary">{client.name}</span>
                             {client.company ? (
                               <span className="block truncate text-[13px] text-text-muted">{client.company}</span>
                             ) : null}
                           </span>
-                          <span className="shrink-0 text-[15px] text-text-muted">${client.hourlyRate}/hr</span>
+                          <span className="shrink-0 text-[13px] text-text-muted">${client.hourlyRate}/hr</span>
                         </button>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          className="mr-2 text-error"
+                          className="mr-2 h-11 w-11 text-error md:h-8 md:w-8"
                           aria-label={`Delete ${client.name}`}
                           onClick={() => setDeleteTargetClient(client)}
                         >
@@ -1077,28 +1077,28 @@ function ProjectRow({
       <div className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-4">
         <ProjectMark project={project} size={24} />
         <span className="min-w-0">
-          <span className={cn("block truncate text-[16px] text-text-primary", archived && "text-text-muted")}>
+          <span className={cn("block truncate text-[14px] text-text-primary", archived && "text-text-muted")}>
             {project.name}
           </span>
           {clientName ? <span className="block truncate text-[13px] text-text-muted">{clientName}</span> : null}
         </span>
       </div>
       {onEdit ? (
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Edit ${project.name}`} onClick={onEdit}>
+        <Button type="button" variant="ghost" size="icon-sm" className="h-11 w-11 md:h-8 md:w-8" aria-label={`Edit ${project.name}`} onClick={onEdit}>
           <PencilSimple size={16} />
         </Button>
       ) : null}
       {onArchive ? (
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Archive ${project.name}`} onClick={onArchive}>
+        <Button type="button" variant="ghost" size="icon-sm" className="h-11 w-11 md:h-8 md:w-8" aria-label={`Archive ${project.name}`} onClick={onArchive}>
           <Archive size={16} />
         </Button>
       ) : null}
       {onRestore ? (
-        <Button type="button" variant="ghost" size="icon-sm" className="text-success" aria-label={`Restore ${project.name}`} onClick={onRestore}>
+        <Button type="button" variant="ghost" size="icon-sm" className="h-11 w-11 text-success md:h-8 md:w-8" aria-label={`Restore ${project.name}`} onClick={onRestore}>
           <ArrowClockwise size={16} />
         </Button>
       ) : null}
-      <Button type="button" variant="ghost" size="icon-sm" className="text-error" aria-label={`Delete ${project.name}`} onClick={onDelete}>
+      <Button type="button" variant="ghost" size="icon-sm" className="h-11 w-11 text-error md:h-8 md:w-8" aria-label={`Delete ${project.name}`} onClick={onDelete}>
         <Trash size={16} />
       </Button>
     </div>
