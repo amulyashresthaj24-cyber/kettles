@@ -67,7 +67,7 @@ export const SETTINGS_INDEX: SettingsIndexRow[] = [
     screen: "timer",
     section: "Focus",
     label: "Timer",
-    keywords: ["pomodoro", "focus", "duration", "whistle", "alarm", "sound", "break", "weekly", "target", "hours"],
+    keywords: ["pomodoro", "focus", "duration", "whistle", "alarm", "sound", "break", "weekly", "target", "hours", "ai", "agent", "track"],
   },
   {
     screen: "desktop",

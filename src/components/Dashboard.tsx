@@ -761,7 +761,7 @@ function TodayWorkLogCard({
       <div className="flex items-center gap-2">
         {draftCount > 0 && (
           <Button asChild variant="primary" size="sm">
-            <Link href="/timer">Review drafts</Link>
+            <Link href="/drafts">Review drafts</Link>
           </Button>
         )}
         <Button asChild variant="secondary" size="sm">

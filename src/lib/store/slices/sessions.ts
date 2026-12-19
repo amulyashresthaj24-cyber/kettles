@@ -1,6 +1,7 @@
 /** The timer: session lifecycle, idle recovery, agent runs, manual entries. */
 
 import { appendSegment, closeSegment, draftFromRun, openSegment } from "../../agent-runs";
+import { isAgentTrackingEnabled, isExpiredDraft } from "../../draft-sessions";
 import { uid } from "../../format";
 import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdleRecoveryPatch } from "../../idle-recovery";
 import { TIMELINE_VERSION, durationAtIdleStart, idleStartedAt } from "../../session-timeline";
@@ -29,6 +30,8 @@ export type SessionsSlice = Pick<
   | "saveSessionAsDraft"
   | "reviewDraftSession"
   | "discardSession"
+  | "deleteDraftSession"
+  | "pruneExpiredDrafts"
   | "classifyDraftSession"
   | "addSessionNote"
   | "updateSessionNote"
@@ -38,6 +41,34 @@ export type SessionsSlice = Pick<
   | "addManualSession"
   | "updateManualSession"
 >;
+
+async function deleteSessionRecord(
+  id: string,
+  set: SetState,
+  get: GetState,
+  errorLabel: string
+) {
+  const session = get().sessions.find((s) => s.id === id);
+  const wasActive = get().activeSessionId === id;
+  set({
+    sessions: get().sessions.filter((s) => s.id !== id),
+    activeSessionId: wasActive ? null : get().activeSessionId,
+  });
+  if (!session) return;
+  // A timer started offline has its create queued; the delete cancels it.
+  // Without that the create replays on reconnect and the timer comes back.
+  // In the session lane, so a create still in flight lands first and the
+  // delete goes out under the id it minted.
+  set({ error: null });
+  try {
+    await serialWrite("sessions", () => writeEntity("sessions", "delete", resolveSessionId(id), {}));
+  } catch (error) {
+    // The row is already gone from the screen; keep retrying the delete.
+    const target = resolveSessionId(id);
+    if (isRemoteId(target)) queueMutation("sessions", "delete", target, {});
+    set({ error: error instanceof Error ? error.message : errorLabel });
+  }
+}
 
 export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice => ({
   startSession: async (taskId, billable, estimateMinutes) => {
@@ -148,6 +179,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     const { [runId]: _removed, ...rest } = get().agentRuns;
     set({ agentRuns: rest });
+
+    // Tracking off still closes the live run so idle leases can end, but the
+    // ledger does not record the stretch or open an agent draft.
+    if (!isAgentTrackingEnabled(get().preferences)) return;
 
     const activeId = get().activeSessionId;
     const active = activeId
@@ -570,21 +605,20 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   discardSession: async () => {
     const id = get().activeSessionId;
     if (!id) return;
+    await deleteSessionRecord(id, set, get, "Failed to discard session");
+  },
+
+  deleteDraftSession: async (id) => {
     const session = get().sessions.find((s) => s.id === id);
-    set({ sessions: get().sessions.filter((s) => s.id !== id), activeSessionId: null });
-    if (!session) return;
-    // A timer started offline has its create queued; the delete cancels it.
-    // Without that the create replays on reconnect and the timer comes back.
-    // In the session lane, so a create still in flight lands first and the
-    // delete goes out under the id it minted.
-    set({ error: null });
-    try {
-      await serialWrite("sessions", () => writeEntity("sessions", "delete", resolveSessionId(id), {}));
-    } catch (error) {
-      // The row is already gone from the screen; keep retrying the delete.
-      const target = resolveSessionId(id);
-      if (isRemoteId(target)) queueMutation("sessions", "delete", target, {});
-      set({ error: error instanceof Error ? error.message : "Failed to discard session" });
+    if (!session || normalizeSession(session).state !== "draft") return;
+    await deleteSessionRecord(id, set, get, "Failed to discard draft");
+  },
+
+  pruneExpiredDrafts: async () => {
+    const now = Date.now();
+    const expired = get().sessions.filter((session) => isExpiredDraft(session, now));
+    for (const session of expired) {
+      await get().deleteDraftSession(session.id);
     }
   },
 

@@ -924,3 +924,67 @@ describe("incremental session sync", () => {
     expect(listCalls()[0].payload).toBeUndefined();
   });
 });
+
+describe("draft expiry and AI tracking", () => {
+  const DAY = 24 * 60 * MIN;
+
+  function bankedDraft(id: string, frozenAt: number): Session {
+    return {
+      id,
+      taskId: "",
+      projectId: "",
+      billable: false,
+      startedAt: frozenAt - MIN,
+      durationSeconds: 60,
+      paused: true,
+      state: "draft",
+      isDraft: true,
+      frozenAt,
+      notes: [],
+    };
+  }
+
+  it("deletes a banked draft without opening it", async () => {
+    const draft = bankedDraft("draft-keep", Date.now());
+    useApp.setState({ sessions: [draft], activeSessionId: null });
+    await useApp.getState().deleteDraftSession(draft.id);
+    expect(useApp.getState().sessions).toHaveLength(0);
+    expect(useApp.getState().activeSessionId).toBeNull();
+  });
+
+  it("prunes drafts older than seven days and keeps newer ones", async () => {
+    const now = Date.now();
+    useApp.setState({
+      sessions: [
+        bankedDraft("old-draft", now - 8 * DAY),
+        bankedDraft("fresh-draft", now - 2 * DAY),
+      ],
+    });
+    await useApp.getState().pruneExpiredDrafts();
+    expect(useApp.getState().sessions.map((s) => s.id)).toEqual(["fresh-draft"]);
+  });
+
+  it("does not record AI work when tracking is off", async () => {
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, agentTrackingEnabled: false },
+      agentRuns: {},
+    });
+    await useApp.getState().startSession(TASK_ID);
+    useApp.getState().beginAgentRun({ runId: "run-off", agent: "claude-code", label: "refactor" });
+    useApp.getState().endAgentRun("run-off", "ok");
+    expect(active().agentSegments ?? []).toHaveLength(0);
+  });
+
+  it("records AI work on the session when tracking is on", async () => {
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, agentTrackingEnabled: true },
+      agentRuns: {},
+    });
+    await useApp.getState().startSession(TASK_ID);
+    useApp.getState().beginAgentRun({ runId: "run-on", agent: "claude-code", label: "refactor" });
+    useApp.getState().endAgentRun("run-on", "ok");
+    expect(active().agentSegments).toEqual([
+      expect.objectContaining({ runId: "run-on", agent: "claude-code", label: "refactor", status: "ok" }),
+    ]);
+  });
+});

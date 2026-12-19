@@ -151,6 +151,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       // Housekeeping. It used to hold the loading state open while it wrote
       // every archived row, one request each.
       void get().performDailyArchive();
+      void get().pruneExpiredDrafts();
 
       if (get().preferences?.gameModeEnabled) {
         void get().loadCharacter();

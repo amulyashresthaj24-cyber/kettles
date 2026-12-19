@@ -120,6 +120,10 @@ export interface State {
   saveSessionAsDraft: () => Promise<void>;
   reviewDraftSession: (id: string) => void;
   discardSession: () => Promise<void>;
+  /** Delete a banked draft without making it the active session. */
+  deleteDraftSession: (id: string) => Promise<void>;
+  /** Drop banked drafts older than seven days. */
+  pruneExpiredDrafts: () => Promise<void>;
   classifyDraftSession: (taskId: string, projectId: string, billable: boolean) => void;
   addSessionNote: (text: string) => void;
   updateSessionNote: (noteId: string, text: string) => void;

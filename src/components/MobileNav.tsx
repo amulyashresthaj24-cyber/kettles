@@ -10,6 +10,7 @@ import {
   CheckSquare,
   DotsThreeOutline,
   FolderOpen,
+  Archive,
   Gear,
   Receipt,
   MagnifyingGlass,
@@ -32,6 +33,7 @@ const TABS = [
 
 const MORE = [
   { href: "/calendar", label: "Calendar", Icon: CalendarBlank },
+  { href: "/drafts", label: "Drafts", Icon: Archive },
   { href: "/reminders", label: "Reminders", Icon: Bell },
   { href: "/invoices", label: "Invoices", Icon: Receipt },
   { href: "/projects", label: "Projects", Icon: FolderOpen },

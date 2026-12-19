@@ -54,6 +54,7 @@
 /projects           → project list
 /projects/view?id=  → project detail + workspace (query param, NOT a [id] segment)
 /timer              → Pomodoro timer + session history
+/drafts             → unclassified session drafts (removed after 7 days)
 /reminders          → reminder agent
 /report             → time tracking analytics + export/share
 /invoices           → unbilled time grouped into a client invoice draft
@@ -85,6 +86,8 @@ pauseSession()            // no args
 resumeSession()
 stopSession()             // no args — stops the active session
 discardSession()
+deleteDraftSession(id)
+pruneExpiredDrafts()
 addManualSession({...}) / updateManualSession(id, {...})
 
 // loading

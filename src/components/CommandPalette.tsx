@@ -7,6 +7,7 @@ import {
   Plus,
   CheckSquare,
   Timer,
+  Archive,
   ChartBar,
   Receipt,
   SquaresFour,
@@ -89,6 +90,13 @@ export function CommandPalette({
       label: "Go to Timer",
       icon: <Timer size={15} />,
       action: () => { onClose(); router.push("/timer"); },
+    },
+    {
+      id: "nav-drafts",
+      group: "Navigate",
+      label: "Go to Drafts",
+      icon: <Archive size={15} />,
+      action: () => { onClose(); router.push("/drafts"); },
     },
     {
       id: "nav-report",
