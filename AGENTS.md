@@ -136,6 +136,7 @@ npm run validate:pet         # pet atlas geometry vs live config
 | [`Docs/product-quality-plan.md`](Docs/product-quality-plan.md) | Performance, stuck-UI, popup, motion, security and stability work — what changed and the deploy steps |
 | [`Docs/pet-design-system.md`](Docs/pet-design-system.md) | Pet rules — moments, budget, animation vocabulary, tokens. **Read before any pet change.** |
 | [`Docs/pet-mascot-kit.md`](Docs/pet-mascot-kit.md) | Pet sprite contract; kit assets in `Docs/pet-kit/` |
+| [`Docs/character-rpg-plan.md`](Docs/character-rpg-plan.md) | Game Mode (side mode) character RPG, wardrobe, economy, collection, and rewards spec |
 | [`Docs/marketing/`](Docs/marketing/) | GTM plan, landing PRD, brand assets, build brief |
 
 There is **no database schema doc** — the old one drifted and was deleted. Source of truth is
