@@ -42,6 +42,7 @@ components. They do not restyle a `div` with a one-off background and border.
 | `Badge` | `src/components/ui/badge.tsx` | Status chip. Radius is `--radius-sm`. |
 | `Input`, `Textarea`, `Select` | `src/components/ui/` | Text controls. Height 36px, radius `--radius-control`. |
 | `Modal`, `ConfirmDialog` | `src/components/ui/` | Every popup. Confirm is for destructive confirms. |
+| Notification toasts | `src/components/ui/notification.tsx` | In-app confirmations and recoverable errors. Raised surface, tone icon, optional action. Top-right, three at a time. |
 | `EmptyState` | `src/components/ui/empty-state.tsx` | Empty lists, with a next action. |
 | `Skeleton` | `src/components/ui/skeleton.tsx` | Content that has not loaded. Full-page waits stay on `KettleLoader`. |
 

@@ -702,22 +702,6 @@ input[type="number"] {
   .pet-stage .pet-shadow { animation: none; }
 }
 
-
-
-@keyframes toast-progress {
-  from { transform: scaleX(1); }
-  to { transform: scaleX(0); }
-}
-
-.toast-progress-bar {
-  transform-origin: left;
-  animation: toast-progress var(--toast-duration, 3600ms) linear forwards;
-}
-
-.toast-item:hover .toast-progress-bar {
-  animation-play-state: paused;
-}
-
 .animate-skeleton {
   animation: skeleton-pulse 1.6s ease-in-out infinite;
   background: var(--surface-raised);

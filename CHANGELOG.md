@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Toasts use the same raised surface, type, and status icons as the rest of the app. Warnings, errors, and Undo stay up longer, and the newest toast sits at the top of the stack.
+
 ## [1.1.9] - 2026-12-17
 
 Menus, settings, and the marketing site land together, and the desktop app can name the site open in a browser while a timer runs.
