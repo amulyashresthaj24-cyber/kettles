@@ -49,6 +49,7 @@ import {
   Circle,
   Warning,
   Info,
+  XCircle,
   Spinner,
   // Task / work
   Play,
@@ -153,6 +154,7 @@ export const Icons = {
   circle:       Circle,
   warning:      Warning,
   info:         Info,
+  error:        XCircle,
   spinner:      Spinner,
 
   // Task / session
@@ -276,6 +278,7 @@ export {
   Circle,
   Warning,
   Info,
+  XCircle,
   Spinner,
   Play,
   Pause,
