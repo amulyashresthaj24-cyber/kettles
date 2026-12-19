@@ -151,6 +151,10 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       // Housekeeping. It used to hold the loading state open while it wrote
       // every archived row, one request each.
       void get().performDailyArchive();
+
+      if (get().preferences?.gameModeEnabled) {
+        void get().loadCharacter();
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
       set({ error: message, initialLoadError: message });
@@ -251,6 +255,12 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       googleEventsRange: undefined,
       googleEventsLoading: false,
       googleCalendarError: undefined,
+      character: null,
+      characterLedger: [],
+      customRewards: [],
+      characterAwardedKeys: [],
+      characterLoaded: false,
+      lastRewardEvent: null,
     });
   },
 });

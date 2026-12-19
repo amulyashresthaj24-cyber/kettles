@@ -29,6 +29,9 @@ export const createPreferencesSlice = (set: SetState, get: GetState): Preference
     schedulePreferencesPush(() => {
       void get().flushPreferences();
     });
+    if (patch.gameModeEnabled === true && !get().characterLoaded) {
+      void get().loadCharacter();
+    }
   },
 
   flushPreferences: async () => {
@@ -79,6 +82,10 @@ export const createPreferencesSlice = (set: SetState, get: GetState): Preference
       } else if (get().preferencesDirty || localAt > remoteAt) {
         // Local is ahead, or an earlier push failed. Retry now.
         void get().flushPreferences();
+      }
+
+      if (get().preferences?.gameModeEnabled && !get().characterLoaded) {
+        void get().loadCharacter();
       }
 
       return profile;
