@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { BrandMark } from "./BrandMark";
 import { isDesktop, invoke } from "@/lib/desktop";
 import { useNotification } from "@/components/ui/notification";
+import { isNavItemActive } from "@/lib/nav";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", Icon: SquaresFour },
@@ -93,7 +94,7 @@ export default function Sidebar({
         {/* Primary Nav */}
         <nav className="flex flex-col gap-0.5 px-1" aria-label="Main navigation">
           {NAV.map(({ href, label, Icon }) => {
-            const active = pathname === href;
+            const active = isNavItemActive(pathname, href);
             return (
               <Link
                 key={href}

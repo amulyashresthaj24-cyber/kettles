@@ -23,6 +23,7 @@ import {
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Modal } from "@/components/ui/modal";
+import { isNavItemActive } from "@/lib/nav";
 
 const TABS = [
   { href: "/dashboard", label: "Home", Icon: SquaresFour },
@@ -52,7 +53,7 @@ export function MobileNav({
   const pathname = usePathname() ?? "";
   const { user, signOut } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
-  const moreActive = MORE.some((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
+  const moreActive = MORE.some((item) => isNavItemActive(pathname, item.href));
 
   return (
     <>
@@ -62,7 +63,7 @@ export function MobileNav({
       >
         <ul className="grid grid-cols-5">
           {TABS.map(({ href, label, Icon }) => {
-            const active = pathname === href;
+            const active = isNavItemActive(pathname, href);
             return (
               <li key={href}>
                 <Link
@@ -99,7 +100,7 @@ export function MobileNav({
       <Modal open={moreOpen} onClose={() => setMoreOpen(false)} variant="sheet" title="More">
         <div className="flex flex-col gap-1">
           {MORE.map(({ href, label, Icon }) => {
-            const active = pathname === href || pathname.startsWith(`${href}/`);
+            const active = isNavItemActive(pathname, href);
             return (
               <Link
                 key={href}
