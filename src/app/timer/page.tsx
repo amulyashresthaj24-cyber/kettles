@@ -1178,6 +1178,8 @@ function FinishOverlay(props: {
         </>
       )}
 
+      {finishButtons}
+
       <SessionAiNotes session={props.session} />
 
       {/* Session Notes section */}
@@ -1232,8 +1234,6 @@ function FinishOverlay(props: {
           </Button>
         </div>
       </div>
-
-      {finishButtons}
     </div>
   );
 }
