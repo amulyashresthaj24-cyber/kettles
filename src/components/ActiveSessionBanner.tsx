@@ -41,53 +41,59 @@ export function ActiveSessionBanner() {
 
   return (
     <div
-      className="flex items-center gap-3 rounded-control px-4 py-2.5 text-[13px]"
-      style={{ background: "linear-gradient(135deg, var(--card-gradient-start) 0%, var(--card-gradient-mid) 100%)" }}
+      className="flex min-w-0 flex-col gap-1.5 rounded-control border border-border-subtle bg-surface px-3 py-2 text-[13px] sm:flex-row sm:items-center sm:gap-3 sm:px-3 sm:py-1.5"
     >
-      <span className="relative flex shrink-0" aria-hidden>
-        {session.state === "running" && (
-          <span className="absolute inline-flex h-full w-full rounded-full bg-success opacity-40 animate-ping" />
+      <div className="flex min-w-0 items-center gap-2 sm:flex-1 sm:gap-3">
+        <span className="relative flex shrink-0" aria-hidden>
+          {session.state === "running" && (
+            <span className="absolute inline-flex h-full w-full rounded-full bg-success opacity-40 animate-ping" />
+          )}
+          <span
+            className={`relative h-2 w-2 rounded-full ${isPaused ? "bg-text-faint" : "bg-success"}`}
+          />
+        </span>
+        {project && <ProjectMark project={project} size={16} />}
+        <span className="min-w-0 flex-1 truncate text-text-primary">
+          <span className="text-text-muted">{isPaused ? "Paused · " : "● "}</span>
+          <strong className="font-semibold">{label}</strong>
+        </span>
+      </div>
+      <div className="flex shrink-0 items-center justify-end gap-0.5 sm:gap-1">
+        <span className="mr-1 font-sans text-[13px] tabular-nums text-text-primary">
+          {formatHMS(elapsed)}
+        </span>
+        {session.state !== "finishing" && (
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            className="h-11 w-11 sm:h-7 sm:w-7"
+            aria-label={session.state === "paused" ? "Resume session" : "Pause session"}
+            onClick={() => (session.state === "paused" ? resume() : pause())}
+          >
+            {session.state === "paused"
+              ? <Play size={14} weight="regular" aria-hidden />
+              : <Pause size={14} weight="regular" aria-hidden />}
+          </Button>
         )}
-        <span
-          className={`relative h-2 w-2 rounded-full ${isPaused ? "bg-text-faint" : "bg-success"}`}
-        />
-      </span>
-      {project && <ProjectMark project={project} size={16} />}
-      <span className="flex-1 min-w-0 truncate text-text-primary">
-        <span className="text-text-muted">{isPaused ? "Paused · " : "● "}</span>
-        <strong className="font-semibold">{label}</strong>
-      </span>
-      <span className="font-mono text-[13px] tabular-nums text-text-primary shrink-0">
-        {formatHMS(elapsed)}
-      </span>
-      {session.state !== "finishing" && (
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={session.state === "paused" ? "Resume session" : "Pause session"}
-          onClick={() => (session.state === "paused" ? resume() : pause())}
+          className="h-11 w-11 sm:h-7 sm:w-7"
+          aria-label="Finish session"
+          onClick={() => router.push("/timer?finish=1")}
         >
-          {session.state === "paused"
-            ? <Play size={14} weight="regular" aria-hidden />
-            : <Pause size={14} weight="regular" aria-hidden />}
+          <CheckCircle size={14} weight="regular" aria-hidden />
         </Button>
-      )}
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        aria-label="Finish session"
-        onClick={() => router.push("/timer?finish=1")}
-      >
-        <CheckCircle size={14} weight="regular" aria-hidden />
-      </Button>
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        aria-label="Open timer"
-        onClick={() => router.push("/timer")}
-      >
-        <ArrowUpRight size={14} weight="regular" aria-hidden />
-      </Button>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          className="h-11 w-11 sm:h-7 sm:w-7"
+          aria-label="Open timer"
+          onClick={() => router.push("/timer")}
+        >
+          <ArrowUpRight size={14} weight="regular" aria-hidden />
+        </Button>
+      </div>
     </div>
   );
 }

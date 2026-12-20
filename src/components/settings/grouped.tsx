@@ -5,11 +5,11 @@ import { CaretDown, CaretLeft, CaretRight, MagnifyingGlass, X } from "@/componen
 import { cn } from "@/lib/utils";
 
 const TILE_TONE = {
-  accent: "bg-accent",
-  info: "bg-info",
-  warning: "bg-warning",
-  success: "bg-success",
-  error: "bg-error",
+  accent: "text-accent",
+  info: "text-info",
+  warning: "text-warning",
+  success: "text-success",
+  error: "text-error",
 } as const;
 
 export type TileTone = keyof typeof TILE_TONE;
@@ -18,14 +18,14 @@ const rowHover =
   "transition-colors duration-fast ease-out-soft hover:bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)]";
 
 export function SettingsColumn({ children }: { children: ReactNode }) {
-  return <div className="flex w-full max-w-2xl flex-col pb-16 md:pb-6">{children}</div>;
+  return <div className="flex w-full min-w-0 max-w-2xl flex-col pb-16 md:pb-6">{children}</div>;
 }
 
 export function SettingsSection({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col">
-      {title ? <h2 className="px-4 pb-2 pt-6 text-[13px] text-text-muted">{title}</h2> : null}
-      <div className="flex flex-col gap-6">{children}</div>
+      {title ? <h2 className="px-1 pb-1.5 pt-5 text-[12px] font-medium text-text-faint">{title}</h2> : null}
+      <div className="flex flex-col gap-4">{children}</div>
     </section>
   );
 }
@@ -44,10 +44,10 @@ export function SettingsGroup({
 }) {
   const items = Children.toArray(children);
   if (items.length === 0) return null;
-  const insetClass = inset === "icon" ? "before:left-14" : inset === "edge" ? "before:left-0" : "before:left-4";
+  const insetClass = inset === "icon" ? "before:left-11" : inset === "edge" ? "before:left-0" : "before:left-4";
   return (
-    <div className="flex flex-col gap-2">
-      <div className="overflow-hidden rounded-xl bg-surface-raised">
+    <div className="flex flex-col gap-1.5">
+      <div className="overflow-hidden rounded-lg border border-border-subtle bg-surface">
         {items.map((child, index) => (
           <div
             key={index}
@@ -62,7 +62,7 @@ export function SettingsGroup({
         ))}
       </div>
       {footer ? (
-        <p id={footerId} className="px-4 text-[13px] leading-snug text-text-muted">
+        <p id={footerId} className="px-1 text-[12px] leading-snug text-text-faint">
           {footer}
         </p>
       ) : null}
@@ -74,7 +74,7 @@ export function IconTile({ tone, children }: { tone: TileTone; children: ReactNo
   return (
     <span
       className={cn(
-        "flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-[var(--on-accent)]",
+        "flex h-5 w-5 shrink-0 items-center justify-center",
         TILE_TONE[tone]
       )}
     >
@@ -91,15 +91,15 @@ export function SettingsSearch({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="flex h-10 items-center gap-2 rounded-xl bg-surface-mid px-3">
-      <MagnifyingGlass size={16} className="shrink-0 text-text-faint" aria-hidden />
+    <label className="flex h-11 items-center gap-2 rounded-control border border-border-subtle bg-surface px-3 md:h-9">
+      <MagnifyingGlass size={14} className="shrink-0 text-text-faint" aria-hidden />
       <input
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder="Search"
         aria-label="Search settings"
         autoComplete="off"
-        className="min-w-0 flex-1 bg-transparent text-[16px] text-text-primary outline-none placeholder:text-text-faint"
+        className="min-w-0 flex-1 bg-transparent text-[13px] text-text-primary outline-none placeholder:text-text-faint"
       />
       {value ? (
         <button
@@ -129,20 +129,12 @@ export function SettingsDetailHeader({
       <button
         type="button"
         onClick={onBack}
-        className="focus-ring -ml-1.5 inline-flex w-fit items-center gap-0.5 rounded-md px-1.5 py-1 text-[16px] text-accent"
+        className="focus-ring -ml-1.5 inline-flex min-h-11 w-fit items-center gap-0.5 rounded-md px-1.5 py-1 text-[13px] text-text-muted hover:text-text-primary sm:min-h-0"
       >
-        <CaretLeft size={18} weight="bold" aria-hidden />
+        <CaretLeft size={14} weight="bold" aria-hidden />
         {backLabel}
       </button>
-      <h1
-        className="font-semibold text-text-primary"
-        style={{
-          fontSize: "var(--heading-xl-size)",
-          fontWeight: "var(--heading-xl-weight)",
-          lineHeight: "var(--heading-xl-line-height)",
-          letterSpacing: "var(--heading-xl-letter-spacing)",
-        }}
-      >
+      <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.01em] text-text-primary">
         {title}
       </h1>
     </div>
@@ -166,11 +158,11 @@ export function NavRow({
     <button
       type="button"
       onClick={onClick}
-      className={cn("focus-ring flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left", rowHover)}
+      className={cn("focus-ring flex min-h-11 w-full items-center gap-3 px-4 py-1.5 text-left md:min-h-10", rowHover)}
     >
       <IconTile tone={tone}>{icon}</IconTile>
-      <span className="min-w-0 flex-1 truncate text-[16px] text-text-primary">{label}</span>
-      {value ? <span className="max-w-[46%] truncate text-[15px] text-text-muted">{value}</span> : null}
+      <span className="min-w-0 flex-1 truncate text-[14px] text-text-primary">{label}</span>
+      {value ? <span className="max-w-[46%] truncate text-[13px] text-text-muted">{value}</span> : null}
       <CaretRight size={14} className="shrink-0 text-text-faint" aria-hidden />
     </button>
   );
@@ -189,10 +181,10 @@ export function DrillRow({
     <button
       type="button"
       onClick={onClick}
-      className={cn("focus-ring flex min-h-11 w-full items-center gap-3 px-4 text-left", rowHover)}
+      className={cn("focus-ring flex min-h-11 w-full items-center gap-3 px-4 text-left md:min-h-10", rowHover)}
     >
-      <span className="min-w-0 flex-1 truncate text-[16px] text-text-primary">{label}</span>
-      {value ? <span className="truncate text-[15px] text-text-muted">{value}</span> : null}
+      <span className="min-w-0 flex-1 truncate text-[14px] text-text-primary">{label}</span>
+      {value ? <span className="truncate text-[13px] text-text-muted">{value}</span> : null}
       <CaretRight size={14} className="shrink-0 text-text-faint" aria-hidden />
     </button>
   );
@@ -217,7 +209,7 @@ export function ActionRow({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "focus-ring flex min-h-11 w-full items-center px-4 text-left text-[16px]",
+        "focus-ring flex min-h-11 w-full items-center px-4 text-left text-[14px] md:min-h-10",
         rowHover,
         tone === "danger" ? "text-error" : "text-accent",
         disabled && "cursor-not-allowed opacity-40 hover:bg-transparent"
@@ -230,9 +222,9 @@ export function ActionRow({
 
 export function ValueRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex min-h-11 items-center gap-3 px-4 py-2">
-      <span className="text-[16px] text-text-primary">{label}</span>
-      <span className="ml-auto min-w-0 truncate text-[15px] text-text-muted">{value}</span>
+    <div className="flex min-h-11 items-center gap-3 px-4 py-2 md:min-h-10">
+      <span className="text-[14px] text-text-primary">{label}</span>
+      <span className="ml-auto min-w-0 truncate text-[13px] text-text-muted">{value}</span>
     </div>
   );
 }
@@ -243,12 +235,14 @@ export function Switch({
   onChange,
   disabled,
   describedBy,
+  label,
 }: {
   id?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   describedBy?: string;
+  label?: string;
 }) {
   return (
     <button
@@ -256,11 +250,12 @@ export function Switch({
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
       aria-describedby={describedBy}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "focus-ring relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors duration-fast ease-out-soft",
+        "focus-ring relative h-5 w-9 shrink-0 rounded-full transition-colors duration-fast ease-out-soft",
         checked ? "bg-accent" : "bg-border",
         disabled && "cursor-not-allowed opacity-40"
       )}
@@ -268,8 +263,8 @@ export function Switch({
       <span
         aria-hidden
         className={cn(
-          "pointer-events-none absolute left-[2px] top-[2px] h-[27px] w-[27px] rounded-full bg-[var(--on-accent)] shadow-elevation-1 transition-transform duration-fast ease-out-soft",
-          checked ? "translate-x-[20px]" : "translate-x-0"
+          "pointer-events-none absolute left-[2px] top-[2px] h-4 w-4 rounded-full bg-[var(--on-accent)] shadow-elevation-1 transition-transform duration-fast ease-out-soft",
+          checked ? "translate-x-4" : "translate-x-0"
         )}
       />
     </button>
@@ -294,11 +289,11 @@ export function SwitchRow({
   describedBy?: string;
 }) {
   return (
-    <div className="flex min-h-11 items-center gap-3 px-4">
+    <div className="flex min-h-11 items-center gap-3 px-4 md:min-h-10">
       <label
         id={labelId}
         htmlFor={id}
-        className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center text-[16px] text-text-primary"
+        className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center text-[14px] text-text-primary md:min-h-10"
       >
         {label}
       </label>
@@ -325,9 +320,9 @@ export function SelectRow({
   children: ReactNode;
 }) {
   return (
-    <div className={cn("flex min-h-11 items-center gap-3 px-4", disabled && "opacity-50")}>
+    <div className={cn("flex min-h-11 min-w-0 items-center gap-3 px-4 md:min-h-10", disabled && "opacity-50")}>
       {leading}
-      <label htmlFor={id} className="shrink-0 text-[16px] text-text-primary">
+      <label htmlFor={id} className="min-w-0 shrink text-[14px] text-text-primary">
         {label}
       </label>
       <div className="flex min-w-0 flex-1 items-center justify-end">
@@ -336,7 +331,7 @@ export function SelectRow({
           value={value}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
-          className="max-w-full cursor-pointer appearance-none bg-transparent py-3 text-right text-[15px] text-text-muted outline-none disabled:cursor-not-allowed"
+          className="max-w-full min-w-0 cursor-pointer appearance-none bg-transparent py-3 text-right text-[13px] text-text-muted outline-none disabled:cursor-not-allowed"
         >
           {children}
         </select>
@@ -372,8 +367,8 @@ export function TextRow({
   numeric?: boolean;
 }) {
   return (
-    <div className="flex min-h-11 items-center gap-3 px-4">
-      <label htmlFor={id} className="shrink-0 text-[16px] text-text-primary">
+    <div className="flex min-h-11 min-w-0 items-center gap-3 px-4 md:min-h-10">
+      <label htmlFor={id} className="shrink-0 text-[14px] text-text-primary">
         {label}
       </label>
       <input
@@ -386,7 +381,7 @@ export function TextRow({
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         className={cn(
-          "min-w-0 flex-1 bg-transparent py-3 text-right text-[15px] text-text-primary outline-none placeholder:text-text-faint disabled:opacity-60",
+          "min-w-0 flex-1 bg-transparent py-3 text-right text-[13px] text-text-primary outline-none placeholder:text-text-faint disabled:opacity-60",
           numeric && "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         )}
       />
@@ -430,7 +425,7 @@ export function StackField({
           placeholder={placeholder}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
-          className="h-9 min-w-0 flex-1 bg-transparent text-[16px] text-text-primary outline-none placeholder:text-text-faint disabled:opacity-60"
+          className="h-9 min-w-0 flex-1 bg-transparent text-[14px] text-text-primary outline-none placeholder:text-text-faint disabled:opacity-60"
         />
         {trailing}
       </div>
@@ -451,11 +446,11 @@ export function SegmentedRow({
 }) {
   const labelId = useId();
   return (
-    <div className="flex min-h-11 items-center justify-between gap-3 px-4 py-2">
-      <span id={labelId} className="text-[16px] text-text-primary">
+    <div className="flex min-h-11 min-w-0 flex-wrap items-center justify-between gap-3 px-4 py-2 md:min-h-10">
+      <span id={labelId} className="min-w-0 text-[14px] text-text-primary">
         {label}
       </span>
-      <div role="group" aria-labelledby={labelId} className="inline-flex rounded-lg bg-surface-mid p-0.5">
+      <div role="group" aria-labelledby={labelId} className="inline-flex max-w-full rounded-control bg-surface-mid p-0.5">
         {options.map((option) => {
           const selected = option.value === value;
           return (
@@ -465,7 +460,7 @@ export function SegmentedRow({
               aria-pressed={selected}
               onClick={() => onChange(option.value)}
               className={cn(
-                "focus-ring h-7 min-w-[64px] rounded-md px-3 text-[13px] font-medium capitalize transition-colors duration-fast",
+                "focus-ring h-9 min-w-[64px] rounded-md px-3 text-[13px] font-medium capitalize transition-colors duration-fast sm:h-7",
                 selected ? "bg-surface-raised text-text-primary shadow-elevation-1" : "text-text-muted"
               )}
             >
@@ -492,14 +487,14 @@ export function AccountRow({
     <button
       type="button"
       onClick={onClick}
-      className={cn("focus-ring flex w-full items-center gap-3 px-4 py-3 text-left", rowHover)}
+      className={cn("focus-ring flex w-full items-center gap-3 px-4 py-2.5 text-left", rowHover)}
     >
-      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent text-[22px] font-semibold text-[var(--on-accent)]">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-[14px] font-semibold text-[var(--on-accent)]">
         {initial}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[20px] font-semibold leading-tight text-text-primary">{name || "Your name"}</span>
-        <span className="mt-0.5 block truncate text-[13px] text-text-muted">{email || "No email"}</span>
+        <span className="block truncate text-[14px] font-medium leading-tight text-text-primary">{name || "Your name"}</span>
+        <span className="mt-0.5 block truncate text-[12px] text-text-muted">{email || "No email"}</span>
       </span>
       <CaretRight size={14} className="shrink-0 text-text-faint" aria-hidden />
     </button>
