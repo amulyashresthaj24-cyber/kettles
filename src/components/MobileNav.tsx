@@ -112,7 +112,7 @@ export function MobileNav({
         <div className="flex flex-col gap-3">
           {MORE_GROUPS.map((group) => (
             <div key={group.id} className="flex flex-col gap-1">
-              <p className="px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-faint">
+              <p className="px-3 pb-0.5 text-[12px] font-medium text-text-faint">
                 {group.label}
               </p>
               {group.items.map((item) => {

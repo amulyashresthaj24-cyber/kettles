@@ -1,6 +1,6 @@
 /**
- * App navigation grouped the way time apps split the rail:
- * daily tracking, planning, review, then billing. Settings lives in the footer.
+ * App navigation grouped by how the day actually runs:
+ * do the work, plan the work, then review and bill it. Settings lives in the footer.
  */
 
 export interface NavItemDef {
@@ -16,31 +16,31 @@ export interface NavGroupDef {
 
 export const NAV_GROUPS: readonly NavGroupDef[] = [
   {
-    id: "track",
-    label: "Track",
+    id: "today",
+    label: "Today",
     items: [
-      { href: "/dashboard", label: "Dashboard" },
       { href: "/tasks", label: "Tasks" },
       { href: "/timer", label: "Timer" },
-      { href: "/calendar", label: "Calendar" },
-      { href: "/drafts", label: "Drafts" },
       { href: "/reminders", label: "Reminders" },
     ],
   },
   {
     id: "plan",
     label: "Plan",
-    items: [{ href: "/projects", label: "Projects" }],
+    items: [
+      { href: "/calendar", label: "Calendar" },
+      { href: "/projects", label: "Projects" },
+      { href: "/dashboard", label: "Dashboard" },
+    ],
   },
   {
-    id: "analyze",
-    label: "Analyze",
-    items: [{ href: "/report", label: "Report" }],
-  },
-  {
-    id: "bill",
-    label: "Bill",
-    items: [{ href: "/invoices", label: "Invoices" }],
+    id: "review",
+    label: "Review",
+    items: [
+      { href: "/report", label: "Report" },
+      { href: "/invoices", label: "Invoices" },
+      { href: "/drafts", label: "Drafts" },
+    ],
   },
 ];
 
