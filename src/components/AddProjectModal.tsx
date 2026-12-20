@@ -74,6 +74,11 @@ export function AddProjectModal({
   const handleSubmit = useCallback(async () => {
     if (!name.trim()) return;
 
+    if (billable && !clientName.trim()) {
+      setError("Add a client for a billable project, or mark it internal.");
+      return;
+    }
+
     const parsedRate = parseRateInput(hourlyRate);
     if (!parsedRate.ok) {
       setError(parsedRate.error);

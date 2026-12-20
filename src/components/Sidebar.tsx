@@ -1,6 +1,5 @@
 "use client";
 
-import { useAnalog } from "@/lib/use-analog";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -13,7 +12,6 @@ import {
   FolderOpen,
   Archive,
   CalendarBlank,
-  Plus,
   MagnifyingGlass,
   SignOut,
   User,
@@ -26,13 +24,9 @@ import {
 import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import { AddProjectModal } from "./AddProjectModal";
 import { BrandMark } from "./BrandMark";
-import { getProjectColor } from "@/lib/constants";
-import { ProjectMark } from "./ProjectMark";
 import { isDesktop, invoke } from "@/lib/desktop";
 import { useNotification } from "@/components/ui/notification";
-import type { Project } from "@/lib/types";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", Icon: SquaresFour },
@@ -58,11 +52,7 @@ export default function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const projects = useApp((s) => s.projects);
   const user = useApp((s) => s.user);
-  const selectedProjectId = useApp((s) => s.selectedProjectId);
-  const setSelectedProject = useApp((s) => s.setSelectedProject);
-  const [openNewProject, setOpenNewProject] = useState(false);
   const [desktopReady, setDesktopReady] = useState(false);
   const { signOut } = useAuth();
   const { notify } = useNotification();
@@ -130,17 +120,6 @@ export default function Sidebar({
             );
           })}
         </nav>
-
-        <div className="mx-2 h-px bg-surface-raised" />
-
-        {/* Projects */}
-        <ProjectsSection
-          projects={projects.filter((p) => !p.archived)}
-          selectedProjectId={selectedProjectId}
-          onSelectProject={setSelectedProject}
-          onNavigateProject={(projectId) => router.push(`/projects/view?id=${projectId}`)}
-          onAddProject={() => setOpenNewProject(true)}
-        />
       </div>
 
       {/* Profile at bottom */}
@@ -239,78 +218,6 @@ export default function Sidebar({
           )}
         </div>
       </div>
-
-      <AddProjectModal open={openNewProject} onClose={() => setOpenNewProject(false)} />
     </aside>
-  );
-}
-
-interface ProjectsSectionProps {
-  projects: Project[];
-  selectedProjectId: string | null;
-  onSelectProject: (id: string | null) => void;
-  onNavigateProject: (id: string) => void;
-  onAddProject: () => void;
-}
-
-function ProjectsSection({
-  projects,
-  selectedProjectId,
-  onSelectProject,
-  onNavigateProject,
-  onAddProject,
-}: ProjectsSectionProps) {
-  const analog = useAnalog();
-  const MAX_VISIBLE = 4;
-  const hasMore = projects.length > MAX_VISIBLE;
-  const visibleProjects = projects.slice(0, MAX_VISIBLE);
-
-  return (
-    <div className="flex flex-col gap-2 px-1">
-      <div className="flex items-center justify-between px-1.5">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-faint">
-          Projects
-        </h2>
-        <button
-          onClick={onAddProject}
-          aria-label="Add project"
-          className="text-text-faint hover:text-text-primary transition-colors flex items-center justify-center w-5 h-5 rounded-xs hover:bg-surface-raised focus-ring"
-        >
-          <Plus size={13} weight="regular" aria-hidden />
-        </button>
-      </div>
-
-      <div className="flex flex-col gap-0.5 max-h-[180px] overflow-y-auto scrollbar-hide">
-        {visibleProjects.map((p) => {
-          const active = selectedProjectId === p.id;
-          return (
-            <button
-              key={p.id}
-              aria-pressed={active}
-              onClick={() => onNavigateProject(p.id)}
-              className={cn(
-                "sidebar-link-interactive flex items-center gap-2 rounded-[7px] px-2 py-[6px] text-left text-[12px] w-full",
-                active
-                  ? "font-medium"
-                  : "text-text-muted hover:bg-surface-raised hover:text-text-secondary font-normal"
-              )}
-              style={active ? { color: getProjectColor(p.color, analog) } : {}}
-            >
-              <ProjectMark project={p} size={20} />
-              <span className="truncate">{p.name}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {hasMore && (
-        <button
-          onClick={() => onSelectProject(null)}
-          className="sidebar-link-interactive flex items-center justify-center rounded-sm px-2 py-1.5 text-[12px] font-normal w-full text-text-muted hover:bg-surface-raised hover:text-text-secondary"
-        >
-          View all {projects.length} projects
-        </button>
-      )}
-    </div>
   );
 }

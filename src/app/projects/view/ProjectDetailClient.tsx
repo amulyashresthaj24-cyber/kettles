@@ -61,7 +61,7 @@ export default function ProjectDetailClient() {
       <ProjectWorkspace
         project={project}
         tasks={projectTasks}
-        onBack={() => router.back()}
+        onBack={() => router.push("/projects")}
       />
     </ErrorBoundary>
   );
