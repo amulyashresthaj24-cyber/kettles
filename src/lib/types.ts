@@ -105,6 +105,13 @@ export interface UserPreferences {
    * include the hostname reported by the companion extension. Local only.
    */
   browserSiteTrackingEnabled?: boolean;
+  /**
+   * Optional Habitica-inspired RPG side mode. Off by default so the core
+   * ledger stays calm; turning it off hides RPG UI without deleting progress.
+   */
+  gameModeEnabled?: boolean;
+  /** Subtle reward toast on task/session XP & Gold gains when Game Mode is on. */
+  gameRewardToastsEnabled?: boolean;
 }
 
 /** Per-user profile + onboarding state (`user_profiles` table). One row per user. */

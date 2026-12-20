@@ -30,4 +30,6 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   idleThresholdMinutes: 5,
   appUsageTrackingEnabled: false,
   browserSiteTrackingEnabled: false,
+  gameModeEnabled: false,
+  gameRewardToastsEnabled: true,
 };

@@ -1,0 +1,482 @@
+/**
+ * Store-level integration tests for Game Mode (M1):
+ * - Opt-in isolation when `preferences.gameModeEnabled` is false
+ * - Task completion reward hook + idempotency across done -> todo -> done
+ * - Server `{ applied: false }` reconciliation
+ * - Confirmed & manual session reward hooks
+ * - Shop purchase and custom reward optimistic updates + server-error rollback
+ * - Sign-out `clearAll()` reset
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createDefaultCharacterProfile } from "./rpg";
+import type { CharacterProfile, CustomReward } from "./rpg/types";
+import type { Project, Session, Task } from "./types";
+
+const {
+  characterGet,
+  characterUpdateProfile,
+  characterAward,
+  characterPurchase,
+  characterCreateReward,
+  characterUpdateReward,
+  characterRedeemReward,
+  tasksUpdate,
+  tasksList,
+  projectsList,
+  clientsList,
+  sessionsList,
+  sessionsCreate,
+  sessionsUpdate,
+  profileGet,
+  profileUpsert,
+  memoryStorage,
+} = vi.hoisted(() => {
+  const map = new Map<string, string>();
+  const memoryStorage = {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      map.set(key, String(value));
+    },
+    removeItem: (key: string) => {
+      map.delete(key);
+    },
+    clear: () => {
+      map.clear();
+    },
+    key: (index: number) => Array.from(map.keys())[index] ?? null,
+    get length() {
+      return map.size;
+    },
+  };
+
+  Object.defineProperty(globalThis, "localStorage", {
+    value: memoryStorage,
+    writable: true,
+    configurable: true,
+  });
+
+  return {
+    characterGet: vi.fn(),
+    characterUpdateProfile: vi.fn(),
+    characterAward: vi.fn(),
+    characterPurchase: vi.fn(),
+    characterCreateReward: vi.fn(),
+    characterUpdateReward: vi.fn(),
+    characterRedeemReward: vi.fn(),
+    tasksUpdate: vi.fn(),
+    tasksList: vi.fn(),
+    projectsList: vi.fn(),
+    clientsList: vi.fn(),
+    sessionsList: vi.fn(),
+    sessionsCreate: vi.fn(),
+    sessionsUpdate: vi.fn(),
+    profileGet: vi.fn(),
+    profileUpsert: vi.fn(),
+    memoryStorage,
+  };
+});
+
+vi.mock("./supabase", () => ({
+  api: {
+    clients: { list: (...a: unknown[]) => clientsList(...a) },
+    projects: { list: (...a: unknown[]) => projectsList(...a) },
+    tasks: {
+      list: (...a: unknown[]) => tasksList(...a),
+      update: (...a: unknown[]) => tasksUpdate(...a),
+    },
+    sessions: {
+      list: (...a: unknown[]) => sessionsList(...a),
+      create: (...a: unknown[]) => sessionsCreate(...a),
+      update: (...a: unknown[]) => sessionsUpdate(...a),
+    },
+    profile: {
+      get: (...a: unknown[]) => profileGet(...a),
+      upsert: (...a: unknown[]) => profileUpsert(...a),
+    },
+    character: {
+      get: (...a: unknown[]) => characterGet(...a),
+      updateProfile: (...a: unknown[]) => characterUpdateProfile(...a),
+      award: (...a: unknown[]) => characterAward(...a),
+      purchase: (...a: unknown[]) => characterPurchase(...a),
+      createReward: (...a: unknown[]) => characterCreateReward(...a),
+      updateReward: (...a: unknown[]) => characterUpdateReward(...a),
+      redeemReward: (...a: unknown[]) => characterRedeemReward(...a),
+    },
+  },
+}));
+
+vi.mock("./desktop", () => ({
+  isOnline: () => true,
+  onConnectionChange: () => () => undefined,
+}));
+
+vi.mock("./sync-engine", () => ({
+  getSyncEngine: () => ({
+    flush: async () => undefined,
+    resolveId: (_entity: string, id: string) => id,
+    hasPending: () => false,
+    getPendingDeletes: () => new Set<string>(),
+    getPendingUpdates: () => new Map<string, Record<string, unknown>>(),
+    hasPendingCreate: () => false,
+    enqueue: () => undefined,
+    subscribeIdRemaps: () => () => undefined,
+  }),
+}));
+
+import { DEFAULT_PREFERENCES, useApp } from "./store-supabase";
+
+const TASK_UUID = "11111111-1111-4111-8111-111111111111";
+const PROJECT_UUID = "22222222-2222-4222-8222-222222222222";
+const SESSION_UUID = "33333333-3333-4333-8333-333333333333";
+
+function makeTask(overrides: Partial<Task> = {}): Task {
+  return {
+    id: TASK_UUID,
+    projectId: PROJECT_UUID,
+    title: "Ship RPG M1",
+    urgency: "high",
+    status: "todo",
+    createdAt: 1_700_000_000_000,
+    ...overrides,
+  };
+}
+
+function makeProject(overrides: Partial<Project> = {}): Project {
+  return {
+    id: PROJECT_UUID,
+    name: "Kettles",
+    color: "#33B8B2",
+    ...overrides,
+  };
+}
+
+function makeFinishingSession(overrides: Partial<Session> = {}): Session {
+  return {
+    id: SESSION_UUID,
+    taskId: TASK_UUID,
+    projectId: PROJECT_UUID,
+    billable: false,
+    startedAt: 1_700_000_000_000,
+    durationSeconds: 30 * 60, // 30 minutes -> 2 blocks
+    paused: true,
+    state: "finishing",
+    ...overrides,
+  };
+}
+
+async function flushMicrotasks() {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
+}
+
+describe("useApp Game Mode character slice", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    memoryStorage.clear();
+    useApp.getState().clearAll();
+
+    clientsList.mockResolvedValue({ clients: [] });
+    projectsList.mockResolvedValue({ projects: [makeProject()] });
+    tasksList.mockResolvedValue({ tasks: [makeTask()] });
+    sessionsList.mockResolvedValue({ sessions: [] });
+    profileGet.mockResolvedValue(null);
+    profileUpsert.mockResolvedValue({ userId: "u-1", onboardingCompleted: true });
+
+    const baseProfile = createDefaultCharacterProfile("Amulya");
+    characterGet.mockResolvedValue({
+      profile: baseProfile,
+      ledger: [],
+      customRewards: [],
+      awardedKeys: [],
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stays completely idle and makes zero character API calls when gameModeEnabled is false", async () => {
+    const task = makeTask();
+    const project = makeProject();
+    const session = makeFinishingSession();
+
+    tasksUpdate.mockResolvedValue({ ...task, status: "done", completedAt: Date.now() });
+    sessionsUpdate.mockResolvedValue({ ...session, state: "confirmed" });
+    sessionsCreate.mockResolvedValue({
+      id: "44444444-4444-4444-8444-444444444444",
+      taskId: task.id,
+      projectId: project.id,
+      billable: false,
+      startedAt: 1_700_000_000_000,
+      endedAt: 1_700_003_600_000,
+      durationSeconds: 3600,
+      paused: true,
+      state: "confirmed",
+    });
+
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: false },
+      projects: [project],
+      tasks: [task],
+      sessions: [session],
+      activeSessionId: session.id,
+    });
+
+    await useApp.getState().loadAll();
+    await useApp.getState().setTaskStatus(task.id, "done");
+    await useApp.getState().confirmSession();
+    await useApp.getState().addManualSession({
+      projectId: project.id,
+      taskId: task.id,
+      startedAt: 1_700_000_000_000,
+      endedAt: 1_700_003_600_000,
+    });
+    await flushMicrotasks();
+
+    expect(characterGet).not.toHaveBeenCalled();
+    expect(characterAward).not.toHaveBeenCalled();
+    expect(useApp.getState().character).toBeNull();
+    expect(useApp.getState().lastRewardEvent).toBeNull();
+  });
+
+  it("loads the character profile when Game Mode is enabled", async () => {
+    useApp.getState().setPreferences({ gameModeEnabled: true });
+    await flushMicrotasks();
+
+    expect(characterGet).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().characterLoaded).toBe(true);
+    expect(useApp.getState().character?.displayName).toBe("Amulya");
+  });
+
+  it("awards XP & Gold once on task completion and prevents done -> todo -> done double-farming", async () => {
+    const task = makeTask();
+    tasksUpdate.mockImplementation(async (_id: string, patch: Partial<Task>) => ({
+      ...task,
+      ...patch,
+    }));
+
+    characterAward.mockImplementation(
+      async (payload: { xpDelta: number; goldDelta: number; idempotencyKey: string }) => {
+        const current = useApp.getState().character ?? createDefaultCharacterProfile("Amulya");
+        return {
+          applied: true,
+          profile: current,
+          entry: {
+            id: "srv-entry-1",
+            idempotencyKey: payload.idempotencyKey,
+            eventType: "task_complete",
+            xpDelta: payload.xpDelta,
+            goldDelta: payload.goldDelta,
+            createdAt: Date.now(),
+          },
+        };
+      }
+    );
+
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      character: createDefaultCharacterProfile("Amulya"),
+      characterLoaded: true,
+    });
+
+    // First completion awards high-urgency task: 40 XP, 22 Gold
+    await useApp.getState().setTaskStatus(task.id, "done");
+    await flushMicrotasks();
+
+    expect(characterAward).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().character?.totalXp).toBe(40);
+    expect(useApp.getState().character?.gold).toBe(22);
+    expect(useApp.getState().characterAwardedKeys).toContain(`task:${task.id}`);
+    expect(useApp.getState().lastRewardEvent?.xpDelta).toBe(40);
+
+    // Move back to todo and complete again — must NOT double-award
+    await useApp.getState().setTaskStatus(task.id, "todo");
+    await useApp.getState().setTaskStatus(task.id, "done");
+    await flushMicrotasks();
+
+    expect(characterAward).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().character?.totalXp).toBe(40);
+    expect(useApp.getState().character?.gold).toBe(22);
+  });
+
+  it("reconciles cleanly when server reports applied: false (already rewarded on another device)", async () => {
+    const task = makeTask();
+    const serverProfile: CharacterProfile = {
+      ...createDefaultCharacterProfile("Amulya"),
+      totalXp: 120,
+      gold: 88,
+      lifetimeGold: 88,
+    };
+
+    tasksUpdate.mockResolvedValue({ ...task, status: "done", completedAt: Date.now() });
+    characterAward.mockResolvedValue({
+      applied: false,
+      profile: serverProfile,
+      entry: null,
+    });
+
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      character: serverProfile,
+      characterAwardedKeys: [], // Empty local cache simulates another device
+      characterLoaded: true,
+    });
+
+    await useApp.getState().setTaskStatus(task.id, "done");
+    await flushMicrotasks();
+
+    expect(characterAward).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().character).toEqual(serverProfile);
+    expect(useApp.getState().lastRewardEvent).toBeNull();
+  });
+
+  it("never breaks task completion if character reward persistence fails", async () => {
+    const task = makeTask();
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    tasksUpdate.mockResolvedValue({ ...task, status: "done", completedAt: Date.now() });
+    characterAward.mockRejectedValue(new Error("Network down"));
+
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      character: createDefaultCharacterProfile("Amulya"),
+      characterLoaded: true,
+    });
+
+    await expect(useApp.getState().setTaskStatus(task.id, "done")).resolves.toBeUndefined();
+    await flushMicrotasks();
+
+    expect(useApp.getState().tasks[0].status).toBe("done");
+    expect(useApp.getState().character?.totalXp).toBe(40);
+    consoleSpy.mockRestore();
+  });
+
+  it("awards confirmed sessions at full weight and manual sessions at 50% weight", async () => {
+    const project = makeProject();
+    const task = makeTask();
+    const liveSession = makeFinishingSession({ durationSeconds: 30 * 60 });
+
+    sessionsUpdate.mockResolvedValue({
+      ...liveSession,
+      state: "confirmed",
+      paused: true,
+    });
+    sessionsCreate.mockResolvedValue({
+      id: "55555555-5555-4555-8555-555555555555",
+      taskId: task.id,
+      projectId: project.id,
+      billable: false,
+      startedAt: 1_700_000_000_000,
+      endedAt: 1_700_003_600_000,
+      durationSeconds: 60 * 60, // 4 blocks -> 50% manual weight = 24 XP, 12 Gold
+      paused: true,
+      state: "confirmed",
+    });
+    characterAward.mockImplementation(async () => ({
+      applied: true,
+      profile: useApp.getState().character!,
+      entry: null,
+    }));
+
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      projects: [project],
+      tasks: [task],
+      sessions: [liveSession],
+      activeSessionId: liveSession.id,
+      character: createDefaultCharacterProfile("Amulya"),
+      characterLoaded: true,
+    });
+
+    await useApp.getState().confirmSession();
+    await flushMicrotasks();
+
+    // 30m live focus = 2 blocks -> 24 XP, 12 Gold
+    expect(useApp.getState().character?.totalXp).toBe(24);
+    expect(useApp.getState().character?.gold).toBe(12);
+
+    await useApp.getState().addManualSession({
+      projectId: project.id,
+      taskId: task.id,
+      startedAt: 1_700_000_000_000,
+      endedAt: 1_700_003_600_000,
+    });
+    await flushMicrotasks();
+
+    // + 60m manual focus at 50% = +24 XP, +12 Gold
+    expect(useApp.getState().character?.totalXp).toBe(48);
+    expect(useApp.getState().character?.gold).toBe(24);
+  });
+
+  it("handles shop purchase and custom reward redemption with clean rollback on server error", async () => {
+    const startProfile: CharacterProfile = {
+      ...createDefaultCharacterProfile("Amulya"),
+      gold: 120,
+      lifetimeGold: 120,
+    };
+    const reward: CustomReward = {
+      id: "66666666-6666-4666-8666-666666666666",
+      title: "Coffee walk",
+      costGold: 50,
+      icon: "Coffee",
+      redeemCount: 0,
+      archived: false,
+      createdAt: 1_700_000_000_000,
+    };
+
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      character: startProfile,
+      customRewards: [reward],
+      characterLoaded: true,
+    });
+
+    // Purchase rollback when server rejects (`head_cap` costs 35G)
+    characterPurchase.mockRejectedValueOnce(new Error("Server rejected purchase"));
+    const failedBuy = await useApp.getState().purchaseCatalogItem("head_cap", true);
+    expect(failedBuy).toBe(false);
+    expect(useApp.getState().character?.gold).toBe(120);
+    expect(useApp.getState().character?.ownedItemIds).not.toContain("head_cap");
+
+    // Successful purchase
+    characterPurchase.mockResolvedValueOnce({
+      profile: {
+        ...startProfile,
+        gold: 85,
+        ownedItemIds: [...startProfile.ownedItemIds, "head_cap"],
+        equipped: { ...startProfile.equipped, headwear: "head_cap" },
+      },
+      entry: {
+        id: "e-buy",
+        idempotencyKey: "shop:head_cap",
+        eventType: "shop_purchase",
+        xpDelta: 0,
+        goldDelta: -35,
+        itemId: "head_cap",
+        createdAt: Date.now(),
+      },
+    });
+    const okBuy = await useApp.getState().purchaseCatalogItem("head_cap", true);
+    expect(okBuy).toBe(true);
+    expect(useApp.getState().character?.gold).toBe(85);
+    expect(useApp.getState().character?.equipped.headwear).toBe("head_cap");
+
+    // Custom reward redemption rollback on failure
+    characterRedeemReward.mockRejectedValueOnce(new Error("Redeem error"));
+    const failedRedeem = await useApp.getState().redeemCustomReward(reward.id);
+    expect(failedRedeem).toBe(false);
+    expect(useApp.getState().character?.gold).toBe(85);
+    expect(useApp.getState().customRewards[0].redeemCount).toBe(0);
+
+    // clearAll wipes all character state
+    useApp.getState().clearAll();
+    expect(useApp.getState().character).toBeNull();
+    expect(useApp.getState().characterLedger).toEqual([]);
+    expect(useApp.getState().customRewards).toEqual([]);
+    expect(useApp.getState().characterAwardedKeys).toEqual([]);
+    expect(useApp.getState().characterLoaded).toBe(false);
+  });
+});

@@ -152,6 +152,10 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       // every archived row, one request each.
       void get().performDailyArchive();
       void get().pruneExpiredDrafts();
+
+      if (get().preferences?.gameModeEnabled) {
+        void get().loadCharacter();
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
       set({ error: message, initialLoadError: message });
@@ -252,6 +256,12 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       googleEventsRange: undefined,
       googleEventsLoading: false,
       googleCalendarError: undefined,
+      character: null,
+      characterLedger: [],
+      customRewards: [],
+      characterAwardedKeys: [],
+      characterLoaded: false,
+      lastRewardEvent: null,
     });
   },
 });

@@ -280,6 +280,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
 
   setTaskStatus: async (id, status) => {
     const task = get().tasks.find((t) => t.id === id);
+    const wasAlreadyDone = task?.status === "done";
     // Include the full task payload so the edge function merge never loses the title,
     // even if the DB JSONB is incomplete or stale.
     const patch: TaskPatch = { ...(task ?? {}), status };
@@ -306,6 +307,12 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
     );
     if (updated) {
       set({ tasks: get().tasks.map((t) => (t.id === id ? withStatus(t, updated) : t)) });
+    }
+    if (status === "done" && !wasAlreadyDone && get().preferences?.gameModeEnabled) {
+      const completed = get().tasks.find((t) => t.id === id) ?? updated ?? task;
+      if (completed) {
+        void get().awardTaskCompletion(completed);
+      }
     }
   },
 

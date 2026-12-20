@@ -514,7 +514,12 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       activeSessionId: null,
       error: null,
     });
-    if (!normalized.taskId || !normalized.projectId) return updated;
+    if (!normalized.taskId || !normalized.projectId) {
+      if (get().preferences?.gameModeEnabled) {
+        void get().awardSessionConfirmation(updated, false);
+      }
+      return updated;
+    }
 
     try {
       // A local row is created now. If its create is already queued (timer
@@ -528,7 +533,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
           ? writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>)
           : writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
       });
-      if (!remote) return get().sessions.find((s) => s.id === resolveSessionId(id)) ?? updated;
+      if (!remote) {
+        const queued = get().sessions.find((s) => s.id === resolveSessionId(id)) ?? updated;
+        if (get().preferences?.gameModeEnabled) {
+          void get().awardSessionConfirmation(queued, false);
+        }
+        return queued;
+      }
       const banked = normalizeSession({
         ...remote,
         state: "confirmed",
@@ -542,6 +553,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
           .sessions.filter((s) => s.id !== banked.id || s.id === id || s.id === targetId)
           .map((s) => (s.id === id || s.id === targetId ? banked : s)),
       });
+      if (get().preferences?.gameModeEnabled) {
+        void get().awardSessionConfirmation(banked, false);
+      }
       return banked;
     } catch (error) {
       // Refused: reopen the timer exactly as it was, unless it moved on.
@@ -682,12 +696,20 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const remote = await serialWrite("sessions", () =>
         writeEntity<Session>("sessions", "update", resolveSessionId(id), patch as Record<string, unknown>)
       );
-      if (!remote) return updated;
+      if (!remote) {
+        if (get().preferences?.gameModeEnabled) {
+          void get().awardSessionConfirmation(updated, false);
+        }
+        return updated;
+      }
       const stopped = normalizeSession({ ...remote });
       const targetId = resolveSessionId(id);
       set({
         sessions: get().sessions.map((s) => (s.id === id || s.id === targetId ? stopped : s)),
       });
+      if (get().preferences?.gameModeEnabled) {
+        void get().awardSessionConfirmation(stopped, false);
+      }
       return stopped;
     } catch (error) {
       // Refused: put the timer back the way it was, unless it moved on.
@@ -783,6 +805,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const created = await writeEntity<Session>("sessions", "create", local.id, { ...payload });
       if (!created) {
         set({ sessions: [...get().sessions, local] });
+        if (get().preferences?.gameModeEnabled) {
+          void get().awardSessionConfirmation(local, true);
+        }
         return local;
       }
 
@@ -796,6 +821,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         durationSeconds: created.durationSeconds || durationSeconds,
       });
       set({ sessions: [...get().sessions, session] });
+      if (get().preferences?.gameModeEnabled) {
+        void get().awardSessionConfirmation(session, true);
+      }
       return session;
     } catch (error) {
       set({ error: error instanceof Error ? error.message : "Failed to add time entry" });

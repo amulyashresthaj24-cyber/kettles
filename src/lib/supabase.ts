@@ -25,6 +25,18 @@ import type {
   ShareErrorCode,
   UpdateReportShareInput,
 } from './report/share-types';
+import type {
+  CharacterAwardApiRequest,
+  CharacterAwardApiResponse,
+  CharacterBootstrapPayload,
+  CharacterProfile,
+  CharacterProfileUpdatePatch,
+  CharacterPurchaseApiResponse,
+  CharacterRedeemApiResponse,
+  CustomReward,
+  CustomRewardCreateInput,
+  CustomRewardUpdatePatch,
+} from './rpg/types';
 import { SharedReportError } from './report/share-types';
 import { markServerReachable, markServerUnreachable } from './desktop';
 
@@ -533,6 +545,39 @@ export const api = {
     },
     disconnect: () =>
       edgeFunction<{ connected: false }>('google-calendar', { method: 'DELETE' }),
+  },
+  character: {
+    get: () => edgeFunction<CharacterBootstrapPayload>('character'),
+    updateProfile: (patch: CharacterProfileUpdatePatch) =>
+      edgeFunction<{ profile: CharacterProfile }>('character/profile', {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      }),
+    award: (payload: CharacterAwardApiRequest) =>
+      edgeFunction<CharacterAwardApiResponse>('character/award', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    purchase: (itemId: string, autoEquip = true) =>
+      edgeFunction<CharacterPurchaseApiResponse>('character/purchase', {
+        method: 'POST',
+        body: JSON.stringify({ itemId, autoEquip }),
+      }),
+    createReward: (input: CustomRewardCreateInput) =>
+      edgeFunction<{ reward: CustomReward }>('character/rewards', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    updateReward: (id: string, patch: CustomRewardUpdatePatch) =>
+      edgeFunction<{ reward: CustomReward }>(`character/rewards/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      }),
+    redeemReward: (id: string) =>
+      edgeFunction<CharacterRedeemApiResponse>(`character/rewards/${id}/redeem`, {
+        method: 'POST',
+        body: '{}',
+      }),
   },
 };
 

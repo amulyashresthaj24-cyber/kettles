@@ -23,6 +23,7 @@ import { DEFAULT_PREFERENCES } from "./store/defaults";
 import { freezeStaleRunning, normalizeSession, remapStoreIds, repairStaleResumedAt } from "./store/model";
 import type { PersistedState, State } from "./store/types";
 import { createCalendarSlice } from "./store/slices/calendar";
+import { createCharacterSlice } from "./store/slices/character";
 import { createEntitiesSlice } from "./store/slices/entities";
 import { createLoadingSlice } from "./store/slices/loading";
 import { createPreferencesSlice } from "./store/slices/preferences";
@@ -68,8 +69,16 @@ persist((set, get) => ({
   googleEventsLoading: false,
   googleCalendarError: undefined,
 
+  character: null,
+  characterLedger: [],
+  customRewards: [],
+  characterAwardedKeys: [],
+  characterLoaded: false,
+  lastRewardEvent: null,
+
   ...createPreferencesSlice(set, get),
   ...createCalendarSlice(set, get),
+  ...createCharacterSlice(set, get),
   ...createEntitiesSlice(set, get),
   ...createSessionsSlice(set, get),
   ...createLoadingSlice(set, get),
@@ -95,6 +104,11 @@ persist((set, get) => ({
     // Cheap connection status only — avoids a flash of "not connected" on load.
     // Events go stale per view window and are re-fetched, so they stay out.
     googleCalendar: state.googleCalendar,
+    // Optional Game Mode cache so avatar/level render immediately and
+    // local idempotency keys survive reloads.
+    character: state.character,
+    customRewards: state.customRewards,
+    characterAwardedKeys: state.characterAwardedKeys,
   }),
   onRehydrateStorage: () => (state) => {
     if (!state) return;

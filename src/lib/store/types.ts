@@ -2,6 +2,16 @@
 
 import type { AgentRunStart } from "../agent-runs";
 import type { CreateReportShareInput, CreateReportShareResult, ReportShare, UpdateReportShareInput } from "../report/share-types";
+import type {
+  AwardOutcome,
+  CharacterLedgerEntry,
+  CharacterProfile,
+  CharacterProfileUpdatePatch,
+  CustomReward,
+  CustomRewardCreateInput,
+  CustomRewardUpdatePatch,
+  RewardToastPayload,
+} from "../rpg/types";
 import type { AgentSegment, Client, GoogleCalendarConnection, GoogleCalendarEvent, IdleRecoveryAction, Project, Session, Task, TaskStatus, Urgency, UserPreferences, UserProfile, UserProfilePatch } from "../types";
 
 export type SyncEntity = "clients" | "projects" | "tasks" | "sessions";
@@ -202,6 +212,29 @@ export interface State {
   completeGoogleCalendarConnect: (code: string, state: string) => Promise<void>;
   setGoogleCalendars: (ids: string[]) => Promise<void>;
   disconnectGoogleCalendar: () => Promise<void>;
+
+  /**
+   * Optional Game Mode (side mode) state. Never fetched or mutated while
+   * `preferences.gameModeEnabled` is false.
+   */
+  character: CharacterProfile | null;
+  characterLedger: CharacterLedgerEntry[];
+  customRewards: CustomReward[];
+  /** Bounded cache of already-banked idempotency keys to suppress duplicate optimistic awards. */
+  characterAwardedKeys: string[];
+  characterLoaded: boolean;
+  lastRewardEvent: RewardToastPayload | null;
+
+  loadCharacter: () => Promise<CharacterProfile | null>;
+  updateCharacterCustomization: (patch: CharacterProfileUpdatePatch) => Promise<CharacterProfile | null>;
+  awardTaskCompletion: (task: Task) => Promise<AwardOutcome | null>;
+  awardSessionConfirmation: (session: Session, isManual?: boolean) => Promise<AwardOutcome | null>;
+  purchaseCatalogItem: (itemId: string, autoEquip?: boolean) => Promise<boolean>;
+  addCustomReward: (input: CustomRewardCreateInput) => Promise<CustomReward | null>;
+  updateCustomReward: (id: string, patch: CustomRewardUpdatePatch) => Promise<CustomReward | null>;
+  archiveCustomReward: (id: string) => Promise<void>;
+  redeemCustomReward: (id: string) => Promise<boolean>;
+  dismissRewardToast: () => void;
 }
 
 /** What survives a reload. Everything else is refetched or derived. */
@@ -215,6 +248,9 @@ export type PersistedState = Pick<
   | "preferencesUpdatedAt"
   | "preferencesDirty"
   | "googleCalendar"
+  | "character"
+  | "customRewards"
+  | "characterAwardedKeys"
 >;
 
 export type RemapSlice = Pick<
