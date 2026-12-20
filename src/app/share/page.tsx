@@ -327,6 +327,7 @@ export default function SharePage() {
   }, [report]);
 
   const showEarnings = report?.share.options.showEarnings !== false;
+  const showNotes = report?.share.options.showNotes === true;
   const allowExport = report?.share.options.allowExport === true;
 
   const navigate = (delta: number) => {
@@ -552,7 +553,7 @@ export default function SharePage() {
                   icon={<TrendUp size={14} className="text-accent" />}
                   label="Earnings"
                   value={totals.earningsCents > 0 ? formatCurrency(totals.earningsCents) : "–"}
-                  sub={totals.earningsCents > 0 ? `${formatDuration(totals.billableSeconds)} billed` : ""}
+                  sub={totals.earningsCents > 0 ? `${formatDuration(totals.billableSeconds)} billable` : ""}
                 />
               )}
               <KpiCard
@@ -613,6 +614,7 @@ export default function SharePage() {
               totalSeconds={totals.totalSeconds}
               totalEarningsCents={showEarnings ? totals.earningsCents : 0}
               groupByDay
+              showNotes={showNotes}
             />
           </ReportCard>
         )}

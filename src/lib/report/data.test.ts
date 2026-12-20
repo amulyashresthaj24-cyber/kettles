@@ -1,0 +1,282 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildReportData,
+  computeTotals,
+  rollupByClient,
+  rollupByProject,
+  selectSessions,
+  summarizeOlderUnbilled,
+} from "./data";
+import type { Client, Project, Session, Task } from "@/lib/types";
+
+const HOUR = 3600;
+
+function atLocal(year: number, month: number, day: number, hour = 12): number {
+  return new Date(year, month - 1, day, hour).getTime();
+}
+
+function project(partial: Partial<Project> = {}): Project {
+  return {
+    id: "p1",
+    name: "Website",
+    color: "indigo",
+    billable: true,
+    hourlyRate: 100,
+    clientId: "c1",
+    ...partial,
+  };
+}
+
+function client(partial: Partial<Client> = {}): Client {
+  return {
+    id: "c1",
+    name: "Acme",
+    hourlyRate: 50,
+    ...partial,
+  };
+}
+
+function task(partial: Partial<Task> = {}): Task {
+  return {
+    id: "t1",
+    title: "Homepage",
+    urgency: "normal",
+    status: "doing",
+    createdAt: atLocal(2026, 9, 1),
+    projectId: "p1",
+    ...partial,
+  };
+}
+
+function session(partial: Partial<Session> = {}): Session {
+  return {
+    id: "s1",
+    taskId: "t1",
+    projectId: "p1",
+    billable: true,
+    startedAt: atLocal(2026, 9, 10, 9),
+    endedAt: atLocal(2026, 9, 10, 11),
+    durationSeconds: 2 * HOUR,
+    paused: false,
+    state: "confirmed",
+    ...partial,
+  };
+}
+
+const september = {
+  start: new Date(2026, 8, 1),
+  end: new Date(2026, 8, 30, 23, 59, 59, 999),
+  label: "September 2026",
+  key: "2026-09",
+};
+
+const baseFilters = {
+  range: september,
+  projectId: null,
+  clientId: null,
+  tag: null,
+  billable: "all" as const,
+};
+
+describe("selectSessions period attribution", () => {
+  it("includes a session by endedAt, not startedAt", () => {
+    const overnight = session({
+      startedAt: atLocal(2026, 8, 31, 22),
+      endedAt: atLocal(2026, 9, 1, 1),
+      durationSeconds: 3 * HOUR,
+    });
+    const rows = selectSessions(
+      { sessions: [overnight], projects: [project()], tasks: [task()], clients: [client()] },
+      baseFilters
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it("drops drafts and sessions that ended outside the range", () => {
+    const rows = selectSessions(
+      {
+        sessions: [
+          session({ id: "draft", state: "draft" }),
+          session({
+            id: "august",
+            startedAt: atLocal(2026, 8, 20, 9),
+            endedAt: atLocal(2026, 8, 20, 11),
+          }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe("computeTotals unbilled and missing rates", () => {
+  const billed = session({
+    id: "billed",
+    startedAt: atLocal(2026, 9, 10, 9),
+    endedAt: atLocal(2026, 9, 10, 12),
+    durationSeconds: 3 * HOUR,
+  });
+  const open = session({
+    id: "open",
+    startedAt: atLocal(2026, 9, 20, 9),
+    endedAt: atLocal(2026, 9, 20, 11),
+    durationSeconds: 2 * HOUR,
+  });
+  const src = {
+    sessions: [billed, open],
+    projects: [project({ billedThrough: "2026-09-15" })],
+    tasks: [task()],
+    clients: [client()],
+  };
+
+  it("counts only still-open billable time as unbilled earnings", () => {
+    const totals = computeTotals(selectSessions(src, baseFilters));
+    expect(totals.totalSeconds).toBe(5 * HOUR);
+    expect(totals.earningsCents).toBe(50000);
+    expect(totals.unbilledSeconds).toBe(2 * HOUR);
+    expect(totals.unbilledBillableSeconds).toBe(2 * HOUR);
+    expect(totals.unbilledEarningsCents).toBe(20000);
+  });
+
+  it("zeros unbilled totals when the billed filter is already billed", () => {
+    const totals = computeTotals(selectSessions(src, { ...baseFilters, billed: "billed" }));
+    expect(totals.unbilledSeconds).toBe(0);
+    expect(totals.unbilledEarningsCents).toBe(0);
+    expect(totals.earningsCents).toBe(30000);
+  });
+
+  it("names billable projects that have no rate", () => {
+    const totals = computeTotals(
+      selectSessions(
+        {
+          sessions: [open],
+          projects: [project({ hourlyRate: null, clientId: null })],
+          tasks: [task()],
+          clients: [],
+        },
+        baseFilters
+      )
+    );
+    expect(totals.earningsCents).toBe(0);
+    expect(totals.missingRateProjects).toEqual([{ id: "p1", name: "Website" }]);
+  });
+
+  it("does not flag a non-billable session with no rate", () => {
+    const totals = computeTotals(
+      selectSessions(
+        {
+          sessions: [session({ billable: false })],
+          projects: [project({ hourlyRate: null, clientId: null })],
+          tasks: [task()],
+          clients: [],
+        },
+        baseFilters
+      )
+    );
+    expect(totals.missingRateProjects).toEqual([]);
+  });
+});
+
+describe("project and client unbilled rollups", () => {
+  const src = {
+    sessions: [
+      session({
+        id: "billed",
+        endedAt: atLocal(2026, 9, 10, 12),
+        durationSeconds: 3 * HOUR,
+      }),
+      session({
+        id: "open",
+        startedAt: atLocal(2026, 9, 20, 9),
+        endedAt: atLocal(2026, 9, 20, 11),
+        durationSeconds: 2 * HOUR,
+      }),
+    ],
+    projects: [project({ billedThrough: "2026-09-15" })],
+    tasks: [task()],
+    clients: [client()],
+  };
+
+  it("rolls unbilled hours onto the project and client", () => {
+    const rows = selectSessions(src, baseFilters);
+    const projects = rollupByProject(rows);
+    const clients = rollupByClient(rows);
+    expect(projects[0].unbilledSeconds).toBe(2 * HOUR);
+    expect(projects[0].unbilledEarningsCents).toBe(20000);
+    expect(clients[0].name).toBe("Acme");
+    expect(clients[0].unbilledEarningsCents).toBe(20000);
+  });
+});
+
+describe("summarizeOlderUnbilled", () => {
+  it("counts unbilled time that ended before the range", () => {
+    const older = summarizeOlderUnbilled(
+      {
+        sessions: [
+          session({
+            id: "august",
+            startedAt: atLocal(2026, 8, 20, 9),
+            endedAt: atLocal(2026, 8, 20, 11),
+          }),
+          session({
+            id: "september",
+            startedAt: atLocal(2026, 9, 20, 9),
+            endedAt: atLocal(2026, 9, 20, 11),
+          }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    expect(older.sessionCount).toBe(1);
+    expect(older.seconds).toBe(2 * HOUR);
+    expect(older.earningsCents).toBe(20000);
+  });
+
+  it("ignores older time that is already billed", () => {
+    const older = summarizeOlderUnbilled(
+      {
+        sessions: [
+          session({
+            id: "august",
+            startedAt: atLocal(2026, 8, 20, 9),
+            endedAt: atLocal(2026, 8, 20, 11),
+          }),
+        ],
+        projects: [project({ billedThrough: "2026-08-31" })],
+        tasks: [task()],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    expect(older.sessionCount).toBe(0);
+  });
+});
+
+describe("buildReportData", () => {
+  it("exposes unbilled totals on the same pipeline as the page", () => {
+    const data = buildReportData(
+      {
+        sessions: [
+          session({
+            id: "open",
+            notes: [{ id: "n1", timestamp: atLocal(2026, 9, 20, 10), text: "Hero copy" }],
+          }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    expect(data.totals.unbilledEarningsCents).toBe(20000);
+    expect(data.timeLog[0].description).toBe("Hero copy");
+    expect(data.clients[0].unbilledSeconds).toBe(2 * HOUR);
+  });
+});
