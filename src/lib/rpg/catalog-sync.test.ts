@@ -50,7 +50,7 @@ describe("Client / Edge-function RPG catalog parity", () => {
   it("validates equipped loadouts identically on client and server", () => {
     const starters = getStarterItemIds();
     expect(validateEquippedPatch(DEFAULT_EQUIPPED, starters)).toBeNull();
-    expect(validateServerEquippedPatch(DEFAULT_EQUIPPED, starters)).toBeNull();
+    expect(validateServerEquippedPatch({ ...DEFAULT_EQUIPPED }, starters)).toBeNull();
 
     // Unowned shop item must be rejected on both sides
     expect(validateEquippedPatch({ headwear: "head_cap" }, starters)).not.toBeNull();

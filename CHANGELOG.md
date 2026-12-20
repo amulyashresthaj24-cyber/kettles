@@ -2,8 +2,19 @@
 
 ## [Unreleased]
 
+## [1.1.10] - 2026-12-20
+
+The timer runs from task selection through pause and finish, and settings use the same denser layout.
+
+### Added
+
+- **Game Mode engine.** Progression, rewards, and character persistence are in the app and stay off unless Game Mode is enabled. This release has no Game Mode screen yet.
+
 ### Changed
 
+- **Timer flow.** Pick a task from a grouped list, set duration, project, and billable, then start. Billable stays off by default. Pause is the main control while a session runs, and Finish asks whether to log the time or log it and mark the task done.
+- **Finish dialog.** Log actions stay above the session AI notes.
+- **Timer and settings layout.** Task rows, property rows, settings groups, and the session banner use tighter type, hairline borders, and compact switches. The countdown uses the app font.
 - Toasts use the same raised surface, type, and status icons as the rest of the app. Warnings, errors, and Undo stay up longer, and the newest toast sits at the top of the stack.
 
 ## [1.1.9] - 2026-12-17

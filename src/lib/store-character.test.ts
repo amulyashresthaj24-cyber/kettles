@@ -146,6 +146,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     id: PROJECT_UUID,
     name: "Kettles",
     color: "#33B8B2",
+    billable: false,
     ...overrides,
   };
 }
