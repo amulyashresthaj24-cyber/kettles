@@ -35,7 +35,8 @@
 | `src/lib/mascot-custom.ts` | User-uploaded mascot — v1 contract, validation, generation prompt. Atlas lives in its own localStorage key, never in `preferences` |
 | `src/components/AppShell.tsx` | Root provider wrapper |
 | `src/components/DesktopShell.tsx` | Desktop-only chrome, idle recovery, tray sync |
-| `src/components/Sidebar.tsx` | Main nav — **add new routes here** |
+| `src/lib/nav-items.ts` | Grouped app destinations — **add new routes here** |
+| `src/components/Sidebar.tsx` | Main nav — renders `nav-items.ts` groups |
 | `src/app/globals.css` | CSS design tokens (`--accent`, `--text-*`, `--surface-*`, `--border-*`) |
 | `src-tauri/src/lib.rs` | Tauri commands, tray, windows, idle poll |
 | `src-tauri/src/agent_bridge.rs` | Loopback agent presence server (`127.0.0.1:41999`–`42010`) |
@@ -97,7 +98,7 @@ loadAll() / loadTasks() / loadProjects() / loadClients() / loadSessions()
 ## Conventions
 
 - State always from `useApp()` — never fetch Supabase directly in components
-- New pages: `src/app/<route>/page.tsx` + nav entry in `Sidebar.tsx`. A route with no nav entry isn't done
+- New pages: `src/app/<route>/page.tsx` + nav entry in `src/lib/nav-items.ts` (Sidebar and MobileNav read from it). A route with no nav entry isn't done
 - New components: `src/components/MyComponent.tsx`, `"use client"` if interactive
 - Colors: CSS vars (`--accent`, `--surface-2`, …), never hardcoded hex, never `#000`
 - Icons: import from `src/components/ui/icon.tsx`, not from `@phosphor-icons/react` directly (the marketing site uses `src/components/marketing/icons.ts`). No other icon libs, no emojis in UI

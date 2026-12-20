@@ -28,19 +28,58 @@ import { BrandMark } from "./BrandMark";
 import { isDesktop, invoke } from "@/lib/desktop";
 import { useNotification } from "@/components/ui/notification";
 import { isNavItemActive } from "@/lib/nav";
+import { NAV_FOOTER_ITEMS, NAV_GROUPS } from "@/lib/nav-items";
 
-const NAV = [
-  { href: "/dashboard", label: "Dashboard", Icon: SquaresFour },
-  { href: "/tasks",     label: "Tasks",     Icon: CheckSquare },
-  { href: "/calendar",  label: "Calendar",  Icon: CalendarBlank },
-  { href: "/timer",     label: "Timer",     Icon: Timer },
-  { href: "/drafts",    label: "Drafts",    Icon: Archive },
-  { href: "/reminders", label: "Reminders", Icon: Bell },
-  { href: "/report",    label: "Report",    Icon: ChartBar },
-  { href: "/invoices",  label: "Invoices",  Icon: Receipt },
-  { href: "/projects",  label: "Projects",  Icon: FolderOpen },
-  { href: "/settings",  label: "Settings",  Icon: Gear },
-];
+const NAV_ICONS = {
+  "/dashboard": SquaresFour,
+  "/tasks": CheckSquare,
+  "/timer": Timer,
+  "/calendar": CalendarBlank,
+  "/drafts": Archive,
+  "/reminders": Bell,
+  "/projects": FolderOpen,
+  "/report": ChartBar,
+  "/invoices": Receipt,
+  "/settings": Gear,
+} as const;
+
+function SidebarNavLink({
+  href,
+  label,
+  pathname,
+}: {
+  href: string;
+  label: string;
+  pathname: string | null;
+}) {
+  const Icon = NAV_ICONS[href as keyof typeof NAV_ICONS];
+  const active = isNavItemActive(pathname, href);
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "sidebar-link-interactive relative flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[13px] font-medium",
+        active
+          ? "bg-accent/10 text-accent"
+          : "text-text-muted hover:bg-surface-raised hover:text-text-secondary"
+      )}
+    >
+      {Icon && (
+        <Icon
+          size={18}
+          weight={active ? "bold" : "regular"}
+          className={cn("shrink-0", active ? "text-accent" : "text-text-faint")}
+          aria-hidden
+        />
+      )}
+      {label}
+      {active && (
+        <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-[18px] rounded-r-full bg-accent animate-nav-indicator" />
+      )}
+    </Link>
+  );
+}
 
 export default function Sidebar({
   onSearchClick,
@@ -92,39 +131,37 @@ export default function Sidebar({
         </div>
 
         {/* Primary Nav */}
-        <nav className="flex flex-col gap-0.5 px-1" aria-label="Main navigation">
-          {NAV.map(({ href, label, Icon }) => {
-            const active = isNavItemActive(pathname, href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "sidebar-link-interactive relative flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[13px] font-medium",
-                  active
-                    ? "bg-accent/10 text-accent"
-                    : "text-text-muted hover:bg-surface-raised hover:text-text-secondary"
-                )}
-              >
-                <Icon
-                  size={18}
-                  weight={active ? "bold" : "regular"}
-                  className={cn("shrink-0", active ? "text-accent" : "text-text-faint")}
-                  aria-hidden
+        <nav className="flex flex-col gap-4 px-1" aria-label="Main navigation">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.id} className="flex flex-col gap-0.5">
+              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-text-faint">
+                {group.label}
+              </p>
+              {group.items.map((item) => (
+                <SidebarNavLink
+                  key={item.href}
+                  href={item.href}
+                  label={item.label}
+                  pathname={pathname}
                 />
-                {label}
-                {active && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-[18px] rounded-r-full bg-accent animate-nav-indicator" />
-                )}
-              </Link>
-            );
-          })}
+              ))}
+            </div>
+          ))}
         </nav>
       </div>
 
       {/* Profile at bottom */}
       <div className="pt-3 mt-3 px-1 space-y-2">
+        <nav className="flex flex-col gap-0.5" aria-label="Settings">
+          {NAV_FOOTER_ITEMS.map((item) => (
+            <SidebarNavLink
+              key={item.href}
+              href={item.href}
+              label={item.label}
+              pathname={pathname}
+            />
+          ))}
+        </nav>
         {desktopReady && (
           <div className="flex items-center gap-1.5 w-full">
             <button
