@@ -1,6 +1,5 @@
 "use client";
 
-import { useAnalog } from "@/lib/use-analog";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -13,7 +12,6 @@ import {
   FolderOpen,
   Archive,
   CalendarBlank,
-  Plus,
   MagnifyingGlass,
   SignOut,
   User,
@@ -26,26 +24,62 @@ import {
 import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import { AddProjectModal } from "./AddProjectModal";
 import { BrandMark } from "./BrandMark";
-import { getProjectColor } from "@/lib/constants";
-import { ProjectMark } from "./ProjectMark";
 import { isDesktop, invoke } from "@/lib/desktop";
 import { useNotification } from "@/components/ui/notification";
-import type { Project } from "@/lib/types";
+import { isNavItemActive } from "@/lib/nav";
+import { NAV_FOOTER_ITEMS, NAV_GROUPS } from "@/lib/nav-items";
 
-const NAV = [
-  { href: "/dashboard", label: "Dashboard", Icon: SquaresFour },
-  { href: "/tasks",     label: "Tasks",     Icon: CheckSquare },
-  { href: "/calendar",  label: "Calendar",  Icon: CalendarBlank },
-  { href: "/timer",     label: "Timer",     Icon: Timer },
-  { href: "/drafts",    label: "Drafts",    Icon: Archive },
-  { href: "/reminders", label: "Reminders", Icon: Bell },
-  { href: "/report",    label: "Report",    Icon: ChartBar },
-  { href: "/invoices",  label: "Invoices",  Icon: Receipt },
-  { href: "/projects",  label: "Projects",  Icon: FolderOpen },
-  { href: "/settings",  label: "Settings",  Icon: Gear },
-];
+const NAV_ICONS = {
+  "/dashboard": SquaresFour,
+  "/tasks": CheckSquare,
+  "/timer": Timer,
+  "/calendar": CalendarBlank,
+  "/drafts": Archive,
+  "/reminders": Bell,
+  "/projects": FolderOpen,
+  "/report": ChartBar,
+  "/invoices": Receipt,
+  "/settings": Gear,
+} as const;
+
+function SidebarNavLink({
+  href,
+  label,
+  pathname,
+}: {
+  href: string;
+  label: string;
+  pathname: string | null;
+}) {
+  const Icon = NAV_ICONS[href as keyof typeof NAV_ICONS];
+  const active = isNavItemActive(pathname, href);
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "sidebar-link-interactive relative flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[13px] font-medium",
+        active
+          ? "bg-accent/10 text-accent"
+          : "text-text-muted hover:bg-surface-raised hover:text-text-secondary"
+      )}
+    >
+      {Icon && (
+        <Icon
+          size={18}
+          weight={active ? "bold" : "regular"}
+          className={cn("shrink-0", active ? "text-accent" : "text-text-faint")}
+          aria-hidden
+        />
+      )}
+      {label}
+      {active && (
+        <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-[18px] rounded-r-full bg-accent animate-nav-indicator" />
+      )}
+    </Link>
+  );
+}
 
 export default function Sidebar({
   onSearchClick,
@@ -58,11 +92,7 @@ export default function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const projects = useApp((s) => s.projects);
   const user = useApp((s) => s.user);
-  const selectedProjectId = useApp((s) => s.selectedProjectId);
-  const setSelectedProject = useApp((s) => s.setSelectedProject);
-  const [openNewProject, setOpenNewProject] = useState(false);
   const [desktopReady, setDesktopReady] = useState(false);
   const { signOut } = useAuth();
   const { notify } = useNotification();
@@ -101,50 +131,37 @@ export default function Sidebar({
         </div>
 
         {/* Primary Nav */}
-        <nav className="flex flex-col gap-0.5 px-1" aria-label="Main navigation">
-          {NAV.map(({ href, label, Icon }) => {
-            const active = pathname === href;
-            return (
-              <Link
-                key={href}
-                href={href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "sidebar-link-interactive relative flex items-center gap-2.5 rounded-control px-2.5 py-[7px] text-[13px] font-medium",
-                  active
-                    ? "bg-accent/10 text-accent"
-                    : "text-text-muted hover:bg-surface-raised hover:text-text-secondary"
-                )}
-              >
-                <Icon
-                  size={18}
-                  weight={active ? "bold" : "regular"}
-                  className={cn("shrink-0", active ? "text-accent" : "text-text-faint")}
-                  aria-hidden
+        <nav className="flex flex-col gap-4 px-1" aria-label="Main navigation">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.id} className="flex flex-col gap-0.5">
+              <p className="px-2.5 pb-1 text-[11px] font-medium text-text-faint">
+                {group.label}
+              </p>
+              {group.items.map((item) => (
+                <SidebarNavLink
+                  key={item.href}
+                  href={item.href}
+                  label={item.label}
+                  pathname={pathname}
                 />
-                {label}
-                {active && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-[18px] rounded-r-full bg-accent animate-nav-indicator" />
-                )}
-              </Link>
-            );
-          })}
+              ))}
+            </div>
+          ))}
         </nav>
-
-        <div className="mx-2 h-px bg-surface-raised" />
-
-        {/* Projects */}
-        <ProjectsSection
-          projects={projects.filter((p) => !p.archived)}
-          selectedProjectId={selectedProjectId}
-          onSelectProject={setSelectedProject}
-          onNavigateProject={(projectId) => router.push(`/projects/view?id=${projectId}`)}
-          onAddProject={() => setOpenNewProject(true)}
-        />
       </div>
 
       {/* Profile at bottom */}
       <div className="pt-3 mt-3 px-1 space-y-2">
+        <nav className="flex flex-col gap-0.5" aria-label="Settings">
+          {NAV_FOOTER_ITEMS.map((item) => (
+            <SidebarNavLink
+              key={item.href}
+              href={item.href}
+              label={item.label}
+              pathname={pathname}
+            />
+          ))}
+        </nav>
         {desktopReady && (
           <div className="flex items-center gap-1.5 w-full">
             <button
@@ -239,78 +256,6 @@ export default function Sidebar({
           )}
         </div>
       </div>
-
-      <AddProjectModal open={openNewProject} onClose={() => setOpenNewProject(false)} />
     </aside>
-  );
-}
-
-interface ProjectsSectionProps {
-  projects: Project[];
-  selectedProjectId: string | null;
-  onSelectProject: (id: string | null) => void;
-  onNavigateProject: (id: string) => void;
-  onAddProject: () => void;
-}
-
-function ProjectsSection({
-  projects,
-  selectedProjectId,
-  onSelectProject,
-  onNavigateProject,
-  onAddProject,
-}: ProjectsSectionProps) {
-  const analog = useAnalog();
-  const MAX_VISIBLE = 4;
-  const hasMore = projects.length > MAX_VISIBLE;
-  const visibleProjects = projects.slice(0, MAX_VISIBLE);
-
-  return (
-    <div className="flex flex-col gap-2 px-1">
-      <div className="flex items-center justify-between px-1.5">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-faint">
-          Projects
-        </h2>
-        <button
-          onClick={onAddProject}
-          aria-label="Add project"
-          className="text-text-faint hover:text-text-primary transition-colors flex items-center justify-center w-5 h-5 rounded-xs hover:bg-surface-raised focus-ring"
-        >
-          <Plus size={13} weight="regular" aria-hidden />
-        </button>
-      </div>
-
-      <div className="flex flex-col gap-0.5 max-h-[180px] overflow-y-auto scrollbar-hide">
-        {visibleProjects.map((p) => {
-          const active = selectedProjectId === p.id;
-          return (
-            <button
-              key={p.id}
-              aria-pressed={active}
-              onClick={() => onNavigateProject(p.id)}
-              className={cn(
-                "sidebar-link-interactive flex items-center gap-2 rounded-[7px] px-2 py-[6px] text-left text-[12px] w-full",
-                active
-                  ? "font-medium"
-                  : "text-text-muted hover:bg-surface-raised hover:text-text-secondary font-normal"
-              )}
-              style={active ? { color: getProjectColor(p.color, analog) } : {}}
-            >
-              <ProjectMark project={p} size={20} />
-              <span className="truncate">{p.name}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {hasMore && (
-        <button
-          onClick={() => onSelectProject(null)}
-          className="sidebar-link-interactive flex items-center justify-center rounded-sm px-2 py-1.5 text-[12px] font-normal w-full text-text-muted hover:bg-surface-raised hover:text-text-secondary"
-        >
-          View all {projects.length} projects
-        </button>
-      )}
-    </div>
   );
 }

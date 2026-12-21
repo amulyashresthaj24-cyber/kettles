@@ -69,5 +69,5 @@ Marketing pages (`src/components/marketing/`) keep their own `--k-*` tokens. Do 
 1. `PageLayout`, `PageHeader`, `PageContent`.
 2. Numbers go in `Stat`. Groups go in `Panel`. Actions go in `Button`.
 3. Empty, loading, and error are `EmptyState`, `Skeleton` or `WorkspaceLoading`, and `panelClass` with a retry.
-4. Add the route to `Sidebar.tsx`. If it belongs on a phone, add it to `MobileNav.tsx`. Add a command-palette row.
+4. Add the route to `src/lib/nav-items.ts`. Sidebar and MobileNav read that list. Add a command-palette row.
 5. Read data through a pure function (`src/lib/invoice.ts`, `src/lib/report/data.ts`, `src/lib/billed.ts`) and index lists with `indexById` / `groupBy` from `src/lib/collections.ts`. Do not scan the whole workspace inside a row render.

@@ -23,6 +23,21 @@ import {
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Modal } from "@/components/ui/modal";
+import { isNavItemActive } from "@/lib/nav";
+import { NAV_FOOTER_ITEMS, mobileMoreGroups } from "@/lib/nav-items";
+
+const NAV_ICONS = {
+  "/dashboard": SquaresFour,
+  "/tasks": CheckSquare,
+  "/timer": Timer,
+  "/calendar": CalendarBlank,
+  "/drafts": Archive,
+  "/reminders": Bell,
+  "/projects": FolderOpen,
+  "/report": ChartBar,
+  "/invoices": Receipt,
+  "/settings": Gear,
+} as const;
 
 const TABS = [
   { href: "/dashboard", label: "Home", Icon: SquaresFour },
@@ -31,14 +46,11 @@ const TABS = [
   { href: "/report", label: "Report", Icon: ChartBar },
 ] as const;
 
-const MORE = [
-  { href: "/calendar", label: "Calendar", Icon: CalendarBlank },
-  { href: "/drafts", label: "Drafts", Icon: Archive },
-  { href: "/reminders", label: "Reminders", Icon: Bell },
-  { href: "/invoices", label: "Invoices", Icon: Receipt },
-  { href: "/projects", label: "Projects", Icon: FolderOpen },
-  { href: "/settings", label: "Settings", Icon: Gear },
-] as const;
+const MORE_GROUPS = mobileMoreGroups();
+const MORE_ITEMS = [
+  ...MORE_GROUPS.flatMap((group) => group.items),
+  ...NAV_FOOTER_ITEMS,
+];
 
 export function MobileNav({
   onSearchClick,
@@ -52,7 +64,7 @@ export function MobileNav({
   const pathname = usePathname() ?? "";
   const { user, signOut } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
-  const moreActive = MORE.some((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
+  const moreActive = MORE_ITEMS.some((item) => isNavItemActive(pathname, item.href));
 
   return (
     <>
@@ -62,7 +74,7 @@ export function MobileNav({
       >
         <ul className="grid grid-cols-5">
           {TABS.map(({ href, label, Icon }) => {
-            const active = pathname === href;
+            const active = isNavItemActive(pathname, href);
             return (
               <li key={href}>
                 <Link
@@ -97,13 +109,40 @@ export function MobileNav({
       </nav>
 
       <Modal open={moreOpen} onClose={() => setMoreOpen(false)} variant="sheet" title="More">
-        <div className="flex flex-col gap-1">
-          {MORE.map(({ href, label, Icon }) => {
-            const active = pathname === href || pathname.startsWith(`${href}/`);
+        <div className="flex flex-col gap-3">
+          {MORE_GROUPS.map((group) => (
+            <div key={group.id} className="flex flex-col gap-1">
+              <p className="px-3 pb-0.5 text-[12px] font-medium text-text-faint">
+                {group.label}
+              </p>
+              {group.items.map((item) => {
+                const Icon = NAV_ICONS[item.href as keyof typeof NAV_ICONS];
+                const active = isNavItemActive(pathname, item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setMoreOpen(false)}
+                    className={cn(
+                      "flex min-h-11 items-center gap-3 rounded-control px-3 text-[15px] font-medium",
+                      active ? "bg-accent/10 text-accent" : "text-text-primary hover:bg-surface-mid"
+                    )}
+                  >
+                    {Icon && <Icon size={20} weight={active ? "fill" : "regular"} aria-hidden />}
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
+          {NAV_FOOTER_ITEMS.map((item) => {
+            const Icon = NAV_ICONS[item.href as keyof typeof NAV_ICONS];
+            const active = isNavItemActive(pathname, item.href);
             return (
               <Link
-                key={href}
-                href={href}
+                key={item.href}
+                href={item.href}
                 aria-current={active ? "page" : undefined}
                 onClick={() => setMoreOpen(false)}
                 className={cn(
@@ -111,8 +150,8 @@ export function MobileNav({
                   active ? "bg-accent/10 text-accent" : "text-text-primary hover:bg-surface-mid"
                 )}
               >
-                <Icon size={20} weight={active ? "fill" : "regular"} aria-hidden />
-                {label}
+                {Icon && <Icon size={20} weight={active ? "fill" : "regular"} aria-hidden />}
+                {item.label}
               </Link>
             );
           })}

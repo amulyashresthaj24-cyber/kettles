@@ -3,23 +3,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
-  Briefcase,
-  CalendarBlank,
+  ArrowClockwise,
   CaretLeft,
-  CheckCircle,
-  Clock,
-  CurrencyDollar,
   DotsThreeVertical,
-  FolderOpen,
   Lock,
   LockOpen,
   PencilSimple,
   Plus,
   Tag,
-  Target,
-  User,
+  Trash,
 } from "@/components/ui/icon";
-import type { Client, Project, ProjectStatus, Session, Task, TaskStatus } from "@/lib/types";
+import type { Client, Project, ProjectStatus, Session, Task } from "@/lib/types";
 import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
 import { budgetBarClass, lifetimeBudgetHealth } from "@/lib/budget";
@@ -31,12 +25,18 @@ import { AddTaskModal } from "@/components/AddTaskModal";
 import { EditProjectModal } from "@/components/EditProjectModal";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { TaskList } from "@/components/TaskList";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
+import { useNotification } from "@/components/ui/notification";
 import { cn } from "@/lib/utils";
-import { formatDuration } from "@/lib/format";
+import { formatCurrency, formatDuration } from "@/lib/format";
 import { BilledThroughSection } from "@/components/BilledThroughSection";
-import { formatBilledThroughLabel } from "@/lib/billed";
+import { summarizeProjectBilled } from "@/lib/billed";
+import { isProjectArchived } from "@/lib/projects-list";
+import { panelClass, ui } from "@/components/ui/system";
+import { Stat } from "@/components/ui/panel";
 
-type TabId = "overview" | "tasks" | "board";
+type TabId = "overview" | "tasks" | "board" | "settings";
 
 interface ProjectWorkspaceProps {
   project: Project;
@@ -58,27 +58,25 @@ const STATUS_BADGE_VARIANT: Record<ProjectStatus, "success" | "warning" | "accen
   archived: "raised",
 };
 
-const TASK_STATUS_BADGE_VARIANT: Record<TaskStatus, "raised" | "accent" | "success"> = {
-  todo: "raised",
-  doing: "accent",
-  done: "success",
-};
-
-const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
-  todo: "To do",
-  doing: "Doing",
-  done: "Done",
-};
-
 export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspaceProps) {
-  const { updateProject, clients, user } = useApp(
-    useShallow((s) => ({ updateProject: s.updateProject, clients: s.clients, user: s.user }))
+  const { updateProject, clients, archiveProject, restoreProject, deleteProject } = useApp(
+    useShallow((s) => ({
+      updateProject: s.updateProject,
+      clients: s.clients,
+      archiveProject: s.archiveProject,
+      restoreProject: s.restoreProject,
+      deleteProject: s.deleteProject,
+    }))
   );
+  const { notify } = useNotification();
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [addTaskOpen, setAddTaskOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [editProjectOpen, setEditProjectOpen] = useState(false);
-  const [newTag, setNewTag] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const menuAnchorRef = useRef<HTMLButtonElement>(null);
 
   const projectTasks = useMemo(() => tasks.filter((t) => !t.archived), [tasks]);
   const client = useMemo(
@@ -87,13 +85,18 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
   );
   const isPrivate = !project.tags?.includes("public");
   const status = project.status ?? "active";
+  const archived = isProjectArchived(project);
 
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({
     overview: null,
     tasks: null,
     board: null,
+    settings: null,
   });
-  const [indicatorStyle, setIndicatorStyle] = useState<{ left: number; width: number }>({ left: 0, width: 0 });
+  const [indicatorStyle, setIndicatorStyle] = useState<{ left: number; width: number }>({
+    left: 0,
+    width: 0,
+  });
 
   useEffect(() => {
     const updateIndicator = () => {
@@ -107,7 +110,6 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
     };
 
     updateIndicator();
-    // Use window resize + setTimeout to make sure layouts have settled
     const handleResize = () => {
       requestAnimationFrame(updateIndicator);
     };
@@ -123,20 +125,29 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
     await updateProject(project.id, { tags: nextTags });
   };
 
-  const handleAddTag = async () => {
-    const trimmed = newTag.trim();
-    if (!trimmed) return;
-    const currentTags = project.tags ?? [];
-    if (!currentTags.includes(trimmed)) {
-      await updateProject(project.id, { tags: [...currentTags, trimmed] });
+  const handleArchiveToggle = async () => {
+    try {
+      if (archived) {
+        await restoreProject(project.id);
+        notify({ title: "Project restored", description: `"${project.name}"`, tone: "success" });
+      } else {
+        await archiveProject(project.id);
+        notify({ title: "Project archived", description: `"${project.name}"`, tone: "success" });
+      }
+    } catch (err) {
+      notify({
+        title: archived ? "Couldn't restore project" : "Couldn't archive project",
+        description: err instanceof Error ? err.message : `"${project.name}" is unchanged.`,
+        tone: "error",
+      });
     }
-    setNewTag("");
   };
 
   const tabs: { id: TabId; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "tasks", label: "Tasks" },
     { id: "board", label: "Board" },
+    { id: "settings", label: "Settings" },
   ];
 
   return (
@@ -145,51 +156,81 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
         <div className="flex min-w-0 items-center gap-sm">
           <button
             onClick={onBack}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-ring"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition-colors duration-fast hover:bg-surface-raised hover:text-text-primary focus-ring"
             aria-label="Back to projects"
           >
             <CaretLeft size={18} />
           </button>
 
           <div className="flex min-w-0 items-center gap-md">
-            <ProjectMark project={project} size={16} />
+            <ProjectMark project={project} size={20} />
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold text-text-primary">{project.name}</h1>
+              <div className="flex min-w-0 items-center gap-sm">
+                <h1 className="truncate text-[15px] font-semibold text-text-primary">{project.name}</h1>
+                <Badge variant={STATUS_BADGE_VARIANT[status]}>{STATUS_LABELS[status]}</Badge>
+              </div>
               <p className="truncate text-xs text-text-muted">
-                {[
-                  client?.name ?? "No client",
-                  project.billable ? "Billable" : "Internal",
-                  formatBilledThroughLabel(project.billedThrough),
-                  STATUS_LABELS[status],
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {client?.name ?? "No client"}
+                {" · "}
+                {project.billable ? "Billable" : "Internal"}
               </p>
             </div>
           </div>
-
-          <Badge className="ml-sm hidden sm:inline-flex" variant={STATUS_BADGE_VARIANT[status]}>{STATUS_LABELS[status]}</Badge>
         </div>
 
         <div className="ml-auto flex shrink-0 items-center gap-sm">
-          <span className="hidden items-center gap-xs rounded-md bg-surface-raised px-sm py-xs text-xs text-text-secondary md:flex">
-            <User size={13} />
-            {user?.name ?? "Owner"}
-          </span>
           <Button variant="secondary" size="sm" onClick={() => setEditProjectOpen(true)}>
             <PencilSimple size={14} />
             Edit
           </Button>
           <button
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-ring"
+            ref={menuAnchorRef}
+            type="button"
+            onClick={() => setMenuOpen((value) => !value)}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary transition-colors duration-fast hover:bg-surface-raised hover:text-text-primary focus-ring"
             aria-label="Project actions"
+            aria-expanded={menuOpen}
           >
             <DotsThreeVertical size={16} />
           </button>
+          <AnchoredOverlay
+            open={menuOpen}
+            anchorRef={menuAnchorRef}
+            onClose={() => setMenuOpen(false)}
+            padded={false}
+          >
+            <div className="min-w-[160px] py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void handleArchiveToggle();
+                }}
+                className="flex w-full items-center gap-sm px-3 py-2 text-left text-[13px] text-text-secondary transition-colors duration-fast hover:bg-surface-mid hover:text-text-primary"
+              >
+                {archived ? <ArrowClockwise size={14} /> : <Archive size={14} />}
+                {archived ? "Restore" : "Archive"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setDeleteOpen(true);
+                }}
+                className="flex w-full items-center gap-sm px-3 py-2 text-left text-[13px] text-error transition-colors duration-fast hover:bg-surface-mid"
+              >
+                <Trash size={14} />
+                Delete
+              </button>
+            </div>
+          </AnchoredOverlay>
         </div>
       </header>
 
-      <nav className="page-pad-x relative flex items-center gap-lg overflow-x-auto border-b border-border-subtle bg-base md:gap-2xl" aria-label="Project sections">
+      <nav
+        className="page-pad-x relative flex items-center gap-lg overflow-x-auto border-b border-border-subtle bg-base md:gap-2xl"
+        aria-label="Project sections"
+      >
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -199,7 +240,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
             aria-pressed={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "shrink-0 whitespace-nowrap px-0 py-md text-sm font-medium transition-colors focus-ring",
+              "shrink-0 whitespace-nowrap px-0 py-md text-sm font-medium transition-colors duration-fast focus-ring",
               activeTab === tab.id ? "text-text-primary" : "text-text-secondary hover:text-text-primary"
             )}
           >
@@ -207,7 +248,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
           </button>
         ))}
         <span
-          className="absolute bottom-0 h-0.5 bg-accent transition duration-slow ease-out"
+          className="absolute bottom-0 h-0.5 bg-accent transition-[left,width] duration-slow ease-out"
           style={{
             left: `${indicatorStyle.left}px`,
             width: `${indicatorStyle.width}px`,
@@ -216,25 +257,64 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
       </nav>
 
       <main className="flex-1 overflow-hidden bg-base">
-        <TabContent
-          activeTab={activeTab}
-          project={project}
-          client={client}
-          tasks={projectTasks}
-          ownerName={user?.name ?? "Owner"}
-          isPrivate={isPrivate}
-          newTag={newTag}
-          onNewTagChange={setNewTag}
-          onAddTag={handleAddTag}
-          onAddTask={() => setAddTaskOpen(true)}
-          onEditTask={(task) => {
-            setEditingTask(task);
-            setAddTaskOpen(true);
-          }}
-          onEditProject={() => setEditProjectOpen(true)}
-          onPrivacyChange={handlePrivacyChange}
-          onUpdateProject={updateProject}
-        />
+        {activeTab === "overview" && (
+          <ProjectOverview
+            project={project}
+            client={client}
+            tasks={projectTasks}
+            onAddTask={() => setAddTaskOpen(true)}
+            onOpenTasks={() => setActiveTab("tasks")}
+            onUpdateProject={updateProject}
+          />
+        )}
+        {activeTab === "tasks" && (
+          <div className="page-pad h-full overflow-y-auto">
+            <div className="mb-lg flex flex-wrap items-center justify-between gap-sm">
+              <h2 className="text-lg font-semibold text-text-primary">Tasks ({projectTasks.length})</h2>
+              <Button size="sm" className="ml-auto" onClick={() => setAddTaskOpen(true)}>
+                <Plus size={14} />
+                Add Task
+              </Button>
+            </div>
+            <TaskList
+              tasks={projectTasks}
+              onAddTask={() => setAddTaskOpen(true)}
+              onEditTask={(task) => {
+                setEditingTask(task);
+                setAddTaskOpen(true);
+              }}
+            />
+          </div>
+        )}
+        {activeTab === "board" && (
+          <div className="page-pad h-full overflow-y-auto">
+            <div className="mb-lg flex flex-wrap items-center justify-between gap-sm">
+              <h2 className="text-lg font-semibold text-text-primary">Board ({projectTasks.length})</h2>
+              <Button size="sm" className="ml-auto" onClick={() => setAddTaskOpen(true)}>
+                <Plus size={14} />
+                Add Task
+              </Button>
+            </div>
+            <KanbanBoard
+              tasks={projectTasks}
+              onAddTask={() => setAddTaskOpen(true)}
+              onEditTask={(task) => {
+                setEditingTask(task);
+                setAddTaskOpen(true);
+              }}
+            />
+          </div>
+        )}
+        {activeTab === "settings" && (
+          <ProjectSettings
+            project={project}
+            client={client}
+            isPrivate={isPrivate}
+            onEditProject={() => setEditProjectOpen(true)}
+            onPrivacyChange={handlePrivacyChange}
+            onUpdateProject={updateProject}
+          />
+        )}
       </main>
 
       <AddTaskModal
@@ -247,300 +327,351 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
         editingTask={editingTask}
       />
       <EditProjectModal open={editProjectOpen} onClose={() => setEditProjectOpen(false)} project={project} />
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Delete project?"
+        description={`"${project.name}" and all of its tasks will be deleted. Time already logged is kept but no longer linked to a project. This can't be undone.`}
+        pending={isDeleting}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={async () => {
+          setIsDeleting(true);
+          try {
+            await deleteProject(project.id);
+            onBack();
+          } catch (err) {
+            notify({
+              title: "Couldn't delete project",
+              description: err instanceof Error ? err.message : `"${project.name}" is still here.`,
+              tone: "error",
+            });
+            setDeleteOpen(false);
+          } finally {
+            setIsDeleting(false);
+          }
+        }}
+      />
     </div>
   );
-}
-
-interface TabContentProps {
-  activeTab: TabId;
-  project: Project;
-  client?: Client;
-  tasks: Task[];
-  ownerName: string;
-  isPrivate: boolean;
-  newTag: string;
-  onNewTagChange: (tag: string) => void;
-  onAddTag: () => void;
-  onAddTask: () => void;
-  onEditTask: (task: Task) => void;
-  onEditProject: () => void;
-  onPrivacyChange: (isPrivate: boolean) => void;
-  onUpdateProject: (id: string, patch: Partial<Omit<Project, "id">>) => Promise<void>;
-}
-
-function TabContent(props: TabContentProps) {
-  if (props.activeTab === "overview") {
-    return <ProjectOverview {...props} />;
-  }
-
-  if (props.activeTab === "tasks") {
-    return (
-      <div className="page-pad h-full overflow-y-auto">
-        <div className="mb-lg flex flex-wrap items-center justify-between gap-sm">
-          <h2 className="text-lg font-semibold text-text-primary">Tasks ({props.tasks.length})</h2>
-          <Button size="sm" className="ml-auto" onClick={props.onAddTask}>
-            <Plus size={14} />
-            Add Task
-          </Button>
-        </div>
-        <TaskList tasks={props.tasks} onAddTask={() => props.onAddTask()} onEditTask={props.onEditTask} />
-      </div>
-    );
-  }
-
-  if (props.activeTab === "board") {
-    return (
-      <div className="page-pad h-full overflow-y-auto">
-        <div className="mb-lg flex flex-wrap items-center justify-between gap-sm">
-          <h2 className="text-lg font-semibold text-text-primary">Board ({props.tasks.length})</h2>
-          <Button size="sm" className="ml-auto" onClick={props.onAddTask}>
-            <Plus size={14} />
-            Add Task
-          </Button>
-        </div>
-        <KanbanBoard tasks={props.tasks} onAddTask={props.onAddTask} onEditTask={props.onEditTask} />
-      </div>
-    );
-  }
-
-  return null;
 }
 
 function ProjectOverview({
   project,
   client,
   tasks,
-  ownerName,
-  isPrivate,
-  newTag,
-  onNewTagChange,
-  onAddTag,
   onAddTask,
-  onEditProject,
-  onPrivacyChange,
+  onOpenTasks,
   onUpdateProject,
-}: TabContentProps) {
+}: {
+  project: Project;
+  client?: Client;
+  tasks: Task[];
+  onAddTask: () => void;
+  onOpenTasks: () => void;
+  onUpdateProject: (id: string, patch: Partial<Omit<Project, "id">>) => Promise<void>;
+}) {
   const sessions = useApp((s) => s.sessions);
-  const status = project.status ?? "active";
+  const confirmedSessions = sessions.filter(
+    (session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed"
+  );
+  const summary = summarizeProjectBilled(confirmedSessions, project, client);
+  const trackedSeconds = summary.billedSeconds + summary.unbilledSeconds;
+  const billableSeconds = summary.billedBillableSeconds + summary.unbilledBillableSeconds;
+  const earnedCents = summary.billedEarningsCents + summary.unbilledEarningsCents;
+  const rate = resolveHourlyRate(project, client);
+  const budgetHealth =
+    project.budget && project.budget > 0
+      ? lifetimeBudgetHealth({
+          budgetDollars: project.budget,
+          earnedCents,
+          dollarsPerHour: rate.dollarsPerHour,
+        })
+      : null;
   const doneCount = tasks.filter((task) => task.status === "done").length;
-  const doingCount = tasks.filter((task) => task.status === "doing").length;
-  const todoCount = tasks.filter((task) => task.status === "todo").length;
-  const totalEstimate = tasks.reduce((sum, task) => sum + (task.estimateMinutes ?? 0), 0);
-  const completion = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
-  const projectConfirmedSessions = sessions.filter((session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed");
-  const projectDraftSessions = sessions.filter((session) => session.projectId === project.id && session.state === "draft");
-  const projectLoggedSeconds = projectConfirmedSessions.reduce((sum, session) => sum + session.durationSeconds, 0);
-  const workLogStatus = projectDraftSessions.length > 0
-    ? "Needs review"
-    : projectConfirmedSessions.length > 0
-      ? "Report-ready"
-      : "No work yet";
-  const workLogDetail = projectDraftSessions.length > 0
-    ? `${projectDraftSessions.length} draft${projectDraftSessions.length === 1 ? "" : "s"} not in reports`
-    : projectConfirmedSessions.length > 0
-      ? "all sessions confirmed"
-      : "start a focus session";
-  const nextTasks = [...tasks]
+  const openTasks = tasks
     .filter((task) => task.status !== "done")
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
-    .slice(0, 5);
-  const billedLabel = formatBilledThroughLabel(project.billedThrough);
+    .slice(0, 6);
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="page-pad grid gap-lg xl:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="flex flex-col gap-lg">
-          <div className="overflow-hidden rounded-lg border border-border-subtle bg-surface-raised">
-            <div className="flex items-start justify-between gap-lg border-b border-border-subtle p-xl">
-              <div className="min-w-0 space-y-md">
-                <div className="flex flex-wrap items-center gap-sm">
-                  <ProjectMark project={project} size={28} />
-                  <Badge variant={STATUS_BADGE_VARIANT[status]}>{STATUS_LABELS[status]}</Badge>
-                  <Badge variant={project.billable ? "success" : "raised"}>
-                    {project.billable ? "Billable" : "Internal"}
-                  </Badge>
-                  {billedLabel && <Badge variant="accent">{billedLabel}</Badge>}
-                  <Badge variant="raised">{isPrivate ? "Private" : "Shared"}</Badge>
-                </div>
-                <div>
-                  <h2 className="text-[28px] font-semibold leading-tight text-text-primary">{project.name}</h2>
-                  <p className="mt-sm max-w-3xl text-sm leading-relaxed text-text-secondary">
-                    {project.description || "No description yet. Add context, scope, or handoff notes for this project."}
-                  </p>
-                </div>
+      <div className="page-pad flex flex-col gap-lg">
+        {project.description && (
+          <p className="max-w-3xl text-[14px] leading-relaxed text-text-secondary">{project.description}</p>
+        )}
+
+        <div className="grid gap-md sm:grid-cols-2 xl:grid-cols-4">
+          <Stat
+            layout="label-first"
+            label="Tracked"
+            value={trackedSeconds > 0 ? formatDuration(trackedSeconds) : "0m"}
+            hint={`${confirmedSessions.length} confirmed ${confirmedSessions.length === 1 ? "session" : "sessions"}`}
+          />
+          <Stat
+            layout="label-first"
+            label="Billable"
+            value={billableSeconds > 0 ? formatDuration(billableSeconds) : "0m"}
+            hint={project.billable ? "Billable time on this project" : "Internal project"}
+          />
+          <Stat
+            layout="label-first"
+            label="Unbilled"
+            value={
+              summary.unbilledEarningsCents > 0
+                ? formatCurrency(summary.unbilledEarningsCents)
+                : summary.unbilledBillableSeconds > 0
+                  ? formatDuration(summary.unbilledBillableSeconds)
+                  : "—"
+            }
+            hint={
+              summary.unbilledBillableSeconds > 0
+                ? `${formatDuration(summary.unbilledBillableSeconds)} ready to invoice`
+                : "Nothing waiting to invoice"
+            }
+          />
+          <Stat
+            layout="label-first"
+            label="Earned"
+            value={rate.dollarsPerHour > 0 ? formatCurrency(earnedCents) : "No rate"}
+            hint={
+              rate.dollarsPerHour > 0
+                ? formatHourlyRate(rate.dollarsPerHour)
+                : "Set a rate in Settings"
+            }
+          />
+        </div>
+
+        {budgetHealth && (
+          <section className={panelClass({ padding: "lg", className: "flex flex-col gap-md" })}>
+            <div className="flex flex-wrap items-end justify-between gap-md">
+              <div>
+                <p className={ui.eyebrow}>Budget</p>
+                <p className="mt-1 text-[15px] font-semibold text-text-primary">
+                  {formatCurrency(Math.round(budgetHealth.spentDollars * 100))} of{" "}
+                  {formatCurrency(Math.round(budgetHealth.budgetDollars * 100))}
+                </p>
               </div>
-              <Button variant="secondary" size="sm" onClick={onEditProject}>
-                <PencilSimple size={14} />
-                Edit details
+              <p className="text-[13px] tabular-nums text-text-secondary">
+                {budgetHealth.remainingDollars < 0
+                  ? `${formatCurrency(Math.round(Math.abs(budgetHealth.remainingDollars) * 100))} over`
+                  : `${formatCurrency(Math.round(budgetHealth.remainingDollars * 100))} left`}
+                {" · "}
+                {Math.round(budgetHealth.usedPct)}%
+              </p>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-surface-mid">
+              <div
+                className={cn("h-full rounded-full", budgetBarClass(budgetHealth.status))}
+                style={{ width: `${Math.min(100, budgetHealth.usedPct)}%` }}
+              />
+            </div>
+          </section>
+        )}
+
+        <section className={panelClass({ padding: "lg" })}>
+          <h2 className="mb-lg text-sm font-semibold text-text-primary">Billing</h2>
+          <BilledThroughSection
+            project={project}
+            client={client}
+            sessions={confirmedSessions}
+            onSave={(billedThrough) => onUpdateProject(project.id, { billedThrough })}
+          />
+        </section>
+
+        <section className={panelClass({ padding: "lg" })}>
+          <div className="mb-lg flex flex-wrap items-center justify-between gap-md">
+            <div>
+              <h2 className="text-sm font-semibold text-text-primary">Open tasks</h2>
+              <p className="mt-0.5 text-[12px] text-text-muted">
+                {doneCount} of {tasks.length} done
+              </p>
+            </div>
+            <div className="flex items-center gap-sm">
+              <Button variant="secondary" size="sm" onClick={onOpenTasks}>
+                View all
               </Button>
-            </div>
-
-            <div className="grid gap-px bg-border-subtle md:grid-cols-5">
-              <Metric icon={<CheckCircle size={17} />} label="Progress" value={`${completion}%`} detail={`${doneCount} of ${tasks.length} done`} />
-              <Metric icon={<Clock size={17} />} label="Active work" value={`${doingCount}`} detail={`${todoCount} waiting`} />
-              <Metric icon={<Target size={17} />} label="Estimate" value={formatMinutes(totalEstimate)} detail={totalEstimate ? "planned effort" : "not estimated"} />
-              <Metric icon={<FolderOpen size={17} />} label="Work log" value={workLogStatus} detail={workLogDetail} />
-              <Metric icon={<CalendarBlank size={17} />} label="Timeline" value={formatDateRange(project.startDate, project.endDate)} detail={project.endDate ? "target date set" : "no end date"} />
-            </div>
-          </div>
-
-          <Panel title="Billed through">
-            <BilledThroughSection
-              project={project}
-              client={client}
-              sessions={projectConfirmedSessions}
-              onSave={(billedThrough) => onUpdateProject(project.id, { billedThrough })}
-            />
-          </Panel>
-
-          <div className="grid gap-lg lg:grid-cols-[minmax(0,1fr)_300px]">
-            <Panel title="Workload">
-              <div className="space-y-lg">
-                <ProgressRow label="To do" count={todoCount} total={tasks.length} tone="bg-text-faint" />
-                <ProgressRow label="Doing" count={doingCount} total={tasks.length} tone="bg-accent" />
-                <ProgressRow label="Done" count={doneCount} total={tasks.length} tone="bg-success" />
-              </div>
-            </Panel>
-
-            <BillingPanel
-              project={project}
-              client={client}
-              sessions={projectConfirmedSessions}
-              loggedSeconds={projectLoggedSeconds}
-              onUpdateProject={onUpdateProject}
-            />
-          </div>
-
-          <Panel
-            title="Next tasks"
-            action={
-              <Button variant="secondary" size="sm" onClick={onAddTask}>
+              <Button size="sm" onClick={onAddTask}>
                 <Plus size={14} />
                 Add task
               </Button>
-            }
-          >
-            {nextTasks.length ? (
-              <div className="divide-y divide-border-subtle">
-                {nextTasks.map((task) => (
-                  <div key={task.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-md first:pt-0 last:pb-0 sm:gap-md">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-text-primary">{task.title}</p>
-                      <p className="text-xs text-text-muted">{task.estimateMinutes ? `${task.estimateMinutes}m estimate` : "No estimate"}</p>
-                    </div>
-                    <Badge variant={TASK_STATUS_BADGE_VARIANT[task.status]}>{TASK_STATUS_LABELS[task.status]}</Badge>
-                    <span className="text-right text-xs capitalize text-text-muted">{task.urgency}</span>
+            </div>
+          </div>
+          {openTasks.length ? (
+            <div className="divide-y divide-border-subtle">
+              {openTasks.map((task) => (
+                <div key={task.id} className="flex items-center justify-between gap-md py-md first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-text-primary">{task.title}</p>
+                    <p className="text-xs text-text-muted">
+                      {task.estimateMinutes ? `${task.estimateMinutes}m estimate` : "No estimate"}
+                    </p>
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-lg border border-dashed border-border bg-canvas p-xl text-center">
-                <p className="text-sm font-medium text-text-primary">No open tasks</p>
-                <p className="mt-xs text-xs text-text-muted">Create the first task for this project.</p>
-              </div>
-            )}
-          </Panel>
+                  <Badge variant={task.status === "doing" ? "accent" : "raised"}>
+                    {task.status === "doing" ? "Doing" : "To do"}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed border-border bg-canvas p-xl text-center">
+              <p className="text-sm font-medium text-text-primary">No open tasks</p>
+              <p className="mt-xs text-xs text-text-muted">Create the first task for this project.</p>
+            </div>
+          )}
         </section>
-
-        <aside className="flex flex-col gap-lg">
-          <Panel title="Project details">
-            <div className="grid gap-md">
-              <DetailRow icon={<User size={15} />} label="Owner" value={ownerName} />
-              <DetailRow icon={<FolderOpen size={15} />} label="Project ID" value={project.id.slice(0, 8)} />
-              <DetailRow icon={<CalendarBlank size={15} />} label="Created" value={formatDate(project.createdAt)} />
-              <DetailRow icon={<Archive size={15} />} label="Archived" value={project.archivedAt ? formatDate(project.archivedAt) : "No"} />
-            </div>
-          </Panel>
-
-          <Panel title="Visibility">
-            <div className="grid grid-cols-2 gap-sm">
-              <button
-                onClick={() => onPrivacyChange(true)}
-                className={cn(
-                  "flex items-center justify-center gap-xs rounded-md border px-sm py-sm text-xs font-medium transition-colors",
-                  isPrivate
-                    ? "border-accent bg-accent text-[var(--on-accent)]"
-                    : "border-border-subtle text-text-secondary hover:bg-surface-mid hover:text-text-primary"
-                )}
-              >
-                <Lock size={12} />
-                Private
-              </button>
-              <button
-                onClick={() => onPrivacyChange(false)}
-                className={cn(
-                  "flex items-center justify-center gap-xs rounded-md border px-sm py-sm text-xs font-medium transition-colors",
-                  !isPrivate
-                    ? "border-accent bg-accent text-[var(--on-accent)]"
-                    : "border-border-subtle text-text-secondary hover:bg-surface-mid hover:text-text-primary"
-                )}
-              >
-                <LockOpen size={12} />
-                Shared
-              </button>
-            </div>
-          </Panel>
-
-          <Panel title="Tags">
-            <div className="flex flex-wrap gap-sm">
-              {(project.tags ?? []).filter((tag) => tag !== "public").length ? (
-                (project.tags ?? [])
-                  .filter((tag) => tag !== "public")
-                  .map((tag) => (
-                    <Badge key={tag} variant="raised">
-                      <Tag size={11} />
-                      {tag}
-                    </Badge>
-                  ))
-              ) : (
-                <p className="text-sm text-text-muted">No tags yet.</p>
-              )}
-            </div>
-            <div className="mt-md flex gap-sm">
-              <input
-                value={newTag}
-                onChange={(event) => onNewTagChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") onAddTag();
-                }}
-                placeholder="Add tag"
-                className="h-9 min-w-0 flex-1 rounded-md border border-border-subtle bg-canvas px-sm text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-              />
-              <Button variant="secondary" size="sm" onClick={onAddTag}>
-                Add
-              </Button>
-            </div>
-          </Panel>
-
-          <Panel title="Description">
-            <textarea
-              placeholder="Add description..."
-              className="min-h-[112px] w-full resize-none rounded-md border border-border-subtle bg-canvas px-sm py-sm text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-              defaultValue={project.description || ""}
-              onBlur={(event) => onUpdateProject(project.id, { description: event.currentTarget.value })}
-            />
-          </Panel>
-        </aside>
       </div>
     </div>
   );
 }
 
-/**
- * Effective rate, earnings to date, and inline rate editing. The rate lives
- * here so a project's billing can be corrected without opening the edit modal.
- */
-function BillingPanel({
+function ProjectSettings({
+  project,
+  client,
+  isPrivate,
+  onEditProject,
+  onPrivacyChange,
+  onUpdateProject,
+}: {
+  project: Project;
+  client?: Client;
+  isPrivate: boolean;
+  onEditProject: () => void;
+  onPrivacyChange: (isPrivate: boolean) => void;
+  onUpdateProject: (id: string, patch: Partial<Omit<Project, "id">>) => Promise<void>;
+}) {
+  const sessions = useApp((s) => s.sessions);
+  const confirmedSessions = sessions.filter(
+    (session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed"
+  );
+  const [newTag, setNewTag] = useState("");
+  const visibleTags = (project.tags ?? []).filter((tag) => tag !== "public");
+
+  const handleAddTag = async () => {
+    const trimmed = newTag.trim();
+    if (!trimmed) return;
+    const currentTags = project.tags ?? [];
+    if (!currentTags.includes(trimmed)) {
+      await onUpdateProject(project.id, { tags: [...currentTags, trimmed] });
+    }
+    setNewTag("");
+  };
+
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="page-pad mx-auto flex w-full max-w-[760px] flex-col gap-lg">
+        <section className={panelClass({ padding: "lg" })}>
+          <div className="mb-md flex items-center justify-between gap-md">
+            <h2 className="text-sm font-semibold text-text-primary">Project</h2>
+            <Button variant="secondary" size="sm" onClick={onEditProject}>
+              <PencilSimple size={13} />
+              Edit details
+            </Button>
+          </div>
+          <PropertyRow label="Client" value={client?.name ?? "No client"} />
+          <PropertyRow label="Status" value={STATUS_LABELS[project.status ?? "active"]} />
+          <PropertyRow label="Type" value={project.billable ? "Billable" : "Internal"} />
+          <PropertyRow
+            label="Budget"
+            value={project.budget ? formatCurrency(Math.round(project.budget * 100)) : "Not set"}
+          />
+          <PropertyRow label="Timeline" value={formatDateRange(project.startDate, project.endDate)} />
+          <PropertyRow label="Created" value={formatDate(project.createdAt)} />
+        </section>
+
+        <section className={panelClass({ padding: "lg" })}>
+          <h2 className="mb-md text-sm font-semibold text-text-primary">Rate</h2>
+          <RateEditor
+            project={project}
+            client={client}
+            sessions={confirmedSessions}
+            onUpdateProject={onUpdateProject}
+          />
+        </section>
+
+        <section className={panelClass({ padding: "lg" })}>
+          <h2 className="mb-md text-sm font-semibold text-text-primary">Description</h2>
+          <textarea
+            placeholder="Add context, scope, or handoff notes"
+            className="min-h-[112px] w-full resize-none rounded-md border border-border-subtle bg-canvas px-sm py-sm text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+            defaultValue={project.description || ""}
+            onBlur={(event) => onUpdateProject(project.id, { description: event.currentTarget.value })}
+          />
+        </section>
+
+        <section className={panelClass({ padding: "lg" })}>
+          <h2 className="mb-md text-sm font-semibold text-text-primary">Visibility</h2>
+          <div className="grid max-w-[280px] grid-cols-2 gap-sm">
+            <button
+              type="button"
+              onClick={() => onPrivacyChange(true)}
+              className={cn(
+                "flex items-center justify-center gap-xs rounded-md border px-sm py-sm text-xs font-medium transition-colors duration-fast",
+                isPrivate
+                  ? "border-accent bg-accent text-[var(--on-accent)]"
+                  : "border-border-subtle text-text-secondary hover:bg-surface-mid hover:text-text-primary"
+              )}
+            >
+              <Lock size={12} />
+              Private
+            </button>
+            <button
+              type="button"
+              onClick={() => onPrivacyChange(false)}
+              className={cn(
+                "flex items-center justify-center gap-xs rounded-md border px-sm py-sm text-xs font-medium transition-colors duration-fast",
+                !isPrivate
+                  ? "border-accent bg-accent text-[var(--on-accent)]"
+                  : "border-border-subtle text-text-secondary hover:bg-surface-mid hover:text-text-primary"
+              )}
+            >
+              <LockOpen size={12} />
+              Shared
+            </button>
+          </div>
+        </section>
+
+        <section className={panelClass({ padding: "lg" })}>
+          <h2 className="mb-md text-sm font-semibold text-text-primary">Tags</h2>
+          <div className="flex flex-wrap gap-sm">
+            {visibleTags.length ? (
+              visibleTags.map((tag) => (
+                <Badge key={tag} variant="raised">
+                  <Tag size={11} />
+                  {tag}
+                </Badge>
+              ))
+            ) : (
+              <p className="text-sm text-text-muted">No tags yet.</p>
+            )}
+          </div>
+          <div className="mt-md flex gap-sm">
+            <input
+              value={newTag}
+              onChange={(event) => setNewTag(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void handleAddTag();
+              }}
+              placeholder="Add tag"
+              className="h-9 min-w-0 flex-1 rounded-md border border-border-subtle bg-canvas px-sm text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+            />
+            <Button variant="secondary" size="sm" onClick={() => void handleAddTag()}>
+              Add
+            </Button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function RateEditor({
   project,
   client,
   sessions,
-  loggedSeconds,
   onUpdateProject,
 }: {
   project: Project;
   client?: Client;
   sessions: Session[];
-  loggedSeconds: number;
   onUpdateProject: (id: string, patch: Partial<Omit<Project, "id">>) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
@@ -554,14 +685,6 @@ function BillingPanel({
     0
   );
   const earnedCents = earningsCents(billableSeconds, rate.dollarsPerHour);
-  const budgetHealth =
-    project.budget && project.budget > 0
-      ? lifetimeBudgetHealth({
-          budgetDollars: project.budget,
-          earnedCents,
-          dollarsPerHour: rate.dollarsPerHour,
-        })
-      : null;
 
   const startEditing = () => {
     setDraft(project.hourlyRate != null && project.hourlyRate > 0 ? String(project.hourlyRate) : "");
@@ -586,243 +709,83 @@ function BillingPanel({
     }
   };
 
-  const sourceBadge =
+  const sourceLabel =
     rate.source === "project"
-      ? { label: "Project rate", variant: "accent" as const }
+      ? "Project rate"
       : rate.source === "client"
-        ? { label: `From ${client?.name ?? "client"}`, variant: "success" as const }
-        : { label: "Not set", variant: "raised" as const };
+        ? `From ${client?.name ?? "client"}`
+        : "Not set";
 
   return (
-    <Panel
-      title="Billing"
-      action={
-        !editing && (
+    <div className="flex flex-col gap-md">
+      {editing ? (
+        <div className="space-y-sm">
+          <div className="flex items-center gap-sm">
+            <span className="flex h-9 min-w-0 flex-1 items-center gap-1 rounded-md border border-border-subtle bg-surface-raised px-sm focus-within:border-accent">
+              <span className="text-sm text-text-muted">$</span>
+              <input
+                autoFocus
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                aria-label="Project hourly rate in dollars"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void save();
+                  if (event.key === "Escape") setEditing(false);
+                }}
+                placeholder={client?.hourlyRate ? String(client.hourlyRate) : "0.00"}
+                className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+              />
+              <span className="text-xs text-text-muted">/hr</span>
+            </span>
+            <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" onClick={() => void save()} loading={saving}>
+              {saving ? "Saving..." : "Save"}
+            </Button>
+          </div>
+          <p className={cn("text-xs", error ? "text-error" : "text-text-muted")}>
+            {error ??
+              (client?.hourlyRate
+                ? `Leave empty to inherit ${formatHourlyRate(client.hourlyRate)} from ${client.name}.`
+                : "Leave empty to remove the rate.")}
+          </p>
+        </div>
+      ) : (
+        <div className="flex items-end justify-between gap-md">
+          <div>
+            <p className="text-2xl font-semibold leading-none text-text-primary">
+              {rate.dollarsPerHour > 0 ? formatHourlyRate(rate.dollarsPerHour) : "Not set"}
+            </p>
+            <p className="mt-1 text-[12px] text-text-muted">
+              {sourceLabel}
+              {rate.dollarsPerHour > 0 ? ` · ${formatCurrency(earnedCents)} earned` : ""}
+            </p>
+          </div>
           <Button variant="secondary" size="sm" onClick={startEditing}>
             <PencilSimple size={13} />
             {rate.source === "project" ? "Edit rate" : "Set rate"}
           </Button>
-        )
-      }
-    >
-      <div className="space-y-lg">
-        <div className="rounded-md border border-border-subtle bg-canvas p-md">
-          {editing ? (
-            <div className="space-y-sm">
-              <p className="text-xs text-text-muted">Project hourly rate</p>
-              <div className="flex items-center gap-sm">
-                <span className="flex h-9 min-w-0 flex-1 items-center gap-1 rounded-md border border-border-subtle bg-surface-raised px-sm focus-within:border-accent">
-                  <span className="text-sm text-text-muted">$</span>
-                  <input
-                    autoFocus
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    inputMode="decimal"
-                    aria-label="Project hourly rate in dollars"
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") save();
-                      if (event.key === "Escape") setEditing(false);
-                    }}
-                    placeholder={
-                      client?.hourlyRate ? String(client.hourlyRate) : "0.00"
-                    }
-                    className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
-                  />
-                  <span className="text-xs text-text-muted">/hr</span>
-                </span>
-                <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
-                  Cancel
-                </Button>
-                <Button size="sm" onClick={save} loading={saving}>
-                  {saving ? "Saving..." : "Save"}
-                </Button>
-              </div>
-              <p className={cn("text-xs", error ? "text-error" : "text-text-muted")}>
-                {error ??
-                  (client?.hourlyRate
-                    ? `Leave empty to inherit ${formatHourlyRate(client.hourlyRate)} from ${client.name}.`
-                    : "Leave empty to remove the rate.")}
-              </p>
-            </div>
-          ) : (
-            <div className="flex items-end justify-between gap-md">
-              <div className="min-w-0">
-                <p className="text-xs text-text-muted">Effective rate</p>
-                <p className="mt-xs text-2xl font-semibold leading-none text-text-primary">
-                  {rate.dollarsPerHour > 0 ? formatHourlyRate(rate.dollarsPerHour) : "Not set"}
-                </p>
-              </div>
-              <Badge variant={sourceBadge.variant}>{sourceBadge.label}</Badge>
-            </div>
-          )}
         </div>
-
-        <div className="grid gap-md">
-          <DetailRow icon={<Briefcase size={15} />} label="Client" value={client?.name ?? "No client assigned"} />
-          <DetailRow
-            icon={<Clock size={15} />}
-            label="Billable time"
-            value={`${formatDuration(billableSeconds)} of ${formatDuration(loggedSeconds)} logged`}
-          />
-          <DetailRow
-            icon={<CurrencyDollar size={15} />}
-            label="Earned so far"
-            value={
-              rate.dollarsPerHour > 0
-                ? formatCurrency(earnedCents / 100)
-                : "Add a rate to see earnings"
-            }
-          />
-          <DetailRow
-            icon={<Target size={15} />}
-            label="Budget"
-            value={project.budget ? formatCurrency(project.budget) : "Not set"}
-          />
-        </div>
-
-        {budgetHealth && (
-          <div className="space-y-sm rounded-md border border-border-subtle bg-canvas p-md">
-            <p className="text-xs font-medium text-text-muted">Lifetime budget</p>
-            <div className="grid grid-cols-2 gap-md">
-              <BudgetStat label="Spent" value={formatCurrency(budgetHealth.spentDollars)} />
-              <BudgetStat label="Used" value={`${budgetHealth.usedPct.toFixed(0)}%`} />
-              <BudgetStat
-                label="Remaining"
-                value={
-                  budgetHealth.remainingDollars < 0
-                    ? `${formatCurrency(Math.abs(budgetHealth.remainingDollars))} over`
-                    : formatCurrency(budgetHealth.remainingDollars)
-                }
-              />
-              <BudgetStat
-                label="Hours left"
-                value={
-                  budgetHealth.hoursLeft == null
-                    ? "Add a rate"
-                    : formatHoursLeft(budgetHealth.hoursLeft)
-                }
-              />
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-surface-mid">
-              <div
-                className={cn("h-full rounded-full", budgetBarClass(budgetHealth.status))}
-                style={{ width: `${Math.min(100, budgetHealth.usedPct)}%` }}
-              />
-            </div>
-            {budgetHealth.status === "warning" && (
-              <p className="text-xs text-warning">Approaching budget</p>
-            )}
-            {budgetHealth.status === "over" && (
-              <p className="text-xs text-error">Over budget</p>
-            )}
-          </div>
-        )}
-
-        {!project.billable && (
-          <p className="text-xs text-text-muted">
-            This project is marked internal, so new sessions default to non-billable.
-          </p>
-        )}
-      </div>
-    </Panel>
-  );
-}
-
-function Panel({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-lg border border-border-subtle bg-surface-raised p-lg">
-      <div className="mb-lg flex items-center justify-between gap-md">
-        <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Metric({
-  icon,
-  label,
-  value,
-  detail,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  detail: string;
-}) {
-  return (
-    <div className="bg-surface-raised p-lg">
-      <div className="mb-md flex h-8 w-8 items-center justify-center rounded-md bg-accent/10 text-accent">{icon}</div>
-      <p className="text-xs font-medium text-text-muted">{label}</p>
-      <p className="mt-xs text-xl font-semibold text-text-primary">{value}</p>
-      <p className="mt-xs text-xs text-text-muted">{detail}</p>
-    </div>
-  );
-}
-
-function ProgressRow({
-  label,
-  count,
-  total,
-  tone,
-}: {
-  label: string;
-  count: number;
-  total: number;
-  tone: string;
-}) {
-  const width = total ? Math.max(4, Math.round((count / total) * 100)) : 0;
-  return (
-    <div className="space-y-sm">
-      <div className="flex items-center justify-between text-sm">
-        <span className="font-medium text-text-primary">{label}</span>
-        <span className="text-text-muted">{count}</span>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-surface-mid">
-        <div className={cn("h-full rounded-full transition-[width] duration-slower ease-out-soft", tone)} style={{ width: `${width}%` }} />
-      </div>
-    </div>
-  );
-}
-
-function BudgetStat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0">
-      <p className="text-xs text-text-muted">{label}</p>
-      <p className="truncate text-sm font-medium text-text-primary" title={value}>
-        {value}
-      </p>
-    </div>
-  );
-}
-
-function formatHoursLeft(hours: number) {
-  if (hours <= 0) return "0h";
-  return formatDuration(Math.round(hours * 3600));
-}
-
-function DetailRow({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
-  return (
-    <div className="flex items-start gap-sm">
-      <span className="mt-0.5 text-text-muted">{icon}</span>
-      <div className="min-w-0">
-        <p className="text-xs text-text-muted">{label}</p>
-        <p className="truncate text-sm font-medium text-text-primary" title={value}>
-          {value}
+      )}
+      {!project.billable && (
+        <p className="text-xs text-text-muted">
+          This project is marked internal, so new sessions default to non-billable.
         </p>
-      </div>
+      )}
+    </div>
+  );
+}
+
+function PropertyRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-md border-b border-border-subtle py-md last:border-b-0">
+      <p className="text-[13px] text-text-muted">{label}</p>
+      <p className="truncate text-[13px] font-medium text-text-primary">{value}</p>
     </div>
   );
 }
@@ -838,21 +801,6 @@ function formatDate(timestamp?: number) {
 
 function formatDateRange(startDate?: number, endDate?: number) {
   if (!startDate && !endDate) return "Not set";
-  if (startDate && endDate) return `${formatDate(startDate)} - ${formatDate(endDate)}`;
+  if (startDate && endDate) return `${formatDate(startDate)} – ${formatDate(endDate)}`;
   return startDate ? `Starts ${formatDate(startDate)}` : `Due ${formatDate(endDate)}`;
-}
-
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(value);
-}
-
-function formatMinutes(minutes: number) {
-  if (!minutes) return "0m";
-  const hours = Math.floor(minutes / 60);
-  const mins = minutes % 60;
-  return hours ? `${hours}h${mins ? ` ${mins}m` : ""}` : `${mins}m`;
 }
