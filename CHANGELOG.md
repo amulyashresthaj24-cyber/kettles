@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [1.1.11] - 2026-12-21
+
+Projects, Report, and Invoices now share one billing picture, and the sidebar is grouped by the day's work.
+
+### Added
+
+- **Projects home.** `/projects` is a client-grouped table with client, rate, tracked time, unbilled, and budget. Search covers project and client names. Filters cover client, missing rate, and archived. A billable project needs a client; an internal project can stay without one.
+- **Project overview and settings.** Overview shows tracked, billable, unbilled, earned, budget, billed-through, and open tasks. Settings holds client, rate, budget, description, visibility, and tags.
+- **Report billing review.** Report shows unbilled hours and unbilled earnings for the selected period. The Projects tab can switch to a Clients table. Missing rates and older unbilled time get owner-only warnings. PDF and Excel owner exports include the same unbilled totals.
+
+### Changed
+
+- **Sidebar.** Navigation is grouped into Today (Tasks, Timer, Reminders), Plan (Calendar, Projects, Dashboard), and Review (Report, Invoices, Drafts). Settings stays in the footer. The current section stays highlighted on nested routes such as `/projects/view`.
+- **Invoice drafts.** Opening Invoices with `?client=` for a client who has no unbilled time leaves the draft unselected and hides Copy draft and Mark billed until another client is picked.
+
 ## [1.1.10] - 2026-12-20
 
 The timer runs from task selection through pause and finish, and settings use the same denser layout.
