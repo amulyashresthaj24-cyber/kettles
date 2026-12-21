@@ -5,6 +5,7 @@ import {
   describeInvoiceLedger,
   formatInvoiceText,
   invoiceMailto,
+  selectInvoiceDraft,
 } from "./invoice";
 import type { Client, Project, Session } from "./types";
 
@@ -199,5 +200,27 @@ describe("buildInvoiceLedger", () => {
     expect(ledger.totalEarningsCents).toBe(10000);
     expect(text).toContain("non-billable, not charged");
     expect(text).toContain("$100.00");
+  });
+});
+
+describe("selectInvoiceDraft", () => {
+  const drafts = [{ id: "c2" }, { id: "c1" }];
+
+  it("opens the first draft when no client is requested", () => {
+    expect(selectInvoiceDraft(drafts, null)?.id).toBe("c2");
+    expect(selectInvoiceDraft(drafts, undefined)?.id).toBe("c2");
+  });
+
+  it("opens the requested client when that draft exists", () => {
+    expect(selectInvoiceDraft(drafts, "c1")?.id).toBe("c1");
+  });
+
+  it("does not fall back to another client when the requested draft is missing", () => {
+    expect(selectInvoiceDraft(drafts, "c-missing")).toBeNull();
+  });
+
+  it("returns null when there are no drafts", () => {
+    expect(selectInvoiceDraft([], null)).toBeNull();
+    expect(selectInvoiceDraft([], "c1")).toBeNull();
   });
 });

@@ -218,6 +218,20 @@ export function buildInvoiceLedger(
   };
 }
 
+/**
+ * Open the requested client's draft. A missing request stays unselected so
+ * Copy draft and Mark billed cannot land on another client.
+ */
+export function selectInvoiceDraft<T extends { id: string }>(
+  drafts: readonly T[],
+  preferredId: string | null | undefined
+): T | null {
+  if (preferredId) {
+    return drafts.find((draft) => draft.id === preferredId) ?? null;
+  }
+  return drafts[0] ?? null;
+}
+
 function formatDay(ms: number): string {
   return new Date(ms).toLocaleDateString("en-US", {
     month: "short",
