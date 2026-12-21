@@ -24,7 +24,7 @@ import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
 import { getMonthRange, getWeekRange, getYearRange } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
-import { buildReportData, UNTAGGED } from "@/lib/report/data";
+import { buildReportData, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
 import type { ReportFilterState } from "@/components/report/ReportFilterBar";
 import { ReportFilterBar } from "@/components/report/ReportFilterBar";
@@ -32,6 +32,7 @@ import { KpiCard } from "@/components/report/KpiCard";
 import { Skeleton, SkeletonRows } from "@/components/ui/skeleton";
 import { ReportCard, ReportEmptyState } from "@/components/report/ReportCard";
 import { ProjectsTable } from "@/components/report/ProjectsTable";
+import { ClientsTable } from "@/components/report/ClientsTable";
 import { TimeLogTable } from "@/components/report/TimeLogTable";
 import { ExportDialog } from "@/components/report/ExportDialog";
 import { ShareReportDialog } from "@/components/report/ShareReportDialog";
@@ -91,6 +92,7 @@ export default function ReportPage() {
   const [timeLogSort, setTimeLogSort] = useState<TimeLogSort>("date_desc");
   const [sliceBy, setSliceBy] = useState<"projects" | "clients">("projects");
   const [groupByClient, setGroupByClient] = useState(false);
+  const [breakdownBy, setBreakdownBy] = useState<"projects" | "clients">("projects");
   const [exportOpen, setExportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [addLogOpen, setAddLogOpen] = useState(false);
@@ -160,6 +162,11 @@ export default function ReportPage() {
   const data = useMemo(
     () => buildReportData(source, reportFilters, timeLogSort),
     [source, reportFilters, timeLogSort]
+  );
+
+  const olderUnbilled = useMemo(
+    () => summarizeOlderUnbilled(source, reportFilters),
+    [source, reportFilters]
   );
 
   useEffect(() => {
@@ -237,6 +244,27 @@ export default function ReportPage() {
 
   const handleShare = () => setShareOpen(true);
 
+  const invoiceHref = filters.clientId
+    ? `/invoices?client=${encodeURIComponent(filters.clientId)}`
+    : "/invoices";
+
+  const reviewUnbilled = () => {
+    setFilters((f) => ({ ...f, billed: "unbilled" }));
+    setActiveTab("logs");
+  };
+
+  const openProjectLogs = (projectId: string) => {
+    if (!projectId || projectId === "_none") return;
+    setFilters((f) => ({ ...f, projectId }));
+    setActiveTab("logs");
+  };
+
+  const openClientLogs = (clientId: string) => {
+    if (!clientId || clientId === "_none") return;
+    setFilters((f) => ({ ...f, clientId }));
+    setActiveTab("logs");
+  };
+
   const getInternalFilterUrl = () => {
     const params = new URLSearchParams();
     params.set("mode", filters.periodMode);
@@ -258,8 +286,13 @@ export default function ReportPage() {
           title="Reports"
           action={
             <>
+              {initialLoadComplete && totals.unbilledSeconds > 0 && (
+                <Button size="sm" variant="secondary" className="gap-1.5" onClick={reviewUnbilled}>
+                  Review unbilled
+                </Button>
+              )}
               <Button asChild size="sm" variant="secondary" className="gap-1.5">
-                <Link href="/invoices">
+                <Link href={invoiceHref}>
                   <Receipt size={14} />
                   Invoice
                 </Link>
@@ -326,7 +359,7 @@ export default function ReportPage() {
         {/* ── OVERVIEW ─────────────────────────────────────────────────────── */}
         {activeTab === "overview" && (
           <>
-            <div className={cn("grid grid-cols-2 gap-3", totals.agentSeconds > 0 ? "md:grid-cols-6" : "md:grid-cols-5")}>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <KpiCard
                 icon={<Clock size={14} className="text-text-faint" />}
                 label="Total Hours"
@@ -344,10 +377,27 @@ export default function ReportPage() {
                 icon={<TrendUp size={14} className="text-accent" />}
                 label="Earnings"
                 value={totals.earningsCents > 0 ? formatCurrency(totals.earningsCents) : "–"}
+                sub={earningsSubtitle(totals.earningsCents, totals.billableSeconds, filters.billed)}
+              />
+              <KpiCard
+                icon={<Receipt size={14} className="text-accent" />}
+                label="Unbilled"
+                value={totals.unbilledEarningsCents > 0 ? formatCurrency(totals.unbilledEarningsCents) : "–"}
                 sub={
-                  totals.earningsCents > 0
-                    ? `${formatDuration(totals.billableSeconds)} billed`
-                    : "Set hourly rate on project or client"
+                  totals.unbilledSeconds > 0
+                    ? `${formatDuration(totals.unbilledSeconds)} still open`
+                    : "Nothing open in this period"
+                }
+                highlight={totals.unbilledEarningsCents > 0}
+              />
+              <KpiCard
+                icon={<Clock size={14} className="text-text-faint" />}
+                label="Unbilled Hours"
+                value={totals.unbilledSeconds > 0 ? formatDuration(totals.unbilledSeconds) : "–"}
+                sub={
+                  totals.unbilledBillableSeconds > 0
+                    ? `${formatDuration(totals.unbilledBillableSeconds)} billable`
+                    : "No open billable time"
                 }
               />
               <KpiCard
@@ -373,6 +423,40 @@ export default function ReportPage() {
                 />
               )}
             </div>
+
+            {totals.missingRateProjects.length > 0 && (
+              <div
+                className="flex flex-col gap-2 rounded-xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                style={{ background: "var(--surface)", border: "1px solid var(--border-subtle)" }}
+                role="status"
+              >
+                <p className="text-[13px] text-text-secondary">
+                  {totals.missingRateProjects.length === 1
+                    ? `${totals.missingRateProjects[0].name} has billable time and no hourly rate.`
+                    : `${totals.missingRateProjects.length} projects have billable time and no hourly rate.`}
+                </p>
+                <Button asChild size="sm" variant="secondary">
+                  <Link href="/projects">Set rates</Link>
+                </Button>
+              </div>
+            )}
+
+            {olderUnbilled.sessionCount > 0 && (
+              <div
+                className="flex flex-col gap-2 rounded-xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                style={{ background: "var(--surface)", border: "1px solid var(--border-subtle)" }}
+                role="status"
+              >
+                <p className="text-[13px] text-text-secondary">
+                  {formatDuration(olderUnbilled.seconds)} unbilled
+                  {olderUnbilled.earningsCents > 0 ? ` · ${formatCurrency(olderUnbilled.earningsCents)}` : ""}
+                  {" "}ended before this period. Invoice drafts include all open time, not only this range.
+                </p>
+                <Button asChild size="sm" variant="secondary">
+                  <Link href={invoiceHref}>Open invoices</Link>
+                </Button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_320px]">
               <ReportCard title={`Tracked time by ${data.seriesUnit}`}>
@@ -411,9 +495,11 @@ export default function ReportPage() {
                     const color = analog ? getProjectColor(p.color, true) : p.color;
                     const pct = totals.totalSeconds > 0 ? (p.seconds / totals.totalSeconds) * 100 : 0;
                     return (
-                      <div
+                      <button
                         key={p.id}
-                        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 md:grid md:grid-cols-[minmax(0,1fr)_240px_110px_110px] md:px-5"
+                        type="button"
+                        onClick={() => openProjectLogs(p.id)}
+                        className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 text-left hover:bg-surface-mid transition-colors md:grid md:grid-cols-[minmax(0,1fr)_240px_110px_110px] md:px-5"
                         style={{ borderBottom: "1px solid var(--border-subtle)" }}
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-none">
@@ -440,7 +526,7 @@ export default function ReportPage() {
                             </span>
                           )}
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -452,24 +538,62 @@ export default function ReportPage() {
         {/* ── PROJECTS ─────────────────────────────────────────────────────── */}
         {activeTab === "projects" && (
           <ReportCard
-            title="Project and task breakdown"
+            title={breakdownBy === "clients" ? "Client breakdown" : "Project and task breakdown"}
             action={
-              <button
-                aria-pressed={groupByClient}
-                onClick={() => setGroupByClient((g) => !g)}
-                className={cn(
-                  "px-2.5 py-1 rounded-md border text-[12px] transition-colors",
-                  groupByClient
-                    ? "border-accent bg-accent-dim text-text-primary font-medium"
-                    : "border-border-subtle bg-surface-mid/40 text-text-secondary hover:text-text-primary"
+              <div className="flex items-center gap-2">
+                <button
+                  aria-pressed={breakdownBy === "projects"}
+                  onClick={() => setBreakdownBy("projects")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md border text-[12px] transition-colors",
+                    breakdownBy === "projects"
+                      ? "border-accent bg-accent-dim text-text-primary font-medium"
+                      : "border-border-subtle bg-surface-mid/40 text-text-secondary hover:text-text-primary"
+                  )}
+                >
+                  Projects
+                </button>
+                <button
+                  aria-pressed={breakdownBy === "clients"}
+                  onClick={() => setBreakdownBy("clients")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md border text-[12px] transition-colors",
+                    breakdownBy === "clients"
+                      ? "border-accent bg-accent-dim text-text-primary font-medium"
+                      : "border-border-subtle bg-surface-mid/40 text-text-secondary hover:text-text-primary"
+                  )}
+                >
+                  Clients
+                </button>
+                {breakdownBy === "projects" && (
+                  <button
+                    aria-pressed={groupByClient}
+                    onClick={() => setGroupByClient((g) => !g)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-md border text-[12px] transition-colors",
+                      groupByClient
+                        ? "border-accent bg-accent-dim text-text-primary font-medium"
+                        : "border-border-subtle bg-surface-mid/40 text-text-secondary hover:text-text-primary"
+                    )}
+                  >
+                    Group by client
+                  </button>
                 )}
-              >
-                Group by client
-              </button>
+              </div>
             }
             flush
           >
-            <ProjectsTable projects={data.projects} totals={totals} groupByClient={groupByClient} />
+            {breakdownBy === "clients" ? (
+              <ClientsTable clients={data.clients} totals={totals} onOpenClient={openClientLogs} />
+            ) : (
+              <ProjectsTable
+                projects={data.projects}
+                totals={totals}
+                groupByClient={groupByClient}
+                showUnbilled
+                onOpenProject={openProjectLogs}
+              />
+            )}
           </ReportCard>
         )}
 
@@ -659,6 +783,7 @@ export default function ReportPage() {
                 totalSeconds={totals.totalSeconds}
                 totalEarningsCents={totals.earningsCents}
                 groupByDay={timeLogSort !== "dur_desc"}
+                showNotes
                 onEdit={(log) => {
                   setEditingLog(log);
                   setAddLogOpen(true);
@@ -695,6 +820,17 @@ export default function ReportPage() {
 }
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
+
+function earningsSubtitle(
+  earningsCents: number,
+  billableSeconds: number,
+  billed: "all" | "billed" | "unbilled"
+) {
+  if (earningsCents <= 0) return "Set hourly rate on project or client";
+  if (billed === "billed") return `${formatDuration(billableSeconds)} billed`;
+  if (billed === "unbilled") return `${formatDuration(billableSeconds)} unbilled`;
+  return `${formatDuration(billableSeconds)} billable`;
+}
 
 function LegendDot({ color, label, faded }: { color: string; label: string; faded?: boolean }) {
   const analog = useAnalog();

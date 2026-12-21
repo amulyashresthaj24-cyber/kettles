@@ -207,6 +207,12 @@ export interface ReportTotals {
   agentPct: number;
   /** Sessions that had any agent activity. */
   agentSessionCount: number;
+  /** Confirmed time in this result that is still open for invoicing. */
+  unbilledSeconds: number;
+  unbilledBillableSeconds: number;
+  unbilledEarningsCents: number;
+  /** Billable projects in this result with no project or client rate. */
+  missingRateProjects: { id: string; name: string }[];
 }
 
 export function computeTotals(rows: EnrichedSession[]): ReportTotals {
@@ -215,8 +221,12 @@ export function computeTotals(rows: EnrichedSession[]): ReportTotals {
   let earningsCents = 0;
   let agentSeconds = 0;
   let agentSessionCount = 0;
+  let unbilledSeconds = 0;
+  let unbilledBillableSeconds = 0;
+  let unbilledEarningsCents = 0;
   const days = new Set<string>();
   const doneTasks = new Set<string>();
+  const missingRate = new Map<string, string>();
 
   for (const r of rows) {
     totalSeconds += r.seconds;
@@ -226,6 +236,15 @@ export function computeTotals(rows: EnrichedSession[]): ReportTotals {
     if (r.agentSeconds > 0) agentSessionCount += 1;
     days.add(new Date(r.endedAt).toDateString());
     if (r.task?.status === "done") doneTasks.add(r.task.id);
+    if (!r.billed) {
+      unbilledSeconds += r.seconds;
+      if (r.billable) unbilledBillableSeconds += r.seconds;
+      unbilledEarningsCents += r.earningsCents;
+    }
+    if (r.billable && r.hourlyRate <= 0) {
+      const id = r.project?.id ?? "_none";
+      missingRate.set(id, r.project?.name ?? "Without project");
+    }
   }
 
   const sessionCount = rows.length;
@@ -245,7 +264,46 @@ export function computeTotals(rows: EnrichedSession[]): ReportTotals {
     soloSeconds: Math.max(0, totalSeconds - agentSeconds),
     agentPct: totalSeconds > 0 ? (agentSeconds / totalSeconds) * 100 : 0,
     agentSessionCount,
+    unbilledSeconds,
+    unbilledBillableSeconds,
+    unbilledEarningsCents,
+    missingRateProjects: Array.from(missingRate, ([id, name]) => ({ id, name })),
   };
+}
+
+export interface OlderUnbilledSummary {
+  sessionCount: number;
+  seconds: number;
+  earningsCents: number;
+}
+
+/**
+ * Unbilled confirmed time that ended before this report range.
+ * Invoice drafts stay all-time, so this is the hours a period view can hide.
+ */
+export function summarizeOlderUnbilled(
+  src: ReportSource,
+  filters: ReportFilters
+): OlderUnbilledSummary {
+  const endMs = filters.range.start.getTime() - 1;
+  if (endMs < 0) return { sessionCount: 0, seconds: 0, earningsCents: 0 };
+  const rows = selectSessions(src, {
+    ...filters,
+    billed: "unbilled",
+    range: {
+      start: new Date(0),
+      end: new Date(endMs),
+      label: "",
+      key: "",
+    },
+  });
+  let seconds = 0;
+  let earningsCents = 0;
+  for (const r of rows) {
+    seconds += r.seconds;
+    earningsCents += r.earningsCents;
+  }
+  return { sessionCount: rows.length, seconds, earningsCents };
 }
 
 // ─── Rollups ─────────────────────────────────────────────────────────────────
@@ -271,6 +329,9 @@ export interface ProjectRollup {
   seconds: number;
   billableSeconds: number;
   earningsCents: number;
+  unbilledSeconds: number;
+  unbilledBillableSeconds: number;
+  unbilledEarningsCents: number;
   sessionCount: number;
   tasksCompleted: number;
   /** Time with an AI agent running on this project (M3). */
@@ -301,6 +362,9 @@ export function rollupByProject(rows: EnrichedSession[]): ProjectRollup[] {
         seconds: 0,
         billableSeconds: 0,
         earningsCents: 0,
+        unbilledSeconds: 0,
+        unbilledBillableSeconds: 0,
+        unbilledEarningsCents: 0,
         sessionCount: 0,
         tasksCompleted: 0,
         agentSeconds: 0,
@@ -316,6 +380,11 @@ export function rollupByProject(rows: EnrichedSession[]): ProjectRollup[] {
     entry.seconds += r.seconds;
     if (r.billable) entry.billableSeconds += r.seconds;
     entry.earningsCents += r.earningsCents;
+    if (!r.billed) {
+      entry.unbilledSeconds += r.seconds;
+      if (r.billable) entry.unbilledBillableSeconds += r.seconds;
+      entry.unbilledEarningsCents += r.earningsCents;
+    }
     entry.agentSeconds += r.agentSeconds;
     entry.sessionCount += 1;
     if (r.task?.status === "done") entry._done.add(r.task.id);
@@ -368,6 +437,9 @@ export interface ClientRollup {
   seconds: number;
   billableSeconds: number;
   earningsCents: number;
+  unbilledSeconds: number;
+  unbilledBillableSeconds: number;
+  unbilledEarningsCents: number;
   sessionCount: number;
 }
 
@@ -384,6 +456,9 @@ export function rollupByClient(rows: EnrichedSession[]): ClientRollup[] {
         seconds: 0,
         billableSeconds: 0,
         earningsCents: 0,
+        unbilledSeconds: 0,
+        unbilledBillableSeconds: 0,
+        unbilledEarningsCents: 0,
         sessionCount: 0,
       };
       map.set(key, entry);
@@ -391,6 +466,11 @@ export function rollupByClient(rows: EnrichedSession[]): ClientRollup[] {
     entry.seconds += r.seconds;
     if (r.billable) entry.billableSeconds += r.seconds;
     entry.earningsCents += r.earningsCents;
+    if (!r.billed) {
+      entry.unbilledSeconds += r.seconds;
+      if (r.billable) entry.unbilledBillableSeconds += r.seconds;
+      entry.unbilledEarningsCents += r.earningsCents;
+    }
     entry.sessionCount += 1;
   }
   return Array.from(map.values()).sort((a, b) => {

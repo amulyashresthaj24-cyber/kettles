@@ -11,14 +11,25 @@ import { ReportEmptyState } from "./ReportCard";
 import { ProjectMark } from "@/components/ProjectMark";
 
 const GRID = "grid grid-cols-[minmax(0,1fr)_110px_70px_110px_90px_110px_130px] items-center";
+const GRID_UNBILLED = "grid grid-cols-[minmax(0,1fr)_90px_56px_90px_80px_100px_110px_110px] items-center";
 
 interface ProjectsTableProps {
   projects: ProjectRollup[];
   totals: ReportTotals;
   groupByClient?: boolean;
+  /** Owner report only. Public shares do not carry billed-through dates. */
+  showUnbilled?: boolean;
+  onOpenProject?: (projectId: string) => void;
 }
 
-export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTableProps) {
+export function ProjectsTable({
+  projects,
+  totals,
+  groupByClient,
+  showUnbilled = false,
+  onOpenProject,
+}: ProjectsTableProps) {
+  const grid = showUnbilled ? GRID_UNBILLED : GRID;
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
 
   const toggleRow = (id: string) => {
@@ -66,30 +77,47 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
             const isExpanded = expandedRows.has(proj.id);
             return (
               <div key={proj.id} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-                <button
-                  type="button"
-                  onClick={() => toggleRow(proj.id)}
-                  className="flex w-full flex-col gap-2 px-4 py-3 text-left"
-                >
+                <div className="flex w-full flex-col gap-2 px-4 py-3">
                   <div className="flex items-center gap-2 min-w-0">
-                    <CaretDown
-                      size={14}
-                      className={cn("shrink-0 text-text-faint transition-transform duration-base", isExpanded ? "rotate-0" : "-rotate-90")}
-                    />
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      aria-label={isExpanded ? `Collapse ${proj.name}` : `Expand ${proj.name}`}
+                      onClick={() => toggleRow(proj.id)}
+                      className="shrink-0"
+                    >
+                      <CaretDown
+                        size={14}
+                        className={cn("text-text-faint transition-transform duration-base", isExpanded ? "rotate-0" : "-rotate-90")}
+                      />
+                    </button>
                     <ProjectMark
                       project={{ name: proj.name, color: proj.color, icon: proj.icon, logoPath: proj.logoPath, logoUrl: proj.logoUrl }}
                       size={16}
                     />
-                    <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-text-primary">{proj.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => (onOpenProject ? onOpenProject(proj.id) : toggleRow(proj.id))}
+                      className="min-w-0 flex-1 truncate text-left text-[14px] font-medium text-text-primary"
+                    >
+                      {proj.name}
+                    </button>
                     <span className="shrink-0 text-[13px] tabular-nums text-text-secondary">{formatDuration(proj.seconds)}</span>
                   </div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 pl-6 text-[12px] text-text-muted">
                     <span>{pct}%</span>
                     <span>{proj.billableSeconds > 0 ? formatDuration(proj.billableSeconds) : "No billable"}</span>
+                    {showUnbilled && (
+                      <span>
+                        {proj.unbilledSeconds > 0
+                          ? `${formatDuration(proj.unbilledSeconds)} unbilled`
+                          : "Closed"}
+                      </span>
+                    )}
                     <span>{proj.hourlyRate > 0 ? formatHourlyRate(proj.hourlyRate) : "No rate"}</span>
                     <span>{proj.earningsCents > 0 ? formatCurrency(proj.earningsCents) : "–"}</span>
                   </div>
-                </button>
+                </div>
                 {isExpanded && proj.tasks.map((task) => (
                   <div key={task.id} className="flex items-center justify-between gap-3 px-4 py-2 pl-10" style={{ background: "var(--canvas)" }}>
                     <span className="min-w-0 truncate text-[13px] text-text-secondary">{task.title}</span>
@@ -111,13 +139,14 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
     </div>
     <div className="hidden flex-col md:flex">
       <div
-        className={cn(GRID, "px-5 py-2")}
+        className={cn(grid, "px-5 py-2")}
         style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--surface-mid)" }}
       >
         <HeaderCell>Project / Task</HeaderCell>
         <HeaderCell>Duration</HeaderCell>
         <HeaderCell>%</HeaderCell>
         <HeaderCell>Billable</HeaderCell>
+        {showUnbilled && <HeaderCell>Unbilled</HeaderCell>}
         <HeaderCell>Rate</HeaderCell>
         <HeaderCell>Earnings</HeaderCell>
         <HeaderCell>Budget (period)</HeaderCell>
@@ -142,19 +171,26 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
             const isExpanded = expandedRows.has(proj.id);
             return (
               <div key={proj.id}>
-                <button
-                  onClick={() => toggleRow(proj.id)}
-                  className={cn(GRID, "w-full px-5 py-3 hover:bg-surface-mid transition-colors text-left")}
+                <div
+                  className={cn(grid, "w-full px-5 py-3 hover:bg-surface-mid transition-colors text-left")}
                   style={{ borderBottom: "1px solid var(--border-subtle)" }}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <CaretDown
-                      size={14}
-                      className={cn(
-                        "text-text-faint transition-transform duration-base shrink-0",
-                        isExpanded ? "rotate-0" : "-rotate-90"
-                      )}
-                    />
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      aria-label={isExpanded ? `Collapse ${proj.name}` : `Expand ${proj.name}`}
+                      onClick={() => toggleRow(proj.id)}
+                      className="shrink-0"
+                    >
+                      <CaretDown
+                        size={14}
+                        className={cn(
+                          "text-text-faint transition-transform duration-base",
+                          isExpanded ? "rotate-0" : "-rotate-90"
+                        )}
+                      />
+                    </button>
                     <ProjectMark
                       project={{
                         name: proj.name,
@@ -165,7 +201,13 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
                       }}
                       size={16}
                     />
-                    <span className="text-[13px] font-medium text-text-primary truncate">{proj.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => (onOpenProject ? onOpenProject(proj.id) : toggleRow(proj.id))}
+                      className="text-[13px] font-medium text-text-primary truncate text-left"
+                    >
+                      {proj.name}
+                    </button>
                     <span className="text-[12px] text-text-faint shrink-0">({proj.tasks.length})</span>
                   </div>
                   <span className="text-[13px] tabular-nums text-text-secondary">{formatDuration(proj.seconds)}</span>
@@ -173,6 +215,16 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
                   <span className="text-[12px] text-text-muted tabular-nums">
                     {proj.billableSeconds > 0 ? formatDuration(proj.billableSeconds) : "–"}
                   </span>
+                  {showUnbilled && (
+                    <span className="text-[13px] tabular-nums text-text-secondary">
+                      {proj.unbilledSeconds > 0 ? formatDuration(proj.unbilledSeconds) : "–"}
+                      {proj.unbilledEarningsCents > 0 && (
+                        <span className="block text-[11px] text-text-faint">
+                          {formatCurrency(proj.unbilledEarningsCents)}
+                        </span>
+                      )}
+                    </span>
+                  )}
                   <span
                     className={cn(
                       "text-[12px] tabular-nums",
@@ -192,13 +244,13 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
                     {proj.earningsCents > 0 ? formatCurrency(proj.earningsCents) : "–"}
                   </span>
                   <BudgetCell budgetDollars={proj.budgetDollars} usedPct={proj.budgetUsedPct} />
-                </button>
+                </div>
 
                 {isExpanded &&
                   proj.tasks.map((task) => (
                     <div
                       key={task.id}
-                      className={cn(GRID, "px-5 py-2.5")}
+                      className={cn(grid, "px-5 py-2.5")}
                       style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--canvas)" }}
                     >
                       <div className="flex items-center gap-3 pl-8 min-w-0">
@@ -216,6 +268,7 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
                       <span className="text-[12px] text-text-muted tabular-nums">
                         {task.billableSeconds > 0 ? formatDuration(task.billableSeconds) : "–"}
                       </span>
+                      {showUnbilled && <span />}
                       <span />
                       <span className="text-[13px] tabular-nums text-text-muted">
                         {task.earningsCents > 0 ? formatCurrency(task.earningsCents) : "–"}
@@ -229,7 +282,7 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
         </div>
       ))}
 
-      <div className={cn(GRID, "px-5 py-3")} style={{ background: "var(--surface-mid)" }}>
+      <div className={cn(grid, "px-5 py-3")} style={{ background: "var(--surface-mid)" }}>
         <span className="text-[12px] uppercase tracking-[0.04em] font-semibold text-text-faint">Total</span>
         <span className="text-[13px] tabular-nums font-semibold text-text-primary">
           {formatDuration(totals.totalSeconds)}
@@ -238,6 +291,11 @@ export function ProjectsTable({ projects, totals, groupByClient }: ProjectsTable
         <span className="text-[13px] tabular-nums font-semibold text-text-primary">
           {totals.billableSeconds > 0 ? formatDuration(totals.billableSeconds) : "–"}
         </span>
+        {showUnbilled && (
+          <span className="text-[13px] tabular-nums font-semibold text-text-primary">
+            {totals.unbilledSeconds > 0 ? formatDuration(totals.unbilledSeconds) : "–"}
+          </span>
+        )}
         <span />
         <span className="text-[13px] tabular-nums font-semibold text-text-primary">
           {totals.earningsCents > 0 ? formatCurrency(totals.earningsCents) : "–"}

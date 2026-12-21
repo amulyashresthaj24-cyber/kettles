@@ -15,6 +15,8 @@ interface TimeLogTableProps {
   totalEarningsCents: number;
   /** Insert a subtotal header row whenever the day changes (only sensible for date sorts). */
   groupByDay?: boolean;
+  /** Session notes. Owner report shows them; public shares follow the share option. */
+  showNotes?: boolean;
   onEdit?: (log: TimeLogRow) => void;
 }
 
@@ -28,6 +30,7 @@ export function TimeLogTable({
   totalSeconds,
   totalEarningsCents,
   groupByDay,
+  showNotes = true,
   onEdit,
 }: TimeLogTableProps) {
   if (logs.length === 0) {
@@ -83,6 +86,9 @@ export function TimeLogTable({
                 <span className="min-w-0 text-[14px] font-medium text-text-primary">{log.taskTitle}</span>
                 <span className="shrink-0 text-[13px] font-medium tabular-nums text-text-primary">{formatDuration(log.seconds)}</span>
               </div>
+              {showNotes && log.description && (
+                <p className="text-[12px] text-text-muted line-clamp-2">{log.description}</p>
+              )}
               <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-text-muted">
                 <span>{log.projectName}</span>
                 <span>{log.clientName}</span>
@@ -157,22 +163,27 @@ export function TimeLogTable({
               style={{ borderBottom: "1px solid var(--border-subtle)" }}
               title={onEdit ? "Click to edit" : undefined}
             >
-              <div className="flex items-center gap-2.5 min-w-0 pr-3">
-                {log.taskStatus === "done" ? (
-                  <CheckCircle size={13} className="text-success shrink-0" />
-                ) : (
-                  <Circle size={13} className="text-text-faint shrink-0" />
-                )}
-                <span className="text-[13px] text-text-primary truncate">{log.taskTitle}</span>
-                {log.billable && (
-                  <span className="shrink-0 px-1.5 py-0.5 rounded-xs text-[10px] font-medium bg-[var(--completed-wash)] text-success">
-                    $
-                  </span>
-                )}
-                {log.billed && (
-                  <span className="shrink-0 px-1.5 py-0.5 rounded-xs text-[10px] font-medium bg-accent/[0.12] text-accent">
-                    Billed
-                  </span>
+              <div className="flex flex-col gap-0.5 min-w-0 pr-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {log.taskStatus === "done" ? (
+                    <CheckCircle size={13} className="text-success shrink-0" />
+                  ) : (
+                    <Circle size={13} className="text-text-faint shrink-0" />
+                  )}
+                  <span className="text-[13px] text-text-primary truncate">{log.taskTitle}</span>
+                  {log.billable && (
+                    <span className="shrink-0 px-1.5 py-0.5 rounded-xs text-[10px] font-medium bg-[var(--completed-wash)] text-success">
+                      $
+                    </span>
+                  )}
+                  {log.billed && (
+                    <span className="shrink-0 px-1.5 py-0.5 rounded-xs text-[10px] font-medium bg-accent/[0.12] text-accent">
+                      Billed
+                    </span>
+                  )}
+                </div>
+                {showNotes && log.description && (
+                  <p className="pl-[22px] text-[11px] text-text-muted truncate">{log.description}</p>
                 )}
               </div>
               <div className="flex items-center gap-1.5 min-w-0 pr-2">

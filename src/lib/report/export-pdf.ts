@@ -94,6 +94,7 @@ function drawKpiBlock(doc: jsPDF, data: ReportData, topY: number): number {
     ["Total time", formatDuration(t.totalSeconds) || "0m"],
     ["Billable time", formatDuration(t.billableSeconds) || "0m"],
     ["Earnings", formatCurrency(t.earningsCents)],
+    ["Unbilled", t.unbilledSeconds > 0 ? `${formatDuration(t.unbilledSeconds)} · ${formatCurrency(t.unbilledEarningsCents)}` : "—"],
     ["Active days", String(t.activeDays)],
     ["Avg daily", formatDuration(t.avgDailySeconds) || "0m"],
     ["Billable %", `${t.billablePct.toFixed(0)}%`],
