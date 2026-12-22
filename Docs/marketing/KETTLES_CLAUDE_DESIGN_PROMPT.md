@@ -230,4 +230,4 @@ Columns: Product · Resources · Company · Legal. Social row. "Made for focused
 Calm, plain-spoken, lightly playful. Tea/kettle words used sparingly as flavor (brew, steam, whistle, keep the kettle on, gone cold) — never gimmicky, never hustle-bro.
 
 ## DELIVERABLE
-One runnable artifact: the full responsive landing page (mobile → desktop), dark + soft-off-white sections, animated blue kettle, all 14 sections with the copy above, working scroll/hover effects, reduced-motion + AA accessibility. Polished and shippable.
+One runnable artifact: the full responsive landing page (mobile → desktop), dark + soft-off-white sections, animated blue kettle, all 14 sections with the copy above, working scroll/hover effects, reduced-motion + AA accessibility. Polished and shippable. Make visuals look better.
