@@ -5,6 +5,7 @@ import {
   NAV_GROUPS,
   allNavItems,
   mobileMoreGroups,
+  navGroups,
 } from "./nav-items";
 
 describe("nav items", () => {
@@ -41,5 +42,12 @@ describe("nav items", () => {
       ["Plan", ["/calendar", "/projects"]],
       ["Review", ["/invoices", "/drafts"]],
     ]);
+  });
+
+  it("adds Character under Today only while Game Mode is on", () => {
+    const today = (gameMode: boolean) => navGroups(gameMode)[0].items.map((item) => item.href);
+    expect(today(false)).toEqual(["/tasks", "/timer", "/reminders"]);
+    expect(today(true)).toEqual(["/tasks", "/timer", "/reminders", "/character"]);
+    expect(mobileMoreGroups(true)[0].items.map((item) => item.href)).toEqual(["/reminders", "/character"]);
   });
 });

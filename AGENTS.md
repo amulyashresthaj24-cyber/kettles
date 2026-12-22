@@ -13,6 +13,7 @@
 - **State:** Zustand via `src/lib/store-supabase.ts`
 - **Styling:** Tailwind CSS v3 + CSS variables in `src/app/globals.css`
 - **Icons:** `@phosphor-icons/react`, re-exported through `src/components/ui/icon.tsx`. Marketing-only icons live in `src/components/marketing/icons.ts` (icon.tsx ships on every page)
+- **Character rendering:** `pixi.js`, used only in `src/components/character/motion/`
 - **Tests:** Vitest, `environment: "node"`, `src/**/*.test.ts` and `supabase/functions/_shared/**/*.test.ts` only. **No jsdom — do not write component tests.**
 
 ## Key Files
@@ -34,6 +35,9 @@
 | `src/lib/invoice.ts`, `billed.ts` | Invoice drafts from unbilled time, billed-through cutoff. Pure modules |
 | `src/lib/browser-activity.ts`, `app-usage.ts` | Per-app and per-site activity during a session. Stays on the PC, never billed, exported or shared |
 | `src/lib/marketing-offer.ts` | Facts for the features and pricing pages. Free during beta — do not add a Kettles price |
+| `src/lib/rpg/` | Game Mode progression, rewards, catalog and wardrobe logic. Keep the catalog in sync with `supabase/functions/_shared/character-catalog.ts` (`catalog-sync.test.ts` checks it) |
+| `src/lib/store/slices/character.ts` | Game Mode state. Does nothing unless `preferences.gameModeEnabled`; a failed reward must never block a task or timer action |
+| `src/components/character/` | Character avatar, wardrobe and motion |
 | `src/lib/pet.ts`, `pet-context.ts` | Pet overlay state + moment selection |
 | `src/lib/mascot-custom.ts` | User-uploaded mascot — v1 contract, validation, generation prompt. Atlas lives in its own localStorage key, never in `preferences` |
 | `src/components/AppShell.tsx` | Root provider wrapper |
@@ -71,6 +75,8 @@
 /report             → time tracking analytics + export/share
 /invoices           → unbilled time grouped into a client invoice draft
 /calendar           → 7/14-day calendar view
+/character          → Game Mode wardrobe (nav entry only when Game Mode is on — `navGroups()`)
+/character/preview  → wardrobe preview, development only (404 in production)
 /settings           → grouped settings screens, opened with ?tab=
 /settings/google-calendar/callback → Google Calendar OAuth callback
 /share?token=       → public read-only shared report
@@ -86,6 +92,7 @@ useApp((s) => s.clients)        // Client[]
 useApp((s) => s.sessions)       // Session[]
 useApp((s) => s.activeSessionId)
 useApp((s) => s.agentRuns)      // Record<string, AgentSegment>
+useApp((s) => s.character)      // CharacterProfile | null (Game Mode)
 
 // CRUD — all async, all return promises
 addTask / updateTask / deleteTask / archiveTask / restoreTask / setTaskStatus
@@ -169,8 +176,8 @@ that the edge function **shallow**-merges: send complete arrays, not partial one
 
 ## Current State (December 2026)
 
-- Version 1.1.11. Web on Vercel, desktop shipped as a self-updating Windows installer
-- Edge functions live: `sessions`, `tasks`, `projects`, `clients`, `analytics`, `report-shares`, `google-calendar`
+- Version 1.1.12. Web on Vercel, desktop shipped as a self-updating Windows installer
+- Edge functions: `sessions`, `tasks`, `projects`, `clients`, `analytics`, `report-shares`, `google-calendar`, `character`. `character` is new with Game Mode — check that it and its migration are deployed before relying on them
 - Auth: email + Sign in with Google (PKCE, openid/email/profile only)
 - Google Calendar overlay is built and parked (off unless `NEXT_PUBLIC_GOOGLE_CALENDAR_ENABLED=true`) until brand verification
 - Desktop: tray, global shortcuts, notifications, idle detection + recovery, auto-update. "Mini mode" hides the main window and leaves the pet overlay on top — there is no separate mini-timer window
@@ -180,6 +187,7 @@ that the edge function **shallow**-merges: send complete arrays, not partial one
 - Invoices: client drafts built from unbilled confirmed time
 - Phone layout: the signed-in app works below 768px, with `MobileNav.tsx` for navigation
 - Browser activity: the desktop app records the open site during a timed session, locally only
+- Game Mode (opt-in, off by default): in progress. Its switch in Settings → Display is hidden in production builds until the `character` function and its migration are deployed. Progression, persistence, the store slice and the `/character` wardrobe exist. The store has shop, custom reward and reward toast actions, but no UI uses them yet
 - Theme: dark/light, persisted to localStorage. Preferences sync across devices
 - Legal: public Privacy Policy and Terms at `/legal/privacy` and `/legal/terms`
 

@@ -1,0 +1,962 @@
+{
+  "size": [
+    192,
+    208
+  ],
+  "origin": [
+    0,
+    0
+  ],
+  "reference": "public/pet/assets/spritesheet.webp",
+  "pose": "idle",
+  "row": 0,
+  "col": 0,
+  "note": "Standing idle 0 only. Preserve full frame padding. Back gear sits behind the mascot. Use bodyBase/base_clean.png for the equipment-free state. Clothing sits above the base, bottoms below tops and shoes over cuffs. The stock mascot itself has baked-in clothes and props. Draw hands in front of props. Rectangles are [left, top, width, height] in pixels.",
+  "assets": [
+    {
+      "slot": "bodyBase",
+      "id": "base_clean",
+      "rect": [
+        63,
+        13,
+        60,
+        191
+      ]
+    },
+    {
+      "slot": "headwear",
+      "id": "head_beanie",
+      "rect": [
+        63,
+        1,
+        69,
+        39
+      ]
+    },
+    {
+      "slot": "headwear",
+      "id": "head_cap",
+      "rect": [
+        53,
+        1,
+        77,
+        39
+      ]
+    },
+    {
+      "slot": "headwear",
+      "id": "head_headphones",
+      "rect": [
+        52,
+        3,
+        83,
+        54
+      ]
+    },
+    {
+      "slot": "headwear",
+      "id": "head_wizard",
+      "rect": [
+        53,
+        1,
+        89,
+        39
+      ]
+    },
+    {
+      "slot": "headwear",
+      "id": "head_crown",
+      "rect": [
+        68,
+        1,
+        57,
+        29
+      ]
+    },
+    {
+      "slot": "headwear",
+      "id": "head_beret",
+      "rect": [
+        60,
+        1,
+        70,
+        36
+      ]
+    },
+    {
+      "slot": "headwear",
+      "id": "head_bucket",
+      "rect": [
+        59,
+        1,
+        76,
+        38
+      ]
+    },
+    {
+      "slot": "headwear",
+      "id": "head_straw",
+      "rect": [
+        49,
+        1,
+        93,
+        40
+      ]
+    },
+    {
+      "slot": "headwear",
+      "id": "head_pilot",
+      "rect": [
+        62,
+        1,
+        69,
+        56
+      ]
+    },
+    {
+      "slot": "headwear",
+      "id": "head_bow",
+      "rect": [
+        101,
+        4,
+        30,
+        23
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_hoodie",
+      "rect": [
+        61,
+        63,
+        73,
+        67
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_sweater",
+      "rect": [
+        61,
+        63,
+        73,
+        66
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_apron",
+      "rect": [
+        61,
+        63,
+        73,
+        69
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_jacket",
+      "rect": [
+        61,
+        63,
+        73,
+        67
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_coat",
+      "rect": [
+        60,
+        63,
+        75,
+        72
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_tunic",
+      "rect": [
+        61,
+        63,
+        73,
+        68
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_varsity",
+      "rect": [
+        61,
+        63,
+        73,
+        67
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_sailor",
+      "rect": [
+        61,
+        63,
+        73,
+        67
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_rain",
+      "rect": [
+        61,
+        63,
+        73,
+        68
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_flannel",
+      "rect": [
+        61,
+        63,
+        73,
+        67
+      ]
+    },
+    {
+      "slot": "bottoms",
+      "id": "bot_trousers",
+      "rect": [
+        72,
+        113,
+        46,
+        66
+      ]
+    },
+    {
+      "slot": "bottoms",
+      "id": "bot_shorts",
+      "rect": [
+        71,
+        113,
+        47,
+        43
+      ]
+    },
+    {
+      "slot": "bottoms",
+      "id": "bot_overalls",
+      "rect": [
+        71,
+        113,
+        48,
+        66
+      ]
+    },
+    {
+      "slot": "bottoms",
+      "id": "bot_pleated",
+      "rect": [
+        67,
+        113,
+        55,
+        47
+      ]
+    },
+    {
+      "slot": "bottoms",
+      "id": "bot_cargo",
+      "rect": [
+        69,
+        113,
+        52,
+        66
+      ]
+    },
+    {
+      "slot": "bottoms",
+      "id": "bot_jeans",
+      "rect": [
+        71,
+        113,
+        48,
+        66
+      ]
+    },
+    {
+      "slot": "bottoms",
+      "id": "bot_track",
+      "rect": [
+        72,
+        113,
+        46,
+        66
+      ]
+    },
+    {
+      "slot": "bottoms",
+      "id": "bot_linen",
+      "rect": [
+        71,
+        113,
+        47,
+        66
+      ]
+    },
+    {
+      "slot": "bottoms",
+      "id": "bot_check",
+      "rect": [
+        71,
+        113,
+        48,
+        43
+      ]
+    },
+    {
+      "slot": "bottoms",
+      "id": "bot_boots",
+      "rect": [
+        72,
+        113,
+        46,
+        66
+      ]
+    },
+    {
+      "slot": "shoes",
+      "id": "shoe_court",
+      "rect": [
+        61,
+        177,
+        59,
+        26
+      ]
+    },
+    {
+      "slot": "shoes",
+      "id": "shoe_hiker",
+      "rect": [
+        61,
+        173,
+        59,
+        30
+      ]
+    },
+    {
+      "slot": "shoes",
+      "id": "shoe_loafer",
+      "rect": [
+        61,
+        178,
+        59,
+        25
+      ]
+    },
+    {
+      "slot": "shoes",
+      "id": "shoe_runner",
+      "rect": [
+        61,
+        177,
+        59,
+        26
+      ]
+    },
+    {
+      "slot": "shoes",
+      "id": "shoe_high",
+      "rect": [
+        61,
+        172,
+        59,
+        31
+      ]
+    },
+    {
+      "slot": "shoes",
+      "id": "shoe_slip",
+      "rect": [
+        61,
+        178,
+        59,
+        25
+      ]
+    },
+    {
+      "slot": "shoes",
+      "id": "shoe_rain",
+      "rect": [
+        61,
+        170,
+        59,
+        33
+      ]
+    },
+    {
+      "slot": "shoes",
+      "id": "shoe_oxford",
+      "rect": [
+        61,
+        177,
+        59,
+        26
+      ]
+    },
+    {
+      "slot": "shoes",
+      "id": "shoe_skate",
+      "rect": [
+        61,
+        176,
+        59,
+        27
+      ]
+    },
+    {
+      "slot": "shoes",
+      "id": "shoe_clog",
+      "rect": [
+        61,
+        178,
+        59,
+        25
+      ]
+    },
+    {
+      "slot": "eyewear",
+      "id": "eye_round",
+      "rect": [
+        73,
+        38,
+        33,
+        15
+      ]
+    },
+    {
+      "slot": "eyewear",
+      "id": "eye_frames",
+      "rect": [
+        73,
+        39,
+        34,
+        14
+      ]
+    },
+    {
+      "slot": "eyewear",
+      "id": "eye_visor",
+      "rect": [
+        72,
+        38,
+        36,
+        15
+      ]
+    },
+    {
+      "slot": "eyewear",
+      "id": "eye_monocle",
+      "rect": [
+        89,
+        38,
+        16,
+        24
+      ]
+    },
+    {
+      "slot": "eyewear",
+      "id": "eye_shades",
+      "rect": [
+        73,
+        39,
+        34,
+        14
+      ]
+    },
+    {
+      "slot": "eyewear",
+      "id": "eye_goggles",
+      "rect": [
+        72,
+        37,
+        37,
+        17
+      ]
+    },
+    {
+      "slot": "eyewear",
+      "id": "eye_star",
+      "rect": [
+        73,
+        37,
+        34,
+        17
+      ]
+    },
+    {
+      "slot": "eyewear",
+      "id": "eye_half",
+      "rect": [
+        73,
+        42,
+        34,
+        10
+      ]
+    },
+    {
+      "slot": "eyewear",
+      "id": "eye_cat",
+      "rect": [
+        72,
+        38,
+        36,
+        15
+      ]
+    },
+    {
+      "slot": "eyewear",
+      "id": "eye_patch",
+      "rect": [
+        75,
+        38,
+        33,
+        16
+      ]
+    },
+    {
+      "slot": "backAccessory",
+      "id": "back_pack",
+      "rect": [
+        96,
+        63,
+        53,
+        65
+      ]
+    },
+    {
+      "slot": "backAccessory",
+      "id": "back_cape",
+      "rect": [
+        47,
+        62,
+        103,
+        103
+      ]
+    },
+    {
+      "slot": "backAccessory",
+      "id": "back_steam",
+      "rect": [
+        49,
+        47,
+        103,
+        78
+      ]
+    },
+    {
+      "slot": "backAccessory",
+      "id": "back_guitar",
+      "rect": [
+        32,
+        40,
+        74,
+        103
+      ]
+    },
+    {
+      "slot": "backAccessory",
+      "id": "back_wings",
+      "rect": [
+        30,
+        62,
+        135,
+        76
+      ]
+    },
+    {
+      "slot": "backAccessory",
+      "id": "back_board",
+      "rect": [
+        93,
+        40,
+        49,
+        100
+      ]
+    },
+    {
+      "slot": "backAccessory",
+      "id": "back_scroll",
+      "rect": [
+        93,
+        47,
+        57,
+        91
+      ]
+    },
+    {
+      "slot": "backAccessory",
+      "id": "back_quiver",
+      "rect": [
+        99,
+        36,
+        57,
+        99
+      ]
+    },
+    {
+      "slot": "backAccessory",
+      "id": "back_satchel",
+      "rect": [
+        40,
+        72,
+        48,
+        72
+      ]
+    },
+    {
+      "slot": "backAccessory",
+      "id": "back_flag",
+      "rect": [
+        114,
+        33,
+        56,
+        105
+      ]
+    },
+    {
+      "slot": "heldItem",
+      "id": "held_mug",
+      "rect": [
+        111,
+        104,
+        28,
+        32
+      ]
+    },
+    {
+      "slot": "heldItem",
+      "id": "held_laptop",
+      "rect": [
+        93,
+        106,
+        40,
+        29
+      ]
+    },
+    {
+      "slot": "heldItem",
+      "id": "held_kettle",
+      "rect": [
+        98,
+        117,
+        37,
+        36
+      ]
+    },
+    {
+      "slot": "heldItem",
+      "id": "held_lantern",
+      "rect": [
+        105,
+        122,
+        22,
+        37
+      ]
+    },
+    {
+      "slot": "heldItem",
+      "id": "held_book",
+      "rect": [
+        94,
+        107,
+        36,
+        33
+      ]
+    },
+    {
+      "slot": "heldItem",
+      "id": "held_pencil",
+      "rect": [
+        104,
+        102,
+        24,
+        36
+      ]
+    },
+    {
+      "slot": "heldItem",
+      "id": "held_plant",
+      "rect": [
+        101,
+        99,
+        30,
+        36
+      ]
+    },
+    {
+      "slot": "heldItem",
+      "id": "held_camera",
+      "rect": [
+        103,
+        112,
+        30,
+        26
+      ]
+    },
+    {
+      "slot": "heldItem",
+      "id": "held_brush",
+      "rect": [
+        109,
+        101,
+        24,
+        36
+      ]
+    },
+    {
+      "slot": "heldItem",
+      "id": "held_mic",
+      "rect": [
+        109,
+        100,
+        24,
+        36
+      ]
+    },
+    {
+      "slot": "hairStyle",
+      "id": "hair_crop",
+      "rect": [
+        62,
+        4,
+        69,
+        56
+      ]
+    },
+    {
+      "slot": "hairStyle",
+      "id": "hair_swept",
+      "rect": [
+        63,
+        4,
+        69,
+        60
+      ]
+    },
+    {
+      "slot": "hairStyle",
+      "id": "hair_curly",
+      "rect": [
+        61,
+        2,
+        73,
+        62
+      ]
+    },
+    {
+      "slot": "hairStyle",
+      "id": "hair_bob",
+      "rect": [
+        61,
+        4,
+        70,
+        62
+      ]
+    },
+    {
+      "slot": "hairStyle",
+      "id": "hair_bun",
+      "rect": [
+        63,
+        1,
+        68,
+        58
+      ]
+    },
+    {
+      "slot": "hairStyle",
+      "id": "hair_spiky",
+      "rect": [
+        60,
+        2,
+        75,
+        58
+      ]
+    },
+    {
+      "slot": "hairStyle",
+      "id": "hair_braids",
+      "rect": [
+        61,
+        3,
+        69,
+        79
+      ]
+    },
+    {
+      "slot": "hairStyle",
+      "id": "hair_fade",
+      "rect": [
+        63,
+        4,
+        69,
+        57
+      ]
+    },
+    {
+      "slot": "hairStyle",
+      "id": "hair_shag",
+      "rect": [
+        60,
+        2,
+        73,
+        60
+      ]
+    },
+    {
+      "slot": "hairStyle",
+      "id": "hair_parted",
+      "rect": [
+        60,
+        4,
+        71,
+        56
+      ]
+    },
+    {
+      "slot": "companion",
+      "id": "comp_kettle",
+      "rect": [
+        132,
+        164,
+        42,
+        36
+      ]
+    },
+    {
+      "slot": "companion",
+      "id": "comp_cat",
+      "rect": [
+        135,
+        158,
+        37,
+        42
+      ]
+    },
+    {
+      "slot": "companion",
+      "id": "comp_wisp",
+      "rect": [
+        139,
+        148,
+        30,
+        43
+      ]
+    },
+    {
+      "slot": "companion",
+      "id": "comp_dog",
+      "rect": [
+        134,
+        157,
+        38,
+        44
+      ]
+    },
+    {
+      "slot": "companion",
+      "id": "comp_frog",
+      "rect": [
+        134,
+        169,
+        36,
+        32
+      ]
+    },
+    {
+      "slot": "companion",
+      "id": "comp_bot",
+      "rect": [
+        137,
+        157,
+        33,
+        44
+      ]
+    },
+    {
+      "slot": "companion",
+      "id": "comp_bee",
+      "rect": [
+        136,
+        151,
+        36,
+        39
+      ]
+    },
+    {
+      "slot": "companion",
+      "id": "comp_owl",
+      "rect": [
+        136,
+        158,
+        35,
+        43
+      ]
+    },
+    {
+      "slot": "companion",
+      "id": "comp_bunny",
+      "rect": [
+        138,
+        155,
+        34,
+        46
+      ]
+    },
+    {
+      "slot": "companion",
+      "id": "comp_fox",
+      "rect": [
+        131,
+        159,
+        43,
+        42
+      ]
+    },
+    {
+      "slot": "topOutfit",
+      "id": "top_studio",
+      "rect": [
+        61,
+        63,
+        73,
+        67
+      ]
+    }
+  ],
+  "anchors": {
+    "eyes": [
+      89,
+      45
+    ],
+    "neck": [
+      96,
+      67
+    ],
+    "waist": [
+      94,
+      117
+    ],
+    "palm": [
+      116,
+      129
+    ],
+    "sole": [
+      90,
+      203
+    ]
+  },
+  "start": {
+    "bodyBase": "base_clean"
+  }
+}

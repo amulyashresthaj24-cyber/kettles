@@ -1,0 +1,218 @@
+.study {
+  margin-inline: auto;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 386px;
+  gap: 22px;
+}
+.viewer { display: flex; flex-direction: column; min-width: 0; }
+.heading, .actions, .controls { display: flex; align-items: center; }
+.heading, .controls { justify-content: space-between; gap: 12px; }
+.heading { margin-bottom: 16px; flex-wrap: wrap; }
+.heading h1 { font-size: 24px; font-weight: 650; letter-spacing: -.035em; }
+.heading p { font-size: 14px; color: var(--text-muted); }
+.options, .options label { display: flex; align-items: center; gap: 10px; }
+.options { flex-wrap: wrap; }
+.options label { color: var(--text-secondary); font-size: 13px; }
+.options select {
+  padding: 0 8px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+.options select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.screen {
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  min-height: clamp(400px, 100dvh - 262px, 544px);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.screen canvas {
+  /* Warm key light and cooler shadow bands on the portrait and hands. */
+  --skin-light: color-mix(in srgb, var(--skin) 76%, var(--paper));
+  --skin-mid: color-mix(in srgb, var(--skin) 76%, var(--brass));
+  --skin-low: color-mix(in srgb, var(--skin) 64%, var(--pupil));
+  --skin-edge: color-mix(in srgb, var(--skin) 20%, var(--pupil));
+  --skin-pink: color-mix(in srgb, var(--skin) 66%, var(--coral));
+  --lip: color-mix(in srgb, var(--coral) 35%, var(--skin-edge));
+  --lip-light: rgb(254 142 123);
+  --pupil: rgb(40 24 31);
+  --iris: rgb(114 59 41);
+  --iris-light: rgb(184 105 52);
+  --hair-deep: rgb(19 17 28);
+  --hair-light: color-mix(in srgb, var(--hair) 84%, var(--paper));
+  --hair-shine: color-mix(in srgb, var(--hair) 65%, var(--paper));
+  --hair-auburn: color-mix(in srgb, var(--hair) 76%, var(--pupil));
+  --hair-copper: color-mix(in srgb, var(--hair) 50%, var(--gold));
+  --webbing: rgb(60 48 48);
+  /* Sprite pigments for the harbor, kept independent of the app theme. */
+  --sky-top: rgb(104 183 233);
+  --sky-base: rgb(202 234 244);
+  --foam: rgb(255 254 245);
+  --cloud-shadow: rgb(226 242 250);
+  --sea-mist: rgb(155 217 223);
+  --bay: rgb(81 156 196);
+  --lagoon: rgb(99 200 204);
+  --headland: rgb(105 172 178);
+  --port: rgb(57 91 123);
+  --coast: rgb(92 154 128);
+  --tile: rgb(223 104 71);
+  --rock: rgb(107 128 148);
+  --sand: rgb(251 219 166);
+  --board: rgb(239 198 146);
+  --grain: rgb(221 173 124);
+  --pier-edge: rgb(189 139 104);
+  --backdrop: var(--surface);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+.screen canvas[data-hair="ink"] {
+  --hair: rgb(36 30 41);
+  --hair-light: rgb(55 46 57);
+  --hair-shine: rgb(83 66 73);
+  --hair-auburn: rgb(110 47 54);
+  --hair-copper: rgb(188 73 60);
+}
+.screen canvas[data-tone="warm"], .swatches i[data-tone="warm"] {
+  --skin: rgb(255 210 172);
+  --skin-light: rgb(255 230 195);
+  --skin-mid: rgb(239 164 126);
+  --skin-low: rgb(195 112 87);
+  --skin-edge: rgb(86 48 52);
+  --skin-pink: rgb(246 147 125);
+  --lip: rgb(147 60 52);
+}
+.screen p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  text-align: center;
+  place-content: center;
+  padding: 16px;
+  color: var(--text-muted);
+}
+.controls {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.actions {
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  gap: 2px;
+}
+.actions button[aria-pressed=true]:not(:first-child) { font-weight: 600; }
+.panel {
+  align-self: start;
+  padding: 18px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.panel button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.panel .actions { background: var(--base); }
+.row, .tabs, .extras, .extras label, .swatches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.row { min-height: 22px; }
+.row strong { color: var(--text-primary); font-weight: 600; }
+.sets, .pieces {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  margin-block: 14px 10px;
+}
+.sets button, .pieces button {
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  min-height: 34px;
+  font-weight: 500;
+  font-size: 13px;
+}
+.sets button:hover, .pieces button:hover { border-color: var(--accent); }
+.sets [aria-pressed=true], .pieces [aria-pressed=true] {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.tabs { border-bottom: 1px solid var(--border-subtle); }
+.tabs button {
+  padding: 10px 2px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.tabs [aria-pressed=true] {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.pieces button { aspect-ratio: 1; display: grid; place-items: center; background: var(--base); }
+.pieces svg { width: 77%; height: 77%; }
+.remove { color: var(--accent-hover); font-weight: 600; font-size: 13px; }
+.swatches { margin-top: 10px; justify-content: flex-start; }
+.swatches span { width: 58px; font-size: 13px; }
+.swatches button { width: 36px; height: 36px; display: grid; place-items: center; }
+.swatches button:disabled { opacity: .45; cursor: default; }
+.swatches i {
+  display: block;
+  width: 25px;
+  height: 25px;
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+}
+.original { background: linear-gradient(135deg, transparent 46%, var(--text-muted) 47% 53%, transparent 54%); }
+.swatches [aria-pressed=true] i, .swatches button:enabled:hover i { outline: 2px solid var(--accent); outline-offset: 2px; }
+.appearance { margin-top: 16px; padding-top: 6px; border-top: 1px solid var(--border-subtle); }
+.extras { margin-top: 14px; flex-wrap: wrap; }
+.extras label { min-height: 30px; font-size: 13px; cursor: pointer; }
+.extras input { width: 15px; height: 15px; accent-color: var(--accent); }
+@media (max-width: 1090px) {
+  .layout { gap: 16px; grid-template-columns: minmax(0, 1fr) 354px; }
+  .controls { gap: 6px; justify-content: center; }
+  .controls button { padding-inline: 7px; }
+  .screen { min-height: 394px; }
+}
+@media (max-width: 860px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .study { max-width: 600px; }
+  .screen { min-height: 0; flex: none; height: clamp(264px, 43dvh, 440px); }
+  .panel { width: 100%; }
+  .pieces button { aspect-ratio: 1.12; max-height: 78px; width: 100%; }
+  .options { flex: 1; justify-content: space-between; }
+  .controls { justify-content: center; gap: 8px; }
+  .actions button { padding-inline: 9px; }
+  .heading p { font-size: 12px; }
+  .viewer { position: sticky; top: 0; z-index: 1; background: var(--base); padding-bottom: 6px; }
+  .controls { margin-top: 8px; }
+}
+@media (max-height: 680px) {
+  .viewer { position: static; }
+}
+@media (max-width: 440px) {
+  .panel { padding: 12px; }
+  .pieces, .sets { gap: 4px; }
+  .sets button, .extras label { font-size: 12px; }
+  .swatches { gap: 2px; }
+  .swatches span { width: 48px; }
+  .options label { gap: 6px; font-size: 12px; }
+  .options { gap: 4px; }
+  .options select { padding-inline: 3px; }
+  .screen { height: min(38dvh, 95vw); }
+  .heading h1 { font-size: 20px; }
+  .actions button { padding-inline: 6px; }
+}

@@ -19,7 +19,9 @@ import {
   SquaresFour,
   Sun,
   Timer,
+  User,
 } from "@/components/ui/icon";
+import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Modal } from "@/components/ui/modal";
@@ -33,6 +35,7 @@ const NAV_ICONS = {
   "/calendar": CalendarBlank,
   "/drafts": Archive,
   "/reminders": Bell,
+  "/character": User,
   "/projects": FolderOpen,
   "/report": ChartBar,
   "/invoices": Receipt,
@@ -46,12 +49,6 @@ const TABS = [
   { href: "/report", label: "Report", Icon: ChartBar },
 ] as const;
 
-const MORE_GROUPS = mobileMoreGroups();
-const MORE_ITEMS = [
-  ...MORE_GROUPS.flatMap((group) => group.items),
-  ...NAV_FOOTER_ITEMS,
-];
-
 export function MobileNav({
   onSearchClick,
   theme = "dark",
@@ -62,9 +59,12 @@ export function MobileNav({
   onToggleTheme?: () => void;
 }) {
   const pathname = usePathname() ?? "";
+  const gameMode = useApp((s) => !!s.preferences?.gameModeEnabled);
   const { user, signOut } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
-  const moreActive = MORE_ITEMS.some((item) => isNavItemActive(pathname, item.href));
+  const moreGroups = mobileMoreGroups(gameMode);
+  const moreItems = [...moreGroups.flatMap((group) => group.items), ...NAV_FOOTER_ITEMS];
+  const moreActive = moreItems.some((item) => isNavItemActive(pathname, item.href));
 
   return (
     <>
@@ -110,7 +110,7 @@ export function MobileNav({
 
       <Modal open={moreOpen} onClose={() => setMoreOpen(false)} variant="sheet" title="More">
         <div className="flex flex-col gap-3">
-          {MORE_GROUPS.map((group) => (
+          {moreGroups.map((group) => (
             <div key={group.id} className="flex flex-col gap-1">
               <p className="px-3 pb-0.5 text-[12px] font-medium text-text-faint">
                 {group.label}

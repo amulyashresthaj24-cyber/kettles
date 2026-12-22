@@ -7,6 +7,9 @@
  * `supabase/functions/_shared/character-catalog.ts` (asserted by catalog-sync.test.ts).
  */
 
+import { studioWardrobe } from "@/../supabase/functions/_shared/character-catalog";
+export { appearanceOptions } from "@/../supabase/functions/_shared/character-catalog";
+
 import type {
   Archetype,
   AttributeKey,
@@ -456,6 +459,7 @@ export const CHARACTER_CATALOG: readonly CatalogItem[] = [
     statBonus: { focus: 2, momentum: 1 },
   },
 
+  ...studioWardrobe,
   // Desktop Pet Skins (Hybrid link to public/pet/pet.js)
   {
     id: "skin_kettle_v2",
@@ -556,10 +560,11 @@ export const DEFAULT_EQUIPPED: EquippedLoadout = {
   background: "bg_studio",
   backAccessory: "back_none",
   bottoms: "bot_trousers",
-  topOutfit: "top_hoodie",
+  shoes: "shoe_court",
+  topOutfit: "top_studio",
   eyewear: "eye_round",
   headwear: "head_none",
-  heldItem: "held_mug",
+  heldItem: "held_book",
   companion: "comp_kettle",
   petSkin: "skin_kettle_v2",
 };
@@ -568,6 +573,7 @@ export const EQUIP_SLOTS: readonly EquipSlot[] = [
   "background",
   "backAccessory",
   "bottoms",
+  "shoes",
   "topOutfit",
   "eyewear",
   "headwear",

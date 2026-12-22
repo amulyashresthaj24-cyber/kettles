@@ -1,0 +1,75 @@
+/* Sprite pigments stay stable across studio lighting and map to two LCD inks. */
+.sprite {
+  --line: rgb(25 22 34);
+  --paper: rgb(255 250 230);
+  --chalk: rgb(206 219 224);
+  --slate: rgb(83 93 115);
+  --navy: rgb(44 49 69);
+  --blue: rgb(31 80 184);
+  --sky: rgb(92 159 245);
+  --gold: rgb(255 195 75);
+  --brass: rgb(177 100 46);
+  --berry: rgb(160 30 60);
+  --coral: rgb(242 89 77);
+  --pine: rgb(33 101 88);
+  --mint: rgb(107 203 157);
+  --lime: rgb(212 237 67);
+  --night: rgb(53 55 105);
+  --wood: rgb(217 151 99);
+  --skin: rgb(255 234 196);
+  --hair: rgb(34 29 32);
+  --hair-shadow: color-mix(in srgb, var(--hair) 66%, var(--line));
+  --shade: color-mix(in srgb, var(--skin) 70%, var(--brass));
+  --glint: color-mix(in srgb, var(--hair) 75%, var(--paper));
+  --wall: var(--surface-raised);
+  --grid: var(--border-subtle);
+  display: block;
+  flex: none;
+  shape-rendering: crispEdges;
+  stroke: var(--line);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  fill: var(--line);
+}
+
+.sprite[data-tone="fair"] { --skin: rgb(255 228 207); }
+.sprite[data-tone="tan"] { --skin: rgb(213 144 89); }
+.sprite[data-tone="umber"] { --skin: rgb(164 94 61); }
+.sprite[data-tone="deep"] { --skin: rgb(115 68 55); }
+.sprite[data-hair="ink"] { --hair: rgb(38 36 45); }
+.sprite[data-hair="copper"] { --hair: rgb(181 72 42); }
+.sprite[data-hair="sand"] { --hair: rgb(231 179 99); }
+.sprite[data-hair="cobalt"] { --hair: var(--blue); }
+.sprite[data-hair="silver"] { --hair: rgb(181 190 202); }
+.sprite[data-hair="plum"] { --hair: rgb(103 53 128); }
+.sprite[data-hair="rose"] { --hair: rgb(214 93 125); }
+.sprite[data-hair="forest"] { --hair: rgb(34 91 74); }
+.sprite[data-hair="auburn"] { --hair: rgb(121 44 33); }
+.sprite[data-tone="porcelain"] { --skin: rgb(255 240 224); }
+.sprite[data-tone="peach"] { --skin: rgb(246 184 140); }
+.sprite[data-tone="honey"] { --skin: rgb(232 164 98); }
+.sprite[data-tone="bronze"] { --skin: rgb(189 118 70); }
+.sprite[data-tone="sienna"] { --skin: rgb(138 76 48); }
+
+.sprite[data-lcd] {
+  --line: var(--lcd-ink);
+  --navy: var(--line);
+  --blue: var(--line);
+  --berry: var(--line);
+  --pine: var(--line);
+  --night: var(--line);
+  --brass: var(--line);
+  --slate: var(--line);
+  --hair: var(--line);
+  --paper: var(--lcd-screen);
+  --skin: var(--paper);
+  --glint: var(--paper);
+  --shade: var(--paper);
+  --chalk: var(--paper);
+  --gold: var(--paper);
+  --sky: var(--paper);
+  --mint: var(--paper);
+  --lime: var(--paper);
+  --wood: var(--paper);
+  --coral: var(--paper);
+}

@@ -10,6 +10,7 @@ supabase/functions/
     paging.ts      # fetchAllPages — list queries past the 1000-row max_rows cap
     throttle.ts    # MemoryThrottle — fallback for the report-share password limit
     *.test.ts      # run by `npm test` under Node
+    character-catalog.ts  # Game Mode items, prices and limits; shared with src/lib/rpg/
   projects/index.ts
   tasks/index.ts
   sessions/index.ts
@@ -17,6 +18,7 @@ supabase/functions/
   analytics/index.ts
   report-shares/index.ts    # owner CRUD + public POST /view (verify_jwt=false in supabase/config.toml)
   google-calendar/index.ts  # Google OAuth connection + read-only events
+  character/index.ts        # Game Mode profile, awards, purchases, custom rewards
 ```
 
 ## Pattern
@@ -50,6 +52,8 @@ serve(withCors(async (req) => {                 // 0. withCors sets the allowed 
 - Changes that must be atomic or idempotent go in a Postgres function called with `supabase.rpc()`
 - RLS enforced by Supabase — always filter by `user_id` anyway as defense-in-depth
 - `getServiceRoleClient()` skips RLS, so the `user_id` filter is the only protection there. Only `report-shares` and `google-calendar` use it
+- Changes that must be atomic or idempotent go in a Postgres function called with `supabase.rpc()`, as in `character` awards and purchases
+- `character-catalog.ts` is imported by the web app too: no Deno or URL imports in it. Prices, slots and levels must match `src/lib/rpg/catalog.ts` (`catalog-sync.test.ts` checks)
 - Deno runtime — use `https://deno.land/std@0.168.0/` imports, not npm. `supabase-js` comes from `esm.sh`, pinned in `_shared/supabase.ts`
 
 ## Secrets

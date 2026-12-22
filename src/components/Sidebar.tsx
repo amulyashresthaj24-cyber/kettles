@@ -15,7 +15,7 @@ import { BrandMark } from "./BrandMark";
 import { isDesktop, invoke } from "@/lib/desktop";
 import { useNotification } from "@/components/ui/notification";
 import { isNavItemActive } from "@/lib/nav";
-import { NAV_FOOTER_ITEMS, NAV_GROUPS } from "@/lib/nav-items";
+import { NAV_FOOTER_ITEMS, navGroups } from "@/lib/nav-items";
 
 function SidebarNavLink({
   href,
@@ -76,6 +76,7 @@ export default function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const gameMode = useApp((s) => !!s.preferences?.gameModeEnabled);
   const user = useApp((s) => s.user);
   const [desktopReady, setDesktopReady] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -182,7 +183,7 @@ export default function Sidebar({
         </div>
 
         <nav className="flex flex-col gap-3 px-1" aria-label="Main navigation">
-          {NAV_GROUPS.map((group) => (
+          {navGroups(gameMode).map((group) => (
             <div key={group.id} className="flex flex-col gap-px">
               <p className="px-2 pb-1 text-[12px] font-medium text-text-faint">{group.label}</p>
               {group.items.map((item) => (

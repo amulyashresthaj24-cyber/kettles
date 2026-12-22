@@ -7,6 +7,7 @@
  */
 
 import type { Urgency } from "../types";
+import type { appearanceOptions, WardrobeStyle } from "@/../supabase/functions/_shared/character-catalog";
 
 export type Archetype = "artisan" | "architect" | "alchemist" | "ranger";
 
@@ -16,6 +17,7 @@ export type ItemSlot =
   | "background"
   | "backAccessory"
   | "bottoms"
+  | "shoes"
   | "topOutfit"
   | "eyewear"
   | "headwear"
@@ -29,6 +31,7 @@ export type EquipSlot =
   | "background"
   | "backAccessory"
   | "bottoms"
+  | "shoes"
   | "topOutfit"
   | "eyewear"
   | "headwear"
@@ -55,12 +58,13 @@ export interface CatalogItem {
   mascotPresetId?: string;
 }
 
-export type SkinTone = "fair" | "warm" | "tan" | "umber" | "deep";
-export type HairStyle = "crop" | "swept" | "curly" | "bob" | "bun" | "spiky";
-export type HairColor = "ink" | "espresso" | "copper" | "sand" | "cobalt";
-export type Expression = "calm" | "focused" | "cheerful" | "determined";
+export type SkinTone = typeof appearanceOptions.skinTone[number];
+export type HairStyle = typeof appearanceOptions.hairStyle[number];
+export type HairColor = typeof appearanceOptions.hairColor[number];
+export type Expression = typeof appearanceOptions.expression[number];
 
 export interface CharacterAppearance {
+  style?: WardrobeStyle | null;
   skinTone: SkinTone;
   hairStyle: HairStyle;
   hairColor: HairColor;
@@ -71,6 +75,7 @@ export interface EquippedLoadout {
   background: string;
   backAccessory: string;
   bottoms: string;
+  shoes: string;
   topOutfit: string;
   eyewear: string;
   headwear: string;

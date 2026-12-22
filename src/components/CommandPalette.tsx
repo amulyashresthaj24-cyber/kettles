@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/icon";
 import type { MenuEntry, MenuPage } from "@/components/ui/menu";
 import { rankBySearch } from "@/lib/command-search";
-import { NAV_FOOTER_ITEMS, NAV_GROUPS } from "@/lib/nav-items";
+import { NAV_FOOTER_ITEMS, navGroups } from "@/lib/nav-items";
 import { GO_TO_KEYS } from "@/lib/shortcuts";
 import { useApp } from "@/lib/store-supabase";
 import { targetTaskIds, useTaskUi } from "@/lib/task-ui";
@@ -77,6 +77,7 @@ function Palette({
   const router = useRouter();
   const tasks = useApp((s) => s.tasks);
   const projects = useApp((s) => s.projects);
+  const gameMode = useApp((s) => !!s.preferences?.gameModeEnabled);
   const session = useApp((s) =>
     s.activeSessionId ? s.sessions.find((x) => x.id === s.activeSessionId) : undefined
   );
@@ -143,7 +144,7 @@ function Palette({
         onSelect: onNewProject,
       }
     );
-    for (const nav of [...NAV_GROUPS.flatMap((g) => [...g.items]), ...NAV_FOOTER_ITEMS]) {
+    for (const nav of [...navGroups(gameMode).flatMap((g) => [...g.items]), ...NAV_FOOTER_ITEMS]) {
       const Icon = NAV_ICONS[nav.href];
       const key = GO_TO_KEYS[nav.href];
       list.push({
@@ -211,7 +212,7 @@ function Palette({
     }
     return list;
   }, [
-    actions, onNewProject, onNewTask, onShowShortcuts, onToggleSidebar, onToggleTheme,
+    actions, gameMode, onNewProject, onNewTask, onShowShortcuts, onToggleSidebar, onToggleTheme,
     pauseSession, projects, resumeSession, router, session?.state, targets, tasks, theme,
   ]);
 

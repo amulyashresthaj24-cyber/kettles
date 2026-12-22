@@ -686,6 +686,19 @@ function SettingsContent() {
 
                 {screen === "display" && (
                   <div className="flex flex-col gap-6">
+                    {/* Not released yet. Still shown to anyone who has it on, so they can turn it off. */}
+                    {(process.env.NODE_ENV === "development" || preferences?.gameModeEnabled) && (
+                      <SettingsGroup footer="Show your character and wardrobe in navigation. Earn XP and gold from your work." footerId="game-mode-help">
+                        <SwitchRow
+                          id="game-mode"
+                          labelId="game-mode-label"
+                          label="Game Mode"
+                          describedBy="game-mode-help"
+                          checked={!!preferences?.gameModeEnabled}
+                          onChange={(gameModeEnabled) => setPreferences({ gameModeEnabled })}
+                        />
+                      </SettingsGroup>
+                    )}
                     <SettingsGroup
                       footer="One color, like a timer screen. Works with light and dark."
                       footerId="analog-help"

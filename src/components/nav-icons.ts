@@ -9,6 +9,7 @@ import {
   Receipt,
   SquaresFour,
   Timer,
+  User,
   type PhosphorIcon,
 } from "@/components/ui/icon";
 
@@ -20,6 +21,7 @@ export const NAV_ICONS: Record<string, PhosphorIcon | undefined> = {
   "/calendar": CalendarBlank,
   "/drafts": Archive,
   "/reminders": Bell,
+  "/character": User,
   "/projects": FolderOpen,
   "/report": ChartBar,
   "/invoices": Receipt,
