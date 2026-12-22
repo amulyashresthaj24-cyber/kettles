@@ -50,6 +50,9 @@ function focusableItems(container: HTMLElement): HTMLElement[] {
   return items;
 }
 
+/** Open traps, oldest first. Only the top one answers Escape and Tab. */
+const openTraps: symbol[] = [];
+
 interface FocusTrapOptions {
   /** Usually the dialog's `open` flag. */
   active: boolean;
@@ -76,23 +79,53 @@ export function useFocusTrap({
   initialFocusRef,
 }: FocusTrapOptions) {
   const restoreFocusTo = React.useRef<HTMLElement | null>(null);
+  const trapId = React.useRef(Symbol("focus-trap"));
+
+  // A confirm over a side panel used to close both on one Escape.
+  React.useEffect(() => {
+    if (!active) return;
+    const id = trapId.current;
+    openTraps.push(id);
+    return () => {
+      openTraps.splice(openTraps.indexOf(id), 1);
+    };
+  }, [active]);
 
   React.useEffect(() => {
     if (!active) return;
     restoreFocusTo.current = document.activeElement as HTMLElement | null;
 
-    const raf = window.requestAnimationFrame(() => {
+    // The panel can mount a frame after `active` flips. Trying only once left
+    // focus on the page behind, with the dialog's keys doing nothing.
+    let raf = 0;
+    let tries = 0;
+    const takeFocus = () => {
+      const container = containerRef.current;
+      if (!container) {
+        if ((tries += 1) < 30) raf = window.requestAnimationFrame(takeFocus);
+        return;
+      }
       if (initialFocusRef?.current) {
         initialFocusRef.current.focus();
         return;
       }
-      const first = containerRef.current?.querySelector<HTMLElement>(FOCUSABLE);
-      first?.focus();
-    });
+      if (container.contains(document.activeElement)) return; // autoFocus got there first
+      container.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    };
+    raf = window.requestAnimationFrame(takeFocus);
 
     return () => {
       window.cancelAnimationFrame(raf);
-      restoreFocusTo.current?.focus?.();
+      const target = restoreFocusTo.current;
+      if (target && target !== document.body && target.isConnected) {
+        target.focus();
+        return;
+      }
+      // Opened by a shortcut, so nothing to go back to. Still let go of the
+      // field: it stays on screen through the exit animation, and Enter typed
+      // then would submit a form the user has just closed.
+      const held = document.activeElement;
+      if (held instanceof HTMLElement && held.closest('[role="dialog"]')) held.blur();
     };
   }, [active, containerRef, initialFocusRef]);
 
@@ -100,7 +133,9 @@ export function useFocusTrap({
     if (!active) return;
 
     const onKey = (e: KeyboardEvent) => {
+      if (openTraps[openTraps.length - 1] !== trapId.current) return;
       if (e.key === "Escape") {
+        e.preventDefault(); // spent here: the page under the dialog must not act on it too
         onEscape?.();
         return;
       }

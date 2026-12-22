@@ -437,16 +437,11 @@ To add a **stock** mascot (bundled, and the only tier allowed to be v2):
 2. Add a preset object in `pet.js` implementing **every** name in the vocabulary.
    `pet-config.test.ts` picks up any `const *_PRESET` automatically and fails if
    a name is missing.
-3. Add the option in [`src/app/settings/page.tsx`](../src/app/settings/page.tsx)
-   and, if it is v2, a `animate-pet-jump-*` rule for the timer finish screen.
+3. Add the option in [`src/app/settings/page.tsx`](../src/app/settings/page.tsx).
 
 A preset may re-map rows freely. It may not rename states, and it may not skip
 one — a missing name falls back to `idle` silently, which reads as "the mascot
 is broken" rather than "a state is unmapped".
-
-Custom mascots reuse `animate-pet-jump-kettle` with only `background-image`
-swapped: those keyframes are already written against a v1 8×9 sheet
-(1536×1872, row 4, 5 frames), which is exactly the custom geometry.
 
 ### Change tone
 

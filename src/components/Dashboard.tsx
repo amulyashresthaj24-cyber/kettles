@@ -22,6 +22,8 @@ import { useApp } from "@/lib/store-supabase";
 import { formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
 import { isTaskOnDay } from "@/lib/task-dates";
+import { TASK_COMPLETE_MS, useTaskUi } from "@/lib/task-ui";
+import { PriorityIcon } from "@/components/TaskGlyphs";
 import { AddTaskModal } from "./AddTaskModal";
 import { Button } from "@/components/ui/button";
 import { Metric, Panel, Stat } from "@/components/ui/panel";
@@ -52,20 +54,6 @@ const URGENCY_ORDER: Record<Urgency, number> = {
   high: 1,
   normal: 2,
   low: 3,
-};
-
-const URGENCY_COLOR: Record<Urgency, string> = {
-  urgent: "var(--error)",
-  high: "var(--warning)",
-  normal: "var(--success)",
-  low: "var(--text-faint)",
-};
-
-const URGENCY_LABEL: Record<Urgency, string> = {
-  urgent: "Urgent",
-  high: "High",
-  normal: "Normal",
-  low: "Low",
 };
 
 function todayBounds() {
@@ -134,8 +122,8 @@ export default function Dashboard() {
 
   const handleCompleteTask = (taskId: string) => {
     setCompletingTasks((prev) => ({ ...prev, [taskId]: true }));
-    // The 350ms wait is the strike-through animation; the network call only
-    // starts after it. On failure the checkbox silently sprang back, so say so.
+    // The short wait lets the check be seen before the row moves; the network
+    // call only starts after it. On failure the checkbox silently sprang back, so say so.
     setTimeout(async () => {
       try {
         await setTaskStatus(taskId, "done");
@@ -156,7 +144,7 @@ export default function Dashboard() {
           return next;
         });
       }
-    }, 350);
+    }, TASK_COMPLETE_MS);
   };
 
   const handleReopenTask = (taskId: string) => {
@@ -168,7 +156,7 @@ export default function Dashboard() {
         delete next[taskId];
         return next;
       });
-    }, 350);
+    }, TASK_COMPLETE_MS);
   };
 
   const { start: todayStart, end: todayEnd } = todayBounds();
@@ -338,15 +326,13 @@ export default function Dashboard() {
             { icon: <CalendarBlank size={16} className="text-accent opacity-75" aria-hidden />, label: "This Week", value: formatDuration(weekTracked), sub: `${weekSessions.length} session${weekSessions.length === 1 ? "" : "s"}` },
             { icon: <CheckCircle size={16} className="text-accent opacity-75" aria-hidden />, label: "Tasks Done", value: String(tasksDone), sub: `${tasks.length} total` },
             { icon: <CurrencyDollar size={16} className="text-accent opacity-75" aria-hidden />, label: "Billable This Week", value: formatCurrency(weekEarnings), sub: "Across all clients" },
-          ].map((card, i) => (
+          ].map((card) => (
             <Stat
               key={card.label}
               icon={card.icon}
               label={card.label}
               value={card.value}
               hint={card.sub}
-              className="animate-fade-up stagger card-interactive"
-              style={{ "--index": i + 1 } as React.CSSProperties}
             />
           ))}
         </div>
@@ -372,8 +358,7 @@ export default function Dashboard() {
         {/* Active session banner */}
         {activeSession && activeTask && (
           <div
-            className={cn(ui.banner, "animate-fade-up stagger flex flex-col items-start gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 animate-banner-glow")}
-            style={{ "--index": 5 } as React.CSSProperties}
+            className={cn(ui.banner, "flex flex-col items-start gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5")}
           >
             <div className="flex items-center gap-3">
               <span className="relative flex shrink-0">
@@ -402,8 +387,7 @@ export default function Dashboard() {
 
         {/* Main content */}
         <div
-          className="grid grid-cols-1 gap-4 animate-fade-up stagger lg:grid-cols-[1fr_320px]"
-          style={{ "--index": 6 } as React.CSSProperties}
+          className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]"
         >
 
           {/* Today's Tasks */}
@@ -454,13 +438,9 @@ export default function Dashboard() {
                 return (
                   <div
                     key={task.id}
-                    className={cn(
-                      "animate-fade-up stagger",
-                      isCompleting && "task-row-completing"
-                    )}
-                    style={{ "--index": i } as React.CSSProperties}
+                    className={cn(isCompleting && "task-row-completing")}
                   >
-                    <div className="card-interactive flex items-start gap-3 px-5 py-3.5 group hover:bg-surface-mid rounded-control mx-1">
+                    <div className="card-interactive group flex items-start gap-3 px-5 py-3 hover:bg-surface-mid">
                       <button
                         onClick={() => handleCompleteTask(task.id)}
                         disabled={isCompleting}
@@ -478,39 +458,40 @@ export default function Dashboard() {
                           </svg>
                         )}
                       </button>
-                      <div className="flex-1 min-w-0 flex flex-col gap-1">
-                        <p className={cn(
-                          "max-md:line-clamp-2 text-[14px] font-medium text-text-primary transition duration-slow md:truncate",
+                      <button
+                        type="button"
+                        onClick={() => useTaskUi.getState().openDetail(task.id)}
+                        aria-label={`Open ${task.title}`}
+                        className="flex min-w-0 flex-1 flex-col gap-1 rounded-sm text-left focus-ring"
+                      >
+                        <span className={cn(
+                          "max-w-full text-[14px] font-medium text-text-primary max-md:line-clamp-2 md:truncate",
                           isCompleting && "text-text-muted line-through"
                         )}>
                           {task.title}
-                        </p>
-                        <div className="flex items-center gap-2">
+                        </span>
+                        <span className="flex items-center gap-2">
                           {proj && (
                             <span className="text-[12px] text-text-muted">
                               {proj.name}
                             </span>
                           )}
-                          {task.estimateMinutes && (
+                          {task.estimateMinutes ? (
                             <span className="text-[11px] text-text-faint">
                               · {task.estimateMinutes}m
                             </span>
-                          )}
-                        </div>
-                      </div>
+                          ) : null}
+                        </span>
+                      </button>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span
-                          className="w-1.5 h-1.5 rounded-full"
-                          style={{ background: URGENCY_COLOR[task.urgency] }}
-                          title={URGENCY_LABEL[task.urgency]}
-                        />
+                        <PriorityIcon urgency={task.urgency} size={14} />
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             void handleFocusTask(task);
                           }}
-                          className="btn-interactive flex items-center gap-1 rounded-control bg-surface-raised px-2 py-1 text-[12px] text-text-muted opacity-100 hover:text-text-primary md:opacity-0 md:group-hover:opacity-100"
+                          className="btn-interactive flex items-center gap-1 rounded-control bg-surface-raised px-2 py-1 text-[12px] text-text-muted opacity-100 hover:text-text-primary md:opacity-0 md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
                           style={{ transition: `opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out)` }}
                         >
                           <Timer size={12} />

@@ -1,10 +1,10 @@
 "use client";
 
 import { Modal } from "@/components/ui/modal";
+import { Kbd } from "./Kbd";
 import {
   SCOPE_HINTS,
   SCOPE_LABELS,
-  renderKeys,
   shortcutsByScope,
 } from "@/lib/shortcuts";
 
@@ -24,12 +24,12 @@ export function ShortcutHelp({
   const groups = shortcutsByScope(isDesktopApp);
 
   return (
-    <Modal open={open} onClose={onClose} title="Keyboard shortcuts" className="max-w-[520px]">
-      <div className="flex flex-col gap-xl">
+    <Modal open={open} onClose={onClose} title="Keyboard shortcuts" className="max-w-[720px]">
+      <div className="gap-3xl sm:columns-2">
         {groups.map(([scope, list]) => (
-          <section key={scope} className="flex flex-col gap-sm">
-            <div className="flex items-baseline gap-2">
-              <h4 className="text-[12px] font-semibold uppercase tracking-[0.05em] text-text-faint">
+          <section key={scope} className="mb-xl flex flex-col gap-xs">
+            <div className="flex flex-col">
+              <h4 className="text-[13px] font-semibold text-text-primary">
                 {SCOPE_LABELS[scope]}
               </h4>
               {SCOPE_HINTS[scope] && (
@@ -40,19 +40,10 @@ export function ShortcutHelp({
               {list.map((s) => (
                 <li
                   key={`${scope}-${s.keys.join("+")}-${s.description}`}
-                  className="flex items-center justify-between gap-lg py-1.5"
+                  className="flex items-center justify-between gap-lg break-inside-avoid py-1"
                 >
                   <span className="text-[13px] text-text-secondary">{s.description}</span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    {renderKeys(s.keys).map((k, i) => (
-                      <kbd
-                        key={i}
-                        className="rounded-xs border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-text-muted"
-                      >
-                        {k}
-                      </kbd>
-                    ))}
-                  </span>
+                  <Kbd keys={s.keys} />
                 </li>
               ))}
             </ul>

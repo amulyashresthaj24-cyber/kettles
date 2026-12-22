@@ -1,21 +1,31 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useApp } from "@/lib/store-supabase";
 import type { Task, TaskStatus, Urgency } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { X, Folder, Clock, ChartBar } from "@/components/ui/icon";
+import { X, Folder, Clock } from "@/components/ui/icon";
+import { useNotification } from "@/components/ui/notification";
+import { useTaskUi } from "@/lib/task-ui";
+import { PRIORITY_LABELS, PRIORITY_ORDER } from "@/lib/task-view";
+import { cn } from "@/lib/utils";
+import { PriorityIcon } from "./TaskGlyphs";
 import { DatePicker } from "./DatePicker";
 import { ProjectMark } from "./ProjectMark";
 import { DialogFooter, Modal } from "@/components/ui/modal";
 import { PillSelect } from "@/components/ui/pill-select";
 
-const URGENCY_OPTIONS: { label: string; value: Urgency; dot: string }[] = [
-  { label: "Urgent",  value: "urgent", dot: "bg-red-500" },
-  { label: "High",    value: "high",   dot: "bg-accent" },
-  { label: "Normal",  value: "normal", dot: "bg-emerald-500" },
-  { label: "Low",     value: "low",    dot: "bg-text-faint" },
-];
+const URGENCY_OPTIONS = PRIORITY_ORDER.map((value) => ({
+  label: PRIORITY_LABELS[value],
+  value,
+  leading: <PriorityIcon urgency={value} size={14} />,
+}));
+
+/**
+ * Text left behind when a new task is closed without saving. Escape is one
+ * keypress, so it must not cost a written description. Lives until reload.
+ */
+let unsavedDraft: { title: string; description: string } | null = null;
 
 type LegacyDateRange = string | { dueDate?: string | number; startDate?: string | number } | null | undefined;
 
@@ -44,10 +54,16 @@ export function AddTaskModal({
   const [urgency, setUrgency] = useState<Urgency>("normal");
   const [estimate, setEstimate] = useState("");
   const [dateRange, setDateRange] = useState("");
+  const [createMore, setCreateMore] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const { notify } = useNotification();
 
   useEffect(() => {
     if (open) {
+      setError(null);
       if (editingTask) {
+        setRestored(false);
         setTitle(editingTask.title || "");
         setDescription(editingTask.description || "");
         setProjectId(editingTask.projectId || "");
@@ -69,21 +85,34 @@ export function AddTaskModal({
           setDateRange(typeof rawDate === "string" ? rawDate : "");
         }
       } else {
-        setTitle("");
-        setDescription("");
+        setTitle(unsavedDraft?.title ?? "");
+        setDescription(unsavedDraft?.description ?? "");
+        setRestored(unsavedDraft !== null);
         setProjectId(defaultProjectId ?? "");
         setUrgency("normal");
         setEstimate("");
         setDateRange(defaultDateRange ?? "");
       }
     }
-  }, [open, defaultProjectId, editingTask, defaultDateRange]);
+    // Keyed on the id: the row is replaced whenever it syncs, and refilling the
+    // form then would throw away what is being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, defaultProjectId, editingTask?.id, defaultDateRange]);
+
+  const close = useCallback(() => {
+    if (!editingTask) {
+      unsavedDraft = title.trim() || description.trim() ? { title, description } : null;
+    }
+    onClose();
+  }, [editingTask, title, description, onClose]);
 
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitting = useRef(false);
 
   const handleSubmit = useCallback(async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || submitting.current) return;
+    submitting.current = true;
     setIsSubmitting(true);
     setError(null);
 
@@ -93,12 +122,15 @@ export function AddTaskModal({
           title: title.trim(),
           projectId: projectId || null,
           urgency,
-          estimateMinutes: estimate ? Number(estimate) : undefined,
-          description: description.trim() || undefined,
-          dateRange: typeof dateRange === "string" ? dateRange.trim() || undefined : undefined,
+          // Empty values, not undefined: undefined drops out of the JSON and the
+          // server keeps the old one, so clearing a field used to undo itself.
+          estimateMinutes: estimate ? Number(estimate) : 0,
+          description: description.trim(),
+          dateRange: dateRange.trim(),
         });
+        onClose();
       } else {
-        await addTask({
+        const created = await addTask({
           title: title.trim(),
           projectId: projectId || null,
           urgency,
@@ -107,14 +139,30 @@ export function AddTaskModal({
           description: description.trim() || undefined,
           dateRange: typeof dateRange === "string" ? dateRange.trim() || undefined : undefined,
         });
+        unsavedDraft = null;
+        setRestored(false);
+        notify({
+          tone: "success",
+          title: "Task created",
+          description: created.title,
+          action: { label: "Open", onClick: () => useTaskUi.getState().openDetail(created.id) },
+        });
+        if (createMore) {
+          // Project, priority and date stay: the next one is usually alike.
+          setTitle("");
+          setDescription("");
+          titleRef.current?.focus();
+        } else {
+          onClose();
+        }
       }
-      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save task");
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
-  }, [title, description, projectId, urgency, estimate, dateRange, editingTask, addTask, updateTask, onClose, defaultStatus]);
+  }, [title, description, projectId, urgency, estimate, dateRange, editingTask, addTask, updateTask, onClose, defaultStatus, createMore, notify]);
 
   // Escape, the focus trap and scroll lock come from Modal; this only adds
   // the Cmd/Ctrl+Enter submit shortcut.
@@ -142,13 +190,15 @@ export function AddTaskModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
+      align="top"
+      initialFocusRef={titleRef}
       ariaLabel={editingTask ? "Edit task" : "New task"}
-      className="flex max-w-[560px] flex-col p-0"
+      className="flex max-w-[620px] flex-col p-0"
     >
 
         {/* Breadcrumb header */}
-        <div className="flex items-center justify-between px-xl py-md border-b border-border-subtle">
+        <div className="flex items-center justify-between px-4 pt-3">
           <div className="flex items-center gap-sm text-[13px] text-text-muted">
             {selectedProject ? <ProjectMark project={selectedProject} size={14} /> : <Folder size={13} />}
             <span>
@@ -161,8 +211,8 @@ export function AddTaskModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="text-text-faint hover:text-text-primary transition-colors"
+            onClick={close}
+            className="flex h-7 w-7 items-center justify-center rounded-control text-text-muted transition-colors duration-fast hover:bg-surface-mid hover:text-text-primary focus-ring max-md:h-11 max-md:w-11"
             aria-label="Close"
           >
             <X size={16} />
@@ -170,21 +220,46 @@ export function AddTaskModal({
         </div>
 
         {/* Body */}
-        <div className="flex flex-col gap-md px-xl pt-xl pb-lg">
+        <div className="flex flex-col gap-1.5 px-4 pb-2 pt-2">
           {error && (
-            <div className="text-red-500 text-sm bg-red-500/10 px-3 py-2 rounded-xs">
+            <div role="alert" className="rounded-control bg-error-subtle px-3 py-2 text-[13px] text-error">
               {error}
             </div>
           )}
+          {restored && (
+            <p className="flex items-center gap-2 text-[12px] text-text-muted">
+              Your unsaved task is back.
+              <button
+                type="button"
+                onClick={() => {
+                  unsavedDraft = null;
+                  setTitle("");
+                  setDescription("");
+                  setRestored(false);
+                  titleRef.current?.focus();
+                }}
+                className="rounded-sm font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary focus-ring"
+              >
+                Start fresh
+              </button>
+            </p>
+          )}
           <input
-            autoFocus
-            className="w-full bg-transparent border-none outline-none text-[22px] font-semibold text-text-primary placeholder:text-text-faint leading-snug"
+            ref={titleRef}
+            aria-label="Task title"
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void handleSubmit();
+            }}
+            className="w-full bg-transparent border-none outline-none text-[20px] font-semibold text-text-primary placeholder:text-text-faint leading-snug"
             placeholder="Task title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
           <textarea
-            rows={3}
+            rows={4}
+            aria-label="Description"
             className="w-full resize-none bg-transparent border-none outline-none text-[14px] text-text-secondary placeholder:text-text-muted leading-relaxed"
             placeholder="Add description..."
             value={description}
@@ -192,15 +267,11 @@ export function AddTaskModal({
           />
         </div>
 
-        {/* Footer pill row */}
-        <DialogFooter
-          start={
-            <>
+        <div className="flex flex-wrap items-center gap-1.5 px-4 pb-3">
             <PillSelect
               value={urgency}
               onChange={setUrgency}
               options={URGENCY_OPTIONS}
-              icon={<ChartBar size={12} />}
               label="Priority"
             />
 
@@ -214,27 +285,54 @@ export function AddTaskModal({
             />
 
             {/* Estimate pill */}
-            <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-raised hover:bg-surface-mid text-[12px] font-medium text-text-secondary transition-colors cursor-text">
+            <label className="flex h-7 cursor-text items-center gap-1.5 rounded-full border border-border-subtle px-2 text-[12px] font-medium text-text-secondary transition-colors duration-fast focus-within:bg-surface-mid hover:bg-surface-mid max-md:h-9">
               <Clock size={12} className="text-text-muted shrink-0" />
               <input
                 type="number"
                 min="0"
-                placeholder="Est time"
-                className="bg-transparent border-none outline-none w-[50px] text-[12px] text-text-secondary placeholder:text-text-muted"
+                placeholder="Estimate"
+                aria-label="Estimate in minutes"
+                className="bg-transparent border-none outline-none w-[52px] text-[12px] text-text-secondary placeholder:text-text-muted"
                 value={estimate}
                 onChange={(e) => setEstimate(e.target.value)}
               />
-              {estimate ? <span className="text-text-muted">min</span> : <span className="text-text-muted">minutes</span>}
+              <span className="text-text-muted">min</span>
             </label>
 
             {/* Date picker */}
             <DatePicker value={dateRange} onChange={setDateRange} />
-            </>
-          }
-        >
-            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-              Cancel
-            </Button>
+        </div>
+
+        <DialogFooter>
+            {editingTask ? (
+              <Button type="button" variant="ghost" size="sm" onClick={close}>
+                Cancel
+              </Button>
+            ) : (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={createMore}
+                onClick={() => setCreateMore((on) => !on)}
+                className="flex h-8 items-center gap-2 rounded-control px-2 text-[12px] font-medium text-text-muted transition-colors duration-fast hover:text-text-primary focus-ring max-md:h-11"
+              >
+                <span
+                  className={cn(
+                    "flex h-4 w-7 items-center rounded-full border p-px transition-colors duration-fast",
+                    createMore ? "border-accent bg-accent" : "border-border bg-surface-mid"
+                  )}
+                  aria-hidden
+                >
+                  <span
+                    className={cn(
+                      "h-3 w-3 rounded-full transition-transform duration-fast",
+                      createMore ? "translate-x-3 bg-[var(--on-accent)]" : "bg-text-muted"
+                    )}
+                  />
+                </span>
+                Create more
+              </button>
+            )}
             <Button
               type="button"
               variant="primary"

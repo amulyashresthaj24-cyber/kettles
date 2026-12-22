@@ -38,6 +38,9 @@
 | `src/lib/mascot-custom.ts` | User-uploaded mascot — v1 contract, validation, generation prompt. Atlas lives in its own localStorage key, never in `preferences` |
 | `src/components/AppShell.tsx` | Root provider wrapper |
 | `src/components/DesktopShell.tsx` | Desktop-only chrome, idle recovery, tray sync |
+| `src/lib/task-ui.ts`, `use-task-actions.ts` | Task cursor, selection and actions shared by the list, board, menu and palette. See `Docs/ui-system.md` |
+| `src/components/TaskOverlays.tsx` | Task menu, detail panel, selection bar and delete confirm. Mounted once in `AppShell` |
+| `src/lib/shortcuts.ts` | Every keyboard shortcut. The `?` sheet and the hints read from it |
 | `src/lib/nav-items.ts` | Grouped app destinations — **add new routes here** |
 | `src/components/Sidebar.tsx` | Main nav — renders `nav-items.ts` groups |
 | `src/components/ui/system.ts` | Shared class recipes (`panelClass()`, `ui.*`). See `Docs/ui-system.md` |

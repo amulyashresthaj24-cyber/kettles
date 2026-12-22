@@ -42,7 +42,10 @@ components. They do not restyle a `div` with a one-off background and border.
 | `Badge` | `src/components/ui/badge.tsx` | Status chip. Radius is `--radius-sm`. |
 | `Input`, `Textarea`, `Select` | `src/components/ui/` | Text controls. Height 36px, radius `--radius-control`. |
 | `Modal`, `ConfirmDialog` | `src/components/ui/` | Every popup. Confirm is for destructive confirms. |
-| Notification toasts | `src/components/ui/notification.tsx` | In-app confirmations and recoverable errors. Raised surface, tone icon, optional action. Top-right, three at a time. |
+| `Menu` | `src/components/ui/menu.tsx` | Row actions, right-click, pickers. Keyboard, submenus and filter built in. `PillSelect` uses it. |
+| `Kbd` | `src/components/Kbd.tsx` | One shortcut, drawn as keys. |
+| `StatusIcon`, `PriorityIcon`, `DueTag`, `CheckMark` | `src/components/TaskGlyphs.tsx` | How a task property looks everywhere. |
+| Notification toasts | `src/components/ui/notification.tsx` | In-app confirmations and recoverable errors. Raised surface, tone icon, optional action. Bottom right on desktop, clear of page actions and panel headers; top on phones, clear of the tab bar. Three at a time. |
 | `EmptyState` | `src/components/ui/empty-state.tsx` | Empty lists, with a next action. |
 | `Skeleton` | `src/components/ui/skeleton.tsx` | Content that has not loaded. Full-page waits stay on `KettleLoader`. |
 
@@ -57,17 +60,31 @@ Buttons do not animate box-shadow. Motion stays on color, opacity, and transform
 | Invoices | `Stat`, `Panel`, `Button`, `Badge`, `EmptyState` |
 | Settings | `panelClass()` on every settings group |
 | Projects, tasks, archive | `panelClass()` on the list shell and empty state |
-| Timer | `panelClass()` on the idle prompt, discard confirm, adjust form, note button, and draft classifier |
+| Timer | `PageHeader`, `Panel` on the task list, session setup rail, running timer, details and notes, plus `Badge`, `Field`, `EmptyState` |
 | Reminders | `panelClass()` on the delivery switch, composer, and list |
 | Idle recovery, load errors, crashed sections | `panelClass()` |
 | Project billing | Link into the invoice draft for that client |
 
 Marketing pages (`src/components/marketing/`) keep their own `--k-*` tokens. Do not point them at `panelClass`.
 
+## Task interactions
+
+Lists, boards, the detail panel, the selection bar and the command palette share one layer:
+
+| File | Holds |
+|------|-------|
+| `src/lib/task-ui.ts` | Which row has the cursor, which are selected, which overlay is open. Never saved |
+| `src/lib/use-task-row.ts` | Props for a row or card: click opens, Ctrl+click selects, Shift+click extends, right-click opens the menu |
+| `src/lib/use-task-keys.ts` | The keyboard for whichever list is on screen |
+| `src/lib/use-task-actions.ts` | Every task action, for one or many, with its toast, undo and failure message |
+| `src/components/TaskOverlays.tsx` | The menu, detail panel, edit form, delete confirm and selection bar. Mounted once in `AppShell` |
+
+A new task action goes in `use-task-actions.ts` and `src/components/task-menu.tsx`, and in `src/lib/shortcuts.ts` if it has a key.
+
 ## Adding a screen
 
 1. `PageLayout`, `PageHeader`, `PageContent`.
 2. Numbers go in `Stat`. Groups go in `Panel`. Actions go in `Button`.
 3. Empty, loading, and error are `EmptyState`, `Skeleton` or `WorkspaceLoading`, and `panelClass` with a retry.
-4. Add the route to `src/lib/nav-items.ts`. Sidebar and MobileNav read that list. Add a command-palette row.
+4. Add the route to `src/lib/nav-items.ts`. Sidebar, MobileNav and the command palette read that list. Give it an icon in `src/components/nav-icons.ts`, and a G key in `src/lib/shortcuts.ts` if it earns one.
 5. Read data through a pure function (`src/lib/invoice.ts`, `src/lib/report/data.ts`, `src/lib/billed.ts`) and index lists with `indexById` / `groupBy` from `src/lib/collections.ts`. Do not scan the whole workspace inside a row render.

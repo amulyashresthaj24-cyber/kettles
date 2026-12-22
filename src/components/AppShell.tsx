@@ -13,6 +13,8 @@ import { NotificationProvider } from "./ui/notification";
 import { getSyncEngine } from "@/lib/sync-engine";
 import { isDesktop } from "@/lib/desktop";
 import { useApp } from "@/lib/store-supabase";
+import { useAppShortcuts } from "@/lib/use-app-shortcuts";
+import { List } from "./ui/icon";
 
 const ActiveSessionBanner = dynamic(
   () => import("./ActiveSessionBanner").then((mod) => mod.ActiveSessionBanner),
@@ -28,6 +30,14 @@ const AddTaskModal = dynamic(
 );
 const AddProjectModal = dynamic(
   () => import("./AddProjectModal").then((mod) => mod.AddProjectModal),
+  { ssr: false }
+);
+const TaskOverlays = dynamic(
+  () => import("./TaskOverlays").then((mod) => mod.TaskOverlays),
+  { ssr: false }
+);
+const ShortcutHelp = dynamic(
+  () => import("./ShortcutHelp").then((mod) => mod.ShortcutHelp),
   { ssr: false }
 );
 const DesktopShell = dynamic(
@@ -47,10 +57,14 @@ const SyncStatusBadge = dynamic(
   { ssr: false }
 );
 
+const SIDEBAR_KEY = "flowmate-sidebar-hidden";
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
   const [projectOpen, setProjectOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const { user, loading } = useAuth();
   const router = useRouter();
@@ -118,16 +132,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [isSharePage]);
 
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault();
-        setCmdOpen((p) => !p);
-      }
-    };
-    if (isSharePage) return;
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [isSharePage]);
+    try {
+      setSidebarHidden(window.localStorage.getItem(SIDEBAR_KEY) === "1");
+    } catch {
+      // Storage blocked: the sidebar just starts open.
+    }
+  }, []);
+  const toggleSidebar = () => {
+    const next = !sidebarHidden;
+    setSidebarHidden(next);
+    try {
+      window.localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0");
+    } catch {
+      // Not remembered; it still applies until reload.
+    }
+  };
+  const toggleTheme = () => setTheme((current) => (current === "light" ? "dark" : "light"));
+
+  const inWorkspace =
+    !!user && !loading && !isPublicPage && !isAuthPage && !isOnboardingPage && !isMiniTimerPage;
+  useAppShortcuts(inWorkspace, {
+    togglePalette: () => setCmdOpen((open) => !open),
+    openPalette: () => setCmdOpen(true),
+    newTask: () => setTaskOpen(true),
+    openHelp: () => setHelpOpen(true),
+    toggleSidebar,
+    goTo: (href) => router.push(href),
+  });
 
   useEffect(() => {
     const syncTheme = () => {
@@ -213,14 +244,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <ReminderAgent />
       {analog && pathname === "/report" && <ChartPatterns />}
       <div className="flex h-screen overflow-hidden bg-surface">
-        <Sidebar
-          onSearchClick={() => setCmdOpen(true)}
-          theme={theme}
-          onToggleTheme={() => setTheme((current) => (current === "light" ? "dark" : "light"))}
-        />
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:gap-lg md:p-lg md:pb-lg">
-          <div className="hidden items-center gap-lg md:flex">
-            <div className="flex-1">
+        {!sidebarHidden && (
+          <Sidebar
+            onSearchClick={() => setCmdOpen(true)}
+            onNewTask={() => setTaskOpen(true)}
+            onHide={toggleSidebar}
+            onShowShortcuts={() => setHelpOpen(true)}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+          />
+        )}
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:p-sm">
+          {/* Takes no room, and no gap, when it has nothing to say. */}
+          <div className="hidden items-center gap-sm md:flex md:[&:has(>*:not(:empty))]:pb-sm">
+            {sidebarHidden && (
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                aria-label="Show sidebar"
+                title="Show sidebar ([)"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-text-muted transition-colors duration-fast hover:bg-surface-raised hover:text-text-primary focus-ring"
+              >
+                <List size={16} aria-hidden />
+              </button>
+            )}
+            <div className="flex-1 empty:hidden">
               {pathname !== "/timer" && <ActiveSessionBanner />}
             </div>
             <SyncStatusBadge />
@@ -231,7 +279,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <SyncStatusBadge />
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base md:rounded-xl">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base md:rounded-xl md:border md:border-border-subtle">
             <div className="page-pad h-full overflow-y-auto [&:has(.no-shell-padding)]:overflow-hidden [&:has(.no-shell-padding)]:p-0">
               <div className="page-stack [&:has(.no-shell-padding)]:h-full [&:has(.no-shell-padding)]:gap-0">{children}</div>
             </div>
@@ -240,7 +288,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <MobileNav
           onSearchClick={() => setCmdOpen(true)}
           theme={theme}
-          onToggleTheme={() => setTheme((current) => (current === "light" ? "dark" : "light"))}
+          onToggleTheme={toggleTheme}
         />
 
         <CommandPalette
@@ -248,7 +296,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onClose={() => setCmdOpen(false)}
           onNewTask={() => setTaskOpen(true)}
           onNewProject={() => setProjectOpen(true)}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onToggleSidebar={toggleSidebar}
+          onShowShortcuts={() => setHelpOpen(true)}
         />
+        <TaskOverlays />
+        <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} isDesktopApp={isDesktopApp} />
         <AddTaskModal open={taskOpen} onClose={() => setTaskOpen(false)} />
         <AddProjectModal open={projectOpen} onClose={() => setProjectOpen(false)} />
       </div>

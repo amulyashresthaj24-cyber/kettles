@@ -214,7 +214,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       {children}
       <div
         aria-label="Notifications"
-        className="pointer-events-none fixed right-3 top-[4.75rem] z-toast flex w-[360px] max-w-[calc(100vw-24px)] flex-col gap-sm md:right-6 md:top-6"
+        className="pointer-events-none fixed right-3 top-[4.75rem] z-toast flex w-[360px] max-w-[calc(100vw-24px)] flex-col gap-sm md:bottom-6 md:right-6 md:top-auto md:flex-col-reverse"
       >
         {notifications.map((notification) => (
           <ToastItem

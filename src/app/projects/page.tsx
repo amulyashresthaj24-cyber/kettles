@@ -1,7 +1,7 @@
 "use client";
 
 import { AnalogSpot } from "@/components/AnalogSpot";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Plus,
@@ -40,7 +40,7 @@ import { PageLayout, PageHeader, PageToolbar, PageContent } from "@/components/l
 import type { Project } from "@/lib/types";
 import { ProjectMark } from "@/components/ProjectMark";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
-import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
+import { Menu, type MenuEntry } from "@/components/ui/menu";
 
 const errorMessage = (err: unknown, fallback: string) =>
   err instanceof Error && err.message ? err.message : fallback;
@@ -523,6 +523,23 @@ function ProjectRowMenu({
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
 
+  const entries: MenuEntry[] = [
+    ...(archivedView
+      ? [{ id: "restore", label: "Restore", icon: <ArrowClockwise size={14} aria-hidden />, onSelect: onRestore }]
+      : [
+          { id: "edit", label: "Edit...", icon: <PencilSimple size={14} aria-hidden />, onSelect: onEdit },
+          { id: "archive", label: "Archive", icon: <Archive size={14} aria-hidden />, onSelect: onArchive },
+        ]),
+    {
+      id: "delete",
+      label: archivedView ? "Delete permanently..." : "Delete...",
+      icon: <Trash size={14} aria-hidden />,
+      danger: true,
+      separated: true,
+      onSelect: onDelete,
+    },
+  ];
+
   return (
     <>
       <button
@@ -538,75 +555,18 @@ function ProjectRowMenu({
       >
         <DotsThreeVertical size={16} />
       </button>
-      <AnchoredOverlay open={open} anchorRef={anchorRef} onClose={() => setOpen(false)} padded={false}>
-        <div className="min-w-[160px] py-1">
-          {!archivedView && (
-            <>
-              <MenuItem
-                icon={<PencilSimple size={14} />}
-                label="Edit"
-                onClick={() => {
-                  setOpen(false);
-                  onEdit();
-                }}
-              />
-              <MenuItem
-                icon={<Archive size={14} />}
-                label="Archive"
-                onClick={() => {
-                  setOpen(false);
-                  onArchive();
-                }}
-              />
-            </>
-          )}
-          {archivedView && (
-            <MenuItem
-              icon={<ArrowClockwise size={14} />}
-              label="Restore"
-              onClick={() => {
-                setOpen(false);
-                onRestore();
-              }}
-            />
-          )}
-          <MenuItem
-            icon={<Trash size={14} />}
-            label={archivedView ? "Delete permanently" : "Delete"}
-            danger
-            onClick={() => {
-              setOpen(false);
-              onDelete();
-            }}
-          />
-        </div>
-      </AnchoredOverlay>
+      {/* Keeps clicks in the menu from also opening the project row: React
+          bubbles them through here even though the menu is drawn in <body>. */}
+      <span className="contents" onClick={(event) => event.stopPropagation()}>
+        <Menu
+          open={open}
+          anchorRef={anchorRef}
+          onClose={() => setOpen(false)}
+          label="Project actions"
+          minWidth={180}
+          page={{ entries }}
+        />
+      </span>
     </>
-  );
-}
-
-function MenuItem({
-  icon,
-  label,
-  onClick,
-  danger,
-}: {
-  icon: ReactNode;
-  label: string;
-  onClick: () => void;
-  danger?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex w-full items-center gap-sm px-3 py-2 text-left text-[13px] transition-colors duration-fast hover:bg-surface-mid",
-        danger ? "text-error" : "text-text-secondary hover:text-text-primary"
-      )}
-    >
-      {icon}
-      {label}
-    </button>
   );
 }

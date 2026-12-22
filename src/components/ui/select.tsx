@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { CaretDown } from "@/components/ui/icon";
+import { CheckMark } from "@/components/TaskGlyphs";
 import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 
 export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'onChange' | 'size'> {
@@ -180,17 +181,16 @@ export const Select = React.forwardRef<HTMLDivElement, SelectProps>(
                   tabIndex={-1}
                   type="button"
                   className={cn(
-                    "w-full flex items-center rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors duration-fast outline-none",
-                    isSelected
-                      ? "bg-accent text-[var(--on-accent)] font-medium"
-                      : isActive
-                      ? "bg-surface-mid text-text-primary"
-                      : "text-text-primary hover:bg-surface-mid"
+                    "flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-text-primary outline-none max-md:min-h-11",
+                    isActive && "bg-surface-mid"
                   )}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  // Move, not enter: scrolling with the arrow keys must not
+                  // hand the highlight to whatever slides under the pointer.
+                  onMouseMove={() => index !== activeIndex && setActiveIndex(index)}
                   onClick={() => commit(index)}
                 >
-                  {renderLabel(opt.label)}
+                  <span className="flex min-w-0 flex-1 items-center truncate">{renderLabel(opt.label)}</span>
+                  {isSelected && <CheckMark size={14} className="shrink-0 text-accent" />}
                 </button>
               );
             })}

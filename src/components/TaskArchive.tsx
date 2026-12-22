@@ -171,11 +171,11 @@ export function TaskArchive({ tasks }: { tasks: Task[] }) {
                     <span className="text-sm font-medium text-text-primary truncate">
                       {task.title}
                     </span>
-                    {task.estimateMinutes && (
+                    {task.estimateMinutes ? (
                       <span className="text-xs text-text-faint">
                         Estimated: {task.estimateMinutes}m
                       </span>
-                    )}
+                    ) : null}
                   </div>
 
                   {/* Project */}

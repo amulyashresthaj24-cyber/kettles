@@ -88,12 +88,6 @@ ok("animation frequency options", settings.includes("lively") && settings.includ
 ok("notes integration toggle", settings.includes("petNotesIntegrationEnabled"));
 ok("default animation options", settings.includes("waiting") && settings.includes("reading"));
 
-// 7) Timer inline mascot
-const timer = read("src/app/timer/page.tsx");
-ok("timer has pet-stage", timer.includes("pet-stage"));
-ok("kettle jump class", timer.includes("animate-pet-jump-kettle"));
-ok("female jump class", timer.includes("animate-pet-jump-female"));
-
 // 8) Asset sizes
 const maleSize = fs.statSync(path.join(root, "public/pet/assets/spritesheet.webp")).size;
 const femaleSize = fs.statSync(path.join(root, "public/pet/assets/sprite-2.clean.webp")).size;

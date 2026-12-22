@@ -153,7 +153,7 @@ export function AddProjectModal({
       ariaLabel={"New project"}
       className="flex max-w-[560px] flex-col p-0"
     >
-        <div className="flex items-center justify-between px-xl py-md border-b border-border-subtle">
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-border-subtle">
           <h2 className="text-[13px] text-text-secondary font-medium">
             New project
           </h2>
@@ -167,7 +167,7 @@ export function AddProjectModal({
           </button>
         </div>
 
-        <div className="flex flex-col gap-md px-xl pt-xl pb-lg">
+        <div className="flex flex-col gap-3 px-4 pb-4 pt-4">
           {error && (
             <div className="text-red-500 text-sm bg-red-500/10 px-3 py-2 rounded-xs">
               {error}
