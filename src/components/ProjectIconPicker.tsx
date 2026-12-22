@@ -40,7 +40,7 @@ export function ProjectIconPicker({
         type="button"
         onClick={() => setOpen((p) => !p)}
         title="Change logo, icon, and color"
-        className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl transition duration-fast hover:scale-105 active:scale-95"
+        className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl transition duration-fast active:scale-95"
         style={{ background: logoPreviewUrl ? "var(--surface-mid)" : projectTint(displayColor, 12.549) }}
       >
         {logoPreviewUrl ? (
@@ -76,7 +76,7 @@ export function ProjectIconPicker({
                   type="button"
                   title={c.id}
                   onClick={() => onChange(icon, c.id)}
-                  className="h-7 w-7 rounded-lg transition duration-fast hover:scale-110 active:scale-95"
+                  className="h-7 w-7 rounded-lg transition duration-fast active:scale-95"
                   style={{
                     background: c.hex,
                     outline: color === c.id ? `2px solid ${c.hex}` : "none",
@@ -145,7 +145,7 @@ export function ProjectIconPicker({
                     title={key}
                     onClick={() => { onChange(key, color); setOpen(false); }}
                     className={cn(
-                      "flex h-9 w-9 items-center justify-center rounded-lg transition duration-fast hover:scale-110 active:scale-95",
+                      "flex h-9 w-9 items-center justify-center rounded-lg transition duration-fast active:scale-95",
                       active ? "" : "hover:bg-[--surface-mid]",
                     )}
                     style={

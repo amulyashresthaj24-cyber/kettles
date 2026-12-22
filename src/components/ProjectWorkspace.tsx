@@ -13,7 +13,7 @@ import {
   Tag,
   Trash,
 } from "@/components/ui/icon";
-import type { Client, Project, ProjectStatus, Session, Task } from "@/lib/types";
+import type { Client, Project, ProjectStatus, Session, Task, TaskStatus } from "@/lib/types";
 import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
 import { budgetBarClass, lifetimeBudgetHealth } from "@/lib/budget";
@@ -26,7 +26,7 @@ import { EditProjectModal } from "@/components/EditProjectModal";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { TaskList } from "@/components/TaskList";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
+import { Menu } from "@/components/ui/menu";
 import { useNotification } from "@/components/ui/notification";
 import { cn } from "@/lib/utils";
 import { formatCurrency, formatDuration } from "@/lib/format";
@@ -71,7 +71,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
   const { notify } = useNotification();
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [addTaskOpen, setAddTaskOpen] = useState(false);
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [addTaskStatus, setAddTaskStatus] = useState<TaskStatus>("todo");
   const [editProjectOpen, setEditProjectOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -116,6 +116,11 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, [activeTab]);
+
+  const openAddTask = (nextStatus: TaskStatus = "todo") => {
+    setAddTaskStatus(nextStatus);
+    setAddTaskOpen(true);
+  };
 
   const handlePrivacyChange = async (nextPrivate: boolean) => {
     const currentTags = project.tags ?? [];
@@ -193,37 +198,31 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
           >
             <DotsThreeVertical size={16} />
           </button>
-          <AnchoredOverlay
+          <Menu
             open={menuOpen}
             anchorRef={menuAnchorRef}
             onClose={() => setMenuOpen(false)}
-            padded={false}
-          >
-            <div className="min-w-[160px] py-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  void handleArchiveToggle();
-                }}
-                className="flex w-full items-center gap-sm px-3 py-2 text-left text-[13px] text-text-secondary transition-colors duration-fast hover:bg-surface-mid hover:text-text-primary"
-              >
-                {archived ? <ArrowClockwise size={14} /> : <Archive size={14} />}
-                {archived ? "Restore" : "Archive"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setDeleteOpen(true);
-                }}
-                className="flex w-full items-center gap-sm px-3 py-2 text-left text-[13px] text-error transition-colors duration-fast hover:bg-surface-mid"
-              >
-                <Trash size={14} />
-                Delete
-              </button>
-            </div>
-          </AnchoredOverlay>
+            label="Project actions"
+            minWidth={180}
+            page={{
+              entries: [
+                {
+                  id: "archive",
+                  label: archived ? "Restore" : "Archive",
+                  icon: archived ? <ArrowClockwise size={14} aria-hidden /> : <Archive size={14} aria-hidden />,
+                  onSelect: () => void handleArchiveToggle(),
+                },
+                {
+                  id: "delete",
+                  label: "Delete...",
+                  icon: <Trash size={14} aria-hidden />,
+                  danger: true,
+                  separated: true,
+                  onSelect: () => setDeleteOpen(true),
+                },
+              ],
+            }}
+          />
         </div>
       </header>
 
@@ -262,7 +261,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
             project={project}
             client={client}
             tasks={projectTasks}
-            onAddTask={() => setAddTaskOpen(true)}
+            onAddTask={() => openAddTask()}
             onOpenTasks={() => setActiveTab("tasks")}
             onUpdateProject={updateProject}
           />
@@ -271,18 +270,14 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
           <div className="page-pad h-full overflow-y-auto">
             <div className="mb-lg flex flex-wrap items-center justify-between gap-sm">
               <h2 className="text-lg font-semibold text-text-primary">Tasks ({projectTasks.length})</h2>
-              <Button size="sm" className="ml-auto" onClick={() => setAddTaskOpen(true)}>
+              <Button size="sm" className="ml-auto" onClick={() => openAddTask()}>
                 <Plus size={14} />
                 Add Task
               </Button>
             </div>
             <TaskList
               tasks={projectTasks}
-              onAddTask={() => setAddTaskOpen(true)}
-              onEditTask={(task) => {
-                setEditingTask(task);
-                setAddTaskOpen(true);
-              }}
+              onAddTask={openAddTask}
             />
           </div>
         )}
@@ -290,18 +285,14 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
           <div className="page-pad h-full overflow-y-auto">
             <div className="mb-lg flex flex-wrap items-center justify-between gap-sm">
               <h2 className="text-lg font-semibold text-text-primary">Board ({projectTasks.length})</h2>
-              <Button size="sm" className="ml-auto" onClick={() => setAddTaskOpen(true)}>
+              <Button size="sm" className="ml-auto" onClick={() => openAddTask()}>
                 <Plus size={14} />
                 Add Task
               </Button>
             </div>
             <KanbanBoard
               tasks={projectTasks}
-              onAddTask={() => setAddTaskOpen(true)}
-              onEditTask={(task) => {
-                setEditingTask(task);
-                setAddTaskOpen(true);
-              }}
+              onAddTask={openAddTask}
             />
           </div>
         )}
@@ -319,12 +310,9 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
 
       <AddTaskModal
         open={addTaskOpen}
-        onClose={() => {
-          setAddTaskOpen(false);
-          setEditingTask(null);
-        }}
+        onClose={() => setAddTaskOpen(false)}
         defaultProjectId={project.id}
-        editingTask={editingTask}
+        defaultStatus={addTaskStatus}
       />
       <EditProjectModal open={editProjectOpen} onClose={() => setEditProjectOpen(false)} project={project} />
       <ConfirmDialog

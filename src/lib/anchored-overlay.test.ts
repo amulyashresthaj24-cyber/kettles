@@ -40,6 +40,14 @@ describe("placeAnchoredOverlay", () => {
     expect(place.left).toBeGreaterThanOrEqual(8);
   });
 
+  it("flips a menu that is taller than the room below it", () => {
+    const pointer = { top: 400, left: 40, bottom: 400, width: 0 };
+    expect(placeAnchoredOverlay(pointer, viewport, { maxHeight: 400 }).top).toBeDefined();
+    const place = placeAnchoredOverlay(pointer, viewport, { maxHeight: 400, contentHeight: 300 });
+    expect(place.top).toBeUndefined();
+    expect(place.maxHeight).toBeGreaterThanOrEqual(300);
+  });
+
   it("shrinks to the viewport on a narrow phone", () => {
     const phone = { width: 320, height: 640 };
     const place = placeAnchoredOverlay(

@@ -18,6 +18,8 @@ interface ModalProps {
    * "palette" sits in the upper third, where a search-first popup belongs.
    */
   variant?: ModalVariant;
+  /** "top" keeps a form that grows from shifting its title as you type. */
+  align?: "center" | "top";
   /** Focused on open. Without it the first focusable element wins. */
   initialFocusRef?: React.RefObject<HTMLElement>;
   /** Set while a destructive action is in flight, to block accidental dismissal. */
@@ -58,6 +60,7 @@ export function Modal({
   children,
   className,
   variant = "dialog",
+  align = "center",
   initialFocusRef,
   dismissible = true,
   ariaLabel,
@@ -76,13 +79,18 @@ export function Modal({
       return;
     }
     if (!mounted) return;
+    // The palette is a keyboard surface: it opens and closes with the key press.
+    if (variant === "palette") {
+      setMounted(false);
+      return;
+    }
     setExiting(true);
     const t = window.setTimeout(() => {
       setMounted(false);
       setExiting(false);
-    }, 140); // ~--motion-fast, the exit animation length
+    }, 120); // --motion-fast, the exit animation length
     return () => window.clearTimeout(t);
-  }, [open, mounted]);
+  }, [open, mounted, variant]);
 
   const handleEscape = React.useCallback(() => {
     if (dismissible) onClose();
@@ -102,6 +110,7 @@ export function Modal({
   if (!mounted || typeof document === "undefined") return null;
 
   const isSheet = variant === "sheet";
+  const isPalette = variant === "palette";
 
   // Rendered into <body>: a dialog opened from inside a transformed ancestor
   // (a draggable kanban card, a hover-lifted row) was positioned against that
@@ -111,44 +120,55 @@ export function Modal({
       className={cn(
         "fixed inset-0 z-modal flex",
         isSheet
-          ? "justify-end"
-          : variant === "palette"
-            ? "items-start justify-center px-lg pt-[18vh]"
-            : "items-center justify-center p-lg"
+          ? "justify-end sm:p-2"
+          : isPalette
+            ? "items-start justify-center px-lg pt-[14vh]"
+            : align === "top"
+              ? "items-start justify-center px-lg pb-lg pt-[max(1rem,12vh)]"
+              : "items-center justify-center p-lg"
       )}
     >
       <div
         className={cn(
-          "absolute inset-0 bg-base/60 backdrop-blur-sm",
-          exiting ? "animate-fade-out" : "animate-fade-in"
+          "absolute inset-0",
+          isSheet ? "overlay-scrim-light" : "overlay-scrim",
+          !isPalette && (exiting ? "animate-fade-out" : "animate-scrim-in")
         )}
-        onClick={dismissible ? onClose : undefined}
+        onClick={() => {
+          // With a menu open, the first click outside puts the menu away.
+          if (!dismissible || document.querySelector("[data-anchored-overlay]")) return;
+          onClose();
+        }}
         aria-hidden
       />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
+        data-closing={exiting ? "" : undefined}
         aria-label={ariaLabel ?? title}
         tabIndex={-1}
+        // p-4, not the p-lg token: tailwind-merge does not know the token names, so
+        // a caller's p-0 used to lose and every form had its padding twice.
         className={cn(
           "relative z-10 bg-surface-raised outline-none",
           isSheet
-            ? "h-full w-full max-w-[420px] border-l border-border-subtle p-2xl shadow-elevation-4 overflow-y-auto"
+            ? "h-full w-full max-w-[420px] border-l border-border p-4 shadow-elevation-4 overflow-y-auto sm:rounded-xl sm:border"
             : // Scrolls inside itself on short windows rather than running off-screen.
-              "max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-border-subtle p-2xl shadow-elevation-3",
+              cn(
+                "w-full max-w-md overflow-y-auto rounded-xl border border-border p-4 shadow-elevation-4",
+                align === "top" ? "max-h-[calc(88dvh-1rem)]" : "max-h-[calc(100dvh-2rem)]"
+              ),
           isSheet
             ? exiting
               ? "animate-sheet-out"
               : "animate-sheet-in"
-            : exiting
-            ? "animate-modal-out"
-            : "animate-modal-in",
+            : !isPalette && (exiting ? "animate-modal-out" : "animate-modal-in"),
           className
         )}
       >
         {title && (
-          <h3 className="mb-lg text-[17px] font-semibold tracking-[-0.01em] text-text-primary">
+          <h3 className="mb-3 text-[17px] font-semibold tracking-[-0.01em] text-text-primary">
             {title}
           </h3>
         )}
@@ -172,7 +192,7 @@ export function DialogFooter({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-sm border-t border-border-subtle px-xl py-lg sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-sm border-t border-border-subtle px-4 py-3 sm:flex-row sm:items-center">
       {start ? <div className="flex min-w-0 flex-wrap items-center gap-sm">{start}</div> : null}
       <div className="flex flex-wrap items-center justify-end gap-sm sm:ml-auto">{children}</div>
     </div>

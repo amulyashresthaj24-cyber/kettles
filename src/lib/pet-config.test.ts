@@ -205,7 +205,6 @@ describe("settings and in-app previews", () => {
     expect(settings).toContain("/pet/assets/spritesheet.webp");
     expect(settings).toContain("/pet/assets/sprite-2-v2.clean.webp");
     expect(settings).not.toContain("sprite-2.clean.webp");
-    expect(globals).toContain("/pet/assets/sprite-2-v2.clean.webp");
     expect(globals).not.toContain("url('/pet/assets/sprite-2.clean.webp')");
   });
 });

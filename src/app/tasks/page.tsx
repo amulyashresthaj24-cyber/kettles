@@ -1,18 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Plus, SquaresFour as LayoutGrid, List, Archive as ArchiveIcon } from "@/components/ui/icon";
+import { Plus, Archive as ArchiveIcon } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { TaskList } from "@/components/TaskList";
 import { TaskArchive } from "@/components/TaskArchive";
 import { AddTaskModal } from "@/components/AddTaskModal";
+import { TaskDisplayMenu, useTaskView } from "@/components/TaskDisplayMenu";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { ProjectOptionLabel } from "@/components/ProjectMark";
 import { PageLayout, PageHeader, PageToolbar, PageContent } from "@/components/layout";
 import { SkeletonRows } from "@/components/ui/skeleton";
-import type { Task, TaskStatus, Urgency } from "@/lib/types";
+import type { TaskStatus, Urgency } from "@/lib/types";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 
 const NO_PROJECT = "__none__";
@@ -28,9 +29,8 @@ export default function TasksPage() {
 
   const [openAdd, setOpenAdd] = useState(false);
   const [defaultStatus, setDefaultStatus] = useState<TaskStatus>("todo");
-  const [view, setView] = useState<"kanban" | "list">("kanban");
+  const [view, updateView] = useTaskView();
   const [showArchived, setShowArchived] = useState(false);
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
@@ -52,11 +52,6 @@ export default function TasksPage() {
 
   const openAddTask = (status: TaskStatus = "todo") => {
     setDefaultStatus(status);
-    setOpenAdd(true);
-  };
-
-  const openEditTask = (task: Task) => {
-    setEditingTask(task);
     setOpenAdd(true);
   };
 
@@ -132,38 +127,7 @@ export default function TasksPage() {
         }
         right={
           <>
-            {!showArchived && (
-              <div
-                className="flex items-center bg-surface-raised rounded-control p-0.5 gap-0.5"
-                role="group"
-                aria-label="View mode"
-              >
-                <button
-                  onClick={() => setView("kanban")}
-                  className={`flex h-11 w-11 items-center justify-center rounded-[7px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 md:h-auto md:w-auto md:p-1.5 ${
-                    view === "kanban"
-                      ? "bg-surface-mid text-text-primary shadow-elevation-small"
-                      : "text-text-faint hover:text-text-primary"
-                  }`}
-                  aria-label="Kanban view"
-                  aria-pressed={view === "kanban"}
-                >
-                  <LayoutGrid size={14} />
-                </button>
-                <button
-                  onClick={() => setView("list")}
-                  className={`flex h-11 w-11 items-center justify-center rounded-[7px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 md:h-auto md:w-auto md:p-1.5 ${
-                    view === "list"
-                      ? "bg-surface-mid text-text-primary shadow-elevation-small"
-                      : "text-text-faint hover:text-text-primary"
-                  }`}
-                  aria-label="List view"
-                  aria-pressed={view === "list"}
-                >
-                  <List size={14} />
-                </button>
-              </div>
-            )}
+            {!showArchived && <TaskDisplayMenu view={view} onChange={updateView} />}
 
             <button
               onClick={() => setShowArchived(!showArchived)}
@@ -200,22 +164,24 @@ export default function TasksPage() {
           </WorkspaceLoading>
         ) : showArchived ? (
           <TaskArchive tasks={filteredTasks} />
-        ) : view === "kanban" ? (
-          <KanbanBoard tasks={filteredTasks} onAddTask={openAddTask} onEditTask={openEditTask} />
+        ) : view.layout === "board" ? (
+          <KanbanBoard tasks={filteredTasks} onAddTask={openAddTask} ordering={view.ordering} />
         ) : (
-          <TaskList tasks={filteredTasks} onAddTask={openAddTask} onEditTask={openEditTask} />
+          <TaskList
+            tasks={filteredTasks}
+            onAddTask={openAddTask}
+            grouping={view.grouping}
+            ordering={view.ordering}
+            showDone={view.showDone}
+          />
         )}
       </PageContent>
 
       <AddTaskModal
         open={openAdd}
-        onClose={() => {
-          setOpenAdd(false);
-          setEditingTask(null);
-        }}
+        onClose={() => setOpenAdd(false)}
         defaultStatus={defaultStatus}
-        defaultProjectId={selectedProjectId ?? undefined}
-        editingTask={editingTask}
+        defaultProjectId={selectedProjectId && selectedProjectId !== NO_PROJECT ? selectedProjectId : undefined}
       />
     </PageLayout>
   );

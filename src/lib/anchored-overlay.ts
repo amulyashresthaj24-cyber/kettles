@@ -22,6 +22,8 @@ export interface PlaceOverlayOptions {
   matchWidth?: boolean;
   minWidth?: number;
   maxHeight?: number;
+  /** Known height of the panel. Without it, a side is good enough at 160px. */
+  contentHeight?: number;
   gap?: number;
   pad?: number;
 }
@@ -63,7 +65,7 @@ export function placeAnchoredOverlay(
 
   const spaceBelow = Math.max(0, viewport.height - anchor.bottom - pad);
   const spaceAbove = Math.max(0, anchor.top - pad);
-  const flipThreshold = Math.min(FLIP_AT, cap);
+  const flipThreshold = Math.min(options.contentHeight ? options.contentHeight + gap : FLIP_AT, cap);
   const openUp =
     prefer === "top"
       ? spaceAbove >= flipThreshold || spaceAbove >= spaceBelow

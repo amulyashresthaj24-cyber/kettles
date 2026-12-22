@@ -42,8 +42,8 @@ All values are in `src/app/globals.css` in the `:root` selector.
 
 | Variable | Value | Purpose |
 |----------|-------|---------|
-| `--content-padding-x` | 32px | Left/right padding for main content areas |
-| `--content-padding-y` | 32px | Top/bottom padding for main content areas |
+| `--content-padding-x` | 24px | Left/right padding for main content areas |
+| `--content-padding-y` | 20px | Top/bottom padding for main content areas |
 | `--content-max-width` | 1200px | Maximum width for centered layouts (Dashboard) |
 
 **Usage:**
@@ -63,22 +63,22 @@ All values are in `src/app/globals.css` in the `:root` selector.
 
 | Variable | Value | Purpose |
 |----------|-------|---------|
-| `--content-gap` | 24px | Gap between major sections (header → toolbar → content) |
+| `--content-gap` | 20px | Gap between major sections (header → toolbar → content) |
 | `--header-gap` | 24px | Gap in page header between title/subtitle and action buttons |
-| `--toolbar-gap` | 16px | Gap between toolbar left and right groups |
-| `--section-gap` | 16px | Gap between content sections (cards, lists) |
-| `--component-gap` | 12px | Gap between small components (form fields, buttons) |
+| `--toolbar-gap` | 12px | Gap between toolbar left and right groups |
+| `--section-gap` | 12px | Gap between content sections (cards, lists) |
+| `--component-gap` | 8px | Gap between small components (form fields, buttons) |
 
 **Spacing Hierarchy:**
 ```
---content-gap (24px) — Largest, between major layout sections
+--content-gap (20px) — Largest, between major layout sections
   ↓
 --header-gap (24px) — Large, within header area
   ↓
---toolbar-gap (16px) — Medium, toolbar sections
---section-gap (16px) — Medium, content sections
+--toolbar-gap (12px) — Medium, toolbar sections
+--section-gap (12px) — Medium, content sections
   ↓
---component-gap (12px) — Small, between small items
+--component-gap (8px) — Small, between small items
 ```
 
 ### Typography Variables (Reference)
@@ -113,7 +113,7 @@ Container for the entire page. Applies `--content-gap` between children.
 **Styles:**
 - `display: flex`
 - `flex-direction: column`
-- `gap: var(--content-gap)` (24px)
+- `gap: var(--content-gap)` (20px)
 
 ---
 
@@ -138,7 +138,7 @@ Consistent header with title, optional subtitle, and optional action.
 - `display: flex`
 - `justify-content: space-between`
 - `align-items: center`
-- `gap: var(--toolbar-gap)` (16px) — between left and right
+- `gap: var(--toolbar-gap)` (12px) — between left and right
 - Title/subtitle container has `gap: 4px`
 - Title: 32px, 600 weight, -0.01em letter-spacing
 - Subtitle: 14px, text-muted color
@@ -189,8 +189,8 @@ Flexible toolbar for filters (left) and controls (right).
 - `display: flex`
 - `justify-content: space-between`
 - `align-items: center`
-- `gap: var(--toolbar-gap)` (16px) — between left and right groups
-- Left/right sections: `gap: var(--component-gap)` (12px) between items
+- `gap: var(--toolbar-gap)` (12px) — between left and right groups
+- Left/right sections: `gap: var(--component-gap)` (8px) between items
 - Right section auto-margins to far right if left is empty
 
 **Example:**
@@ -243,7 +243,7 @@ Container for main content with section gap.
 **Styles:**
 - `display: flex`
 - `flex-direction: column`
-- `gap: var(--section-gap)` (16px)
+- `gap: var(--section-gap)` (12px)
 
 ---
 
@@ -253,8 +253,8 @@ Container for main content with section gap.
 ┌─────────────────────────────────────────────┐
 │  Sidebar (fixed 204px)   │  Main Content   │
 ├──────────────────────────┼─────────────────┤
-│  (nav)                   │  padding-x: 32px
-│  (fixed)                 │  padding-y: 32px
+│  (nav)                   │  padding-x: 24px
+│  (fixed)                 │  padding-y: 20px
 │                          │
 │                          │  ┌──────────────┐
 │                          │  │ PageHeader   │ (title + subtitle + action)
@@ -262,7 +262,7 @@ Container for main content with section gap.
 │                          │  │ gap: 16px    │ (header-action gap)
 │                          │  └──────────────┘
 │                          │
-│                          │  gap: --content-gap (24px)
+│                          │  gap: --content-gap (20px)
 │                          │
 │                          │  ┌──────────────┐
 │                          │  │ PageToolbar  │ (filters + controls)
@@ -270,7 +270,7 @@ Container for main content with section gap.
 │                          │  │ gap: 12px    │ (items)
 │                          │  └──────────────┘
 │                          │
-│                          │  gap: --content-gap (24px)
+│                          │  gap: --content-gap (20px)
 │                          │
 │                          │  ┌──────────────┐
 │                          │  │ PageContent  │ (cards, lists, tables)
@@ -334,8 +334,8 @@ When building a new page:
 - If custom spacing needed, add to `className` prop
 
 ### Content gaps feel wrong
-- `--section-gap` is 16px — this is intentional for visual hierarchy
-- If nested cards, use `--component-gap` (12px) internally
+- `--section-gap` is 12px — this is intentional for visual hierarchy
+- If nested cards, use `--component-gap` (8px) internally
 - Never mix hardcoded px values with variables
 
 ### Typography doesn't scale

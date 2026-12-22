@@ -41,7 +41,7 @@ export function ConfirmDialog({
       initialFocusRef={confirmRef}
       dismissible={!pending}
     >
-      <div className="flex flex-col gap-lg">
+      <div className="flex flex-col gap-4">
         <div className="flex gap-md">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-error-subtle text-error">
             <Warning size={16} aria-hidden />

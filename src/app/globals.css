@@ -118,17 +118,17 @@
 
   /* Layout Tokens */
   /* Content padding & max-width.
-     Phones use the 16px step; 768px and up use the 32px page inset. */
+     Phones use the 16px step; 768px and up use 24px sides and 20px top. */
   --content-padding-x: 16px;
   --content-padding-y: 16px;
   --content-max-width: 1200px;
 
   /* Main gaps/spacing */
-  --content-gap: 32px;
+  --content-gap: 20px;
   --header-gap: 24px;
-  --toolbar-gap: 16px;
-  --section-gap: 16px;
-  --component-gap: 12px;
+  --toolbar-gap: 12px;
+  --section-gap: 12px;
+  --component-gap: 8px;
 
   /* Heading styles */
   --heading-xl-size: 32px;
@@ -173,8 +173,8 @@
 
 @media (min-width: 768px) {
   :root {
-    --content-padding-x: 32px;
-    --content-padding-y: 32px;
+    --content-padding-x: 24px;
+    --content-padding-y: 20px;
   }
 }
 
@@ -480,19 +480,20 @@ input[type="number"] {
   to   { opacity: 0; }
 }
 
+/* A short slide. Crossing the whole panel width takes longer than reading it. */
 @keyframes sheet-in {
-  from { opacity: 0; transform: translateX(100%); }
+  from { opacity: 0; transform: translateX(24px); }
   to   { opacity: 1; transform: translateX(0); }
 }
 
 @keyframes sheet-out {
   from { opacity: 1; transform: translateX(0); }
-  to   { opacity: 0; transform: translateX(100%); }
+  to   { opacity: 0; transform: translateX(16px); }
 }
 
 @keyframes modal-in {
-  from { opacity: 0; transform: scale(0.98) translateY(8px); }
-  to   { opacity: 1; transform: scale(1) translateY(0); }
+  from { opacity: 0; transform: scale(0.98); }
+  to   { opacity: 1; transform: scale(1); }
 }
 
 @keyframes modal-out {
@@ -501,8 +502,8 @@ input[type="number"] {
 }
 
 @keyframes dropdown-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: scale(0.97); }
+  to   { opacity: 1; transform: scale(1); }
 }
 
 @keyframes token-in {
@@ -577,11 +578,24 @@ input[type="number"] {
 }
 
 .animate-modal-in {
-  animation: modal-in var(--motion-slow) var(--ease-out) both;
+  animation: modal-in var(--motion-base) var(--ease-out) both;
 }
 
 .animate-modal-out {
   animation: modal-out var(--motion-fast) var(--ease-in) both;
+}
+
+/* What dims the page behind a dialog. No blur: the page stays readable, and a
+   full-window blur is the most expensive thing on screen. */
+.overlay-scrim {
+  background: color-mix(in srgb, var(--base) 62%, transparent);
+}
+/* A side panel keeps its list readable: you step through it with J and K. */
+.overlay-scrim-light {
+  background: color-mix(in srgb, var(--base) 34%, transparent);
+}
+.animate-scrim-in {
+  animation: fade-in var(--motion-fast) var(--ease-out) both;
 }
 
 .animate-fade-out {
@@ -612,94 +626,13 @@ input[type="number"] {
   animation: slide-out-right var(--motion-base) var(--ease-in) both;
 }
 
-/* Sheet — a side panel, not a centred dialog. Travels further, so it gets
-   --motion-slower rather than the modal's --motion-slow. */
+/* Sheet — a side panel, not a centred dialog. */
 .animate-sheet-in {
-  animation: sheet-in var(--motion-slower) var(--ease-out) both;
+  animation: sheet-in var(--motion-base) var(--ease-out) both;
 }
 
 .animate-sheet-out {
-  animation: sheet-out var(--motion-base) var(--ease-in) both;
-}
-
-/* Kettle celebration: the jump row is atlas row 4 (y -832px) and only has 5
- * drawn frames — the old -624px/steps(8) values sampled the 4-frame waving row
- * and left the mascot blank for half the loop. 0.75s keeps ~6.7fps cadence. */
-@keyframes kettle-jump {
-  100% { background-position-x: -960px; mask-position-x: -960px; }
-}
-.animate-pet-jump-kettle {
-  width: 192px;
-  height: 208px;
-  background-image: url('/pet/assets/spritesheet.orig.webp');
-  background-position: 0px -832px;
-  background-size: 1536px 1872px;
-  background-repeat: no-repeat;
-  animation: kettle-jump 0.75s steps(5) infinite;
-  filter: drop-shadow(0 0 12px var(--accent-dim));
-}
-
-/* Female mascot jump — live companion atlas is v2 1536x2288 (8x11 of
- * 192x208). Jump is row 4, 8 frames, matching public/pet/pet.js FEMALE_PRESET. */
-@keyframes female-jump {
-  100% { background-position-x: -1536px; mask-position-x: -1536px; }
-}
-.animate-pet-jump-female {
-  width: 192px;
-  height: 208px;
-  background-image: url('/pet/assets/sprite-2-v2.clean.webp');
-  background-position: 0px -832px;
-  background-size: 1536px 2288px;
-  background-repeat: no-repeat;
-  animation: female-jump 1.2s steps(8) infinite;
-  filter: drop-shadow(0 0 12px var(--accent-dim));
-}
-
-/* Stage wrapper for the inline celebration mascot: a soft ground shadow that
- * pulses in time with the jump cycle, so the sprite reads as airborne above a
- * floor instead of floating in the card. */
-[data-analog] .pet-stage .lcd-pet-sprite {
-  position: relative;
-  filter: none;
-  mask-position: 0 -832px;
-  mask-size: 1536px 1872px;
-}
-[data-analog] .pet-stage[data-mascot="cat"] .lcd-pet-sprite,
-[data-analog] .pet-stage .animate-pet-jump-female { mask-size: 1536px 2288px; }
-
-.pet-stage {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.pet-stage .pet-shadow {
-  position: absolute;
-  bottom: 8px;
-  left: 50%;
-  width: 64px;
-  height: 10px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--text-primary) 16%, transparent), transparent 70%);
-  transform: translateX(-50%);
-  animation: pet-shadow-pulse 0.75s ease-in-out infinite;
-  pointer-events: none;
-}
-
-.pet-stage[data-mascot="female"] .pet-shadow {
-  animation-duration: 1.2s;
-}
-
-@keyframes pet-shadow-pulse {
-  0%, 100% { transform: translateX(-50%) scaleX(1); opacity: 0.85; }
-  50%      { transform: translateX(-50%) scaleX(0.78); opacity: 0.5; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-pet-jump-kettle,
-  .animate-pet-jump-female { animation-iteration-count: 3; }
-  .pet-stage .pet-shadow { animation: none; }
+  animation: sheet-out var(--motion-fast) var(--ease-in) both;
 }
 
 .animate-skeleton {
@@ -738,11 +671,6 @@ input[type="number"] {
   animation: completion-summary-in 220ms var(--ease-out) 470ms both;
 }
 
-/* Stagger helpers — set --index on the element */
-.stagger {
-  animation-delay: calc(var(--index, 0) * 40ms);
-}
-
 /* ─── Panel & calendar animations ─────────────────────────── */
 
 @keyframes panel-slide-in {
@@ -760,11 +688,11 @@ input[type="number"] {
 .btn-interactive {
   transition:
     background var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
     transform var(--motion-fast) var(--ease-out),
     opacity var(--motion-fast) var(--ease-out);
 }
-.btn-interactive:hover  { transform: translateY(-1px); }
-.btn-interactive:active { transform: scale(0.97); }
+.btn-interactive:active { transform: scale(0.98); }
 
 /* Nav / list items */
 .nav-interactive {
@@ -801,43 +729,9 @@ input[type="number"] {
   animation: checkbox-pop 200ms var(--ease-out) both;
 }
 
-@keyframes active-nav-indicator {
-  from { opacity: 0; transform: translateY(-50%) scaleY(0.4); }
-  to { opacity: 1; transform: translateY(-50%) scaleY(1); }
-}
-.animate-nav-indicator {
-  animation: active-nav-indicator 200ms var(--ease-out) both;
-}
-
-@keyframes banner-glow-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(0, 102, 255, 0.2); }
-  70% { box-shadow: 0 0 0 6px rgba(0, 102, 255, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(0, 102, 255, 0); }
-}
-.animate-banner-glow {
-  animation: banner-glow-pulse 2s infinite var(--ease-standard);
-}
-
-.sidebar-link-interactive {
-  transition:
-    transform var(--motion-fast) var(--ease-out),
-    background var(--motion-fast) var(--ease-out),
-    color var(--motion-fast) var(--ease-out);
-}
-.sidebar-link-interactive:hover {
-  transform: translateX(1.5px);
-}
-.sidebar-link-interactive:active {
-  transform: scale(0.98);
-}
-
 .task-row-completing {
   opacity: 0.5;
-  transform: scale(0.985);
-  transition:
-    opacity 350ms var(--ease-out),
-    transform 350ms var(--ease-out),
-    background var(--motion-fast) var(--ease-out);
+  transition: opacity var(--motion-base) var(--ease-out);
 }
 
 
@@ -869,7 +763,7 @@ input[type="number"] {
   background-color: var(--lcd-screen);
 }
 
-[data-analog] :is(.btn-interactive, .sidebar-link-interactive, [class*="hover:-translate-y"]):hover {
+[data-analog] :is([class*="hover:-translate-y"]):hover {
   transform: none;
 }
 
@@ -891,8 +785,7 @@ input[type="number"] {
 [data-analog] [stroke="white"] { stroke: var(--on-accent); }
 [data-analog] img.object-cover { filter: grayscale(1); }
 [data-analog] .tabular-nums { font-family: var(--font-geist-mono), monospace; }
-[data-analog] .animate-banner-glow { animation: none; }
-[data-analog] :is(.task-finished-glow, .pet-shadow, [class*="gradient"], [style*="gradient"]) { background-image: none !important; }
+[data-analog] :is(.task-finished-glow, [class*="gradient"], [style*="gradient"]) { background-image: none !important; }
 [data-analog] [style*="drop-shadow"] { filter: none !important; }
 [data-analog] :is(.bg-red-500, .bg-amber-400, .bg-amber-500, .bg-emerald-400, .bg-emerald-500) { background-color: var(--lcd-ink); }
 [data-analog] :is(.text-red-500, .text-amber-500, .text-emerald-500, [class*="hover:text-rose"]:hover) { color: var(--lcd-ink); }

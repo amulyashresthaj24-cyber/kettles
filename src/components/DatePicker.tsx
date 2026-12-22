@@ -24,6 +24,14 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
     new Date(new Date().getFullYear(), new Date().getMonth(), 1)
   );
   const anchorRef = useRef<HTMLButtonElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const pendingDay = useRef<number | null>(null);
+
+  const pick = (next: string) => {
+    onChange(next);
+    setOpen(false);
+    anchorRef.current?.focus({ preventScroll: true });
+  };
 
   const selectedDate = value
     ? (() => {
@@ -64,8 +72,7 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
 
   function handleDayClick(day: number) {
     const newDate = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), day);
-    onChange(toLocalDateString(newDate));
-    setOpen(false);
+    pick(toLocalDateString(newDate));
   }
 
   function handlePrev() {
@@ -81,6 +88,46 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
   const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
   const emptyDays = Array.from({ length: firstDay }, (_, i) => i);
 
+  const today = new Date();
+  const inMonth = (date: Date) =>
+    date.getFullYear() === currentMonth.getFullYear() && date.getMonth() === currentMonth.getMonth();
+  const focusDay =
+    selectedDate && inMonth(selectedDate) ? selectedDate.getDate() : inMonth(today) ? today.getDate() : 1;
+
+  const focusCell = (day: number) =>
+    gridRef.current?.querySelector<HTMLButtonElement>(`[data-day="${day}"]`)?.focus({ preventScroll: true });
+
+  // Set by an arrow key that leaves the month, and used once the next one is drawn.
+  useEffect(() => {
+    if (!open || pendingDay.current === null) return;
+    focusCell(pendingDay.current);
+    pendingDay.current = null;
+  }, [open, currentMonth]);
+
+  useEffect(() => {
+    if (!open) return;
+    // The panel is placed after a first pass, so its cells exist a frame later.
+    const raf = requestAnimationFrame(() =>
+      gridRef.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true })
+    );
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
+
+  function handleGridKey(event: React.KeyboardEvent) {
+    const move = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+    const from = Number((event.target as HTMLElement).dataset.day);
+    if (!move || !from) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const next = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), from + move);
+    if (inMonth(next)) {
+      focusCell(next.getDate());
+      return;
+    }
+    pendingDay.current = next.getDate();
+    setCurrentMonth(new Date(next.getFullYear(), next.getMonth(), 1));
+  }
+
   const displayValue = selectedDate
     ? selectedDate.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })
     : "";
@@ -94,7 +141,9 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
           e.stopPropagation();
           setOpen(!open);
         }}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-raised hover:bg-surface-mid text-[12px] font-medium text-text-secondary transition-colors"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className="flex h-7 items-center gap-1.5 rounded-full border border-border-subtle px-2 text-[12px] font-medium text-text-secondary transition-colors duration-fast hover:bg-surface-mid focus-ring max-md:h-9"
       >
         <CalendarBlank size={12} className="text-text-muted shrink-0" />
         <span>{displayValue || placeholder}</span>
@@ -106,16 +155,18 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
         onClose={() => setOpen(false)}
         prefer="top"
         minWidth={288}
-        maxHeight={360}
+        maxHeight={400}
+        contentHeight={340}
         padded={false}
-        className="p-4"
+        className="p-3"
       >
           {/* Header */}
           <div className="flex items-center justify-between mb-4">
             <button
               type="button"
               onClick={handlePrev}
-              className="w-7 h-7 flex items-center justify-center rounded-md transition-colors hover:bg-surface-mid"
+              aria-label="Previous month"
+              className="w-7 h-7 flex items-center justify-center rounded-md transition-colors duration-fast hover:bg-surface-mid focus-ring-inset"
               style={{ color: "var(--text-muted)" }}
             >
               <CaretLeft size={16} />
@@ -126,7 +177,8 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
             <button
               type="button"
               onClick={handleNext}
-              className="w-7 h-7 flex items-center justify-center rounded-md transition-colors hover:bg-surface-mid"
+              aria-label="Next month"
+              className="w-7 h-7 flex items-center justify-center rounded-md transition-colors duration-fast hover:bg-surface-mid focus-ring-inset"
               style={{ color: "var(--text-muted)" }}
             >
               <CaretRight size={16} />
@@ -147,7 +199,7 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
           </div>
 
           {/* Days grid */}
-          <div className="grid grid-cols-7 gap-1">
+          <div ref={gridRef} role="group" aria-label="Days" className="grid grid-cols-7 gap-1" onKeyDown={handleGridKey}>
             {emptyDays.map((_, i) => (
               <div key={`empty-${i}`} />
             ))}
@@ -160,8 +212,13 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
                 <button
                   key={day}
                   type="button"
+                  data-day={day}
+                  // One tab stop; the arrow keys move between days.
+                  tabIndex={day === focusDay ? 0 : -1}
+                  aria-label={date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
+                  aria-current={isToday ? "date" : undefined}
                   onClick={() => handleDayClick(day)}
-                  className="w-8 h-8 rounded-md text-[12px] font-medium transition-colors"
+                  className="h-8 w-8 rounded-md text-[12px] font-medium tabular-nums transition-colors duration-fast hover:shadow-[inset_0_0_0_1px_var(--border)] focus-ring-inset"
                   style={{
                     background: isSelected ? "var(--accent)" : isToday ? "var(--surface-mid)" : "transparent",
                     color: isSelected ? "var(--on-accent)" : isToday ? "var(--accent)" : "var(--text-primary)",
@@ -173,23 +230,24 @@ export function DatePicker({ value, onChange, placeholder = "Due date" }: DatePi
             })}
           </div>
 
-          {/* Clear button */}
-          {selectedDate && (
+          <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-2">
             <button
               type="button"
-              onClick={() => {
-                onChange("");
-                setOpen(false);
-              }}
-              className="w-full mt-3 py-2 text-[12px] font-medium rounded-md transition-colors"
-              style={{
-                background: "var(--surface-mid)",
-                color: "var(--text-muted)",
-              }}
+              onClick={() => pick(toLocalDateString(new Date()))}
+              className="h-7 rounded-md px-2 text-[12px] font-medium text-text-secondary transition-colors duration-fast hover:bg-surface-mid hover:text-text-primary focus-ring-inset"
             >
-              Clear
+              Today
             </button>
-          )}
+            {selectedDate && (
+              <button
+                type="button"
+                onClick={() => pick("")}
+                className="h-7 rounded-md px-2 text-[12px] font-medium text-text-muted transition-colors duration-fast hover:bg-surface-mid hover:text-text-primary focus-ring-inset"
+              >
+                Clear
+              </button>
+            )}
+          </div>
       </AnchoredOverlay>
     </div>
   );

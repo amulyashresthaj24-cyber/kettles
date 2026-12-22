@@ -2,17 +2,27 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { Kbd } from "@/components/Kbd";
 
 type Side = "top" | "bottom" | "left" | "right";
 
 interface TooltipProps {
   label: React.ReactNode;
+  /** Shortcut for the same action, in `lib/shortcuts.ts` shape. */
+  keys?: string[];
   children: React.ReactElement;
   side?: Side;
   /** Delay before showing, ms. Leaving is always instant. */
   delay?: number;
   disabled?: boolean;
 }
+
+/**
+ * Once one tooltip has been read, its neighbours open at once. Moving along a
+ * toolbar should not cost the delay again for every button.
+ */
+const WARM_MS = 400;
+let lastHiddenAt = -Infinity;
 
 const SIDE_CLASSES: Record<Side, string> = {
   top: "bottom-full left-1/2 -translate-x-1/2 mb-1.5",
@@ -31,6 +41,7 @@ const SIDE_CLASSES: Record<Side, string> = {
  */
 export function Tooltip({
   label,
+  keys,
   children,
   side = "top",
   delay = 400,
@@ -52,13 +63,17 @@ export function Tooltip({
   const show = () => {
     if (disabled) return;
     clear();
-    timer.current = window.setTimeout(() => setOpen(true), delay);
+    const warm = performance.now() - lastHiddenAt < WARM_MS;
+    timer.current = window.setTimeout(() => setOpen(true), warm ? 0 : delay);
   };
 
   // Instant on the way out — a lingering tooltip reads as a stuck UI.
   const hide = React.useCallback(() => {
     clear();
-    setOpen(false);
+    setOpen((wasOpen) => {
+      if (wasOpen) lastHiddenAt = performance.now();
+      return false;
+    });
   }, [clear]);
 
   // Escape dismisses without moving the pointer, matching every other overlay.
@@ -89,12 +104,13 @@ export function Tooltip({
           className={cn(
             "pointer-events-none absolute z-tooltip whitespace-nowrap rounded-sm",
             "bg-surface-raised border border-border-subtle shadow-elevation-2",
-            "px-2 py-1 text-[12px] font-medium text-text-secondary",
+            "flex items-center gap-2 px-2 py-1 text-[12px] font-medium text-text-secondary",
             "animate-fade-in",
             SIDE_CLASSES[side]
           )}
         >
           {label}
+          {keys && <Kbd keys={keys} />}
         </span>
       )}
     </span>

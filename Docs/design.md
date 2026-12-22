@@ -656,7 +656,6 @@ Never exceed 300ms.
   transition: background var(--motion-fast) var(--ease-out),
               transform var(--motion-fast) var(--ease-out);
 }
-.button:hover { transform: translateY(-1px); }
 .button:active { transform: scale(0.97); }
 ```
 
@@ -673,38 +672,11 @@ Instant response (<50ms). No delay. No bounce-back.
 
 Prefer color/opacity over movement.
 
-#### Dropdown / Autocomplete
+#### Menus, Modals, Panels
 
-```css
-.dropdown { animation: dropdown-in 160ms var(--ease-out); }
-.dropdown-exit { animation: dropdown-out 120ms var(--ease-in); }
-
-@keyframes dropdown-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes dropdown-out {
-  from { opacity: 1; transform: translateY(0); }
-  to   { opacity: 0; transform: translateY(2px); }
-}
-```
-
-#### Modal / Panel
-
-```css
-.modal { animation: modal-in 220ms var(--ease-out); }
-.modal-exit { animation: modal-out 160ms var(--ease-in); }
-.modal-overlay { transition: opacity var(--motion-base) var(--ease-out); }
-
-@keyframes modal-in {
-  from { opacity: 0; transform: scale(0.98) translateY(8px); }
-  to   { opacity: 1; transform: scale(1) translateY(0); }
-}
-@keyframes modal-out {
-  from { opacity: 1; transform: scale(1); }
-  to   { opacity: 0; transform: scale(0.98); }
-}
-```
+The keyframes live in `src/app/globals.css`. Enter takes up to 180ms, exit 120ms.
+Anything opened by a key press people repeat, such as the command palette, the row
+cursor and selection, has no animation. Lists do not stagger in.
 
 #### Task Row
 
@@ -1055,250 +1027,52 @@ public/
 
 ---
 
-## 15. Dropdown Module
+## 15. Menus and Pickers
 
-All dropdown menus across the app **must** follow this spec exactly. Do not deviate.
+Every menu is `<Menu>` (`src/components/ui/menu.tsx`). Panels with other content use
+`<AnchoredOverlay>` (`src/components/ui/anchored-overlay.tsx`). Do not position a dropdown by hand.
 
-### Visual Spec
+| Part | Value |
+|------|-------|
+| Surface | `bg-surface-raised`, `border-border`, `rounded-lg`, `shadow-elevation-3` |
+| Padding | 4px around the list |
+| Row | 32px high, 8px sides, 13px text, 44px high on phones |
+| Current value | Check mark on the right. Never an accent fill |
+| Danger row | `text-error`, last, after a separator |
+| Motion | `animate-dropdown-in`, growing out of its trigger |
 
-```
-Background:    bg-surface-raised  (#191a1b)
-Border:        border border-border-subtle  (1px solid #1e1f20)
-Border radius: rounded-lg  (16px)
-Shadow:        shadow-2xl
-Z-index:       z-[100]
-Overflow:      overflow-hidden
-Position:      absolute, top-full mt-1  (below trigger)
-               OR bottom-full mb-2  (above trigger, e.g. inside modals)
-Min width:     match trigger or content, never narrower than 160px
-```
+Behaviour:
 
-### Animation
-
-Use **only** `.animate-dropdown-in` (160ms, ease-out). No other class. No inline animation.
-
-```css
-/* globals.css — do not add more dropdown keyframes */
-@keyframes dropdown-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-.animate-dropdown-in {
-  animation: dropdown-in 160ms var(--ease-out) both;
-}
-```
-
-### Search Input (when dropdown has search)
-
-```
-Container:   border-b border-border-subtle
-Input:       w-full px-3 py-2 text-[12px] bg-transparent outline-none
-             text-text-primary placeholder:text-text-faint
-```
-
-### Item Row
-
-```
-Padding:     px-2.5 py-1.5
-Font:        text-[12px] text-text-primary
-Radius:      rounded-md  (on each item, not container)
-Hover:       hover:bg-surface-mid
-Selected:    bg-accent text-white font-medium
-Danger item: text-error hover:bg-error/10
-```
-
-### Scroll Area (when items overflow)
-
-```
-max-h-[240px] overflow-y-auto p-1
-```
-
-### Section Group Header (optional)
-
-```
-text-[11px] font-semibold uppercase tracking-[0.05em] text-text-faint
-px-2.5 pt-2 pb-1
-```
-
-### Trigger Button
-
-```
-Use existing Button variants (ghost, secondary) or a pill control.
-Caret icon: rotate-180 when open.
-Never use a raw <select> element styled as a dropdown — only for native OS selects.
-```
-
-### Close Behavior
-
-- Click outside → close (mousedown listener on document, check `ref.current.contains`)
-- Escape key → close
-- Item select → close
-
-### Rules
-
-- **Never** use `box-shadow` inline for dropdowns — use `shadow-2xl` class.
-- **Never** use `rounded-[10px]` or other arbitrary radii — use `rounded-lg`.
-- **Never** use CSS variables inline (`style={{ border: "1px solid var(--border-subtle)" }}`) — use Tailwind token classes (`border border-border-subtle`).
-- **Never** add a new animation class for dropdowns — `animate-dropdown-in` is canonical.
-- **Always** set `z-[100]` so dropdowns float above modals and panels.
+- Arrow keys, Enter, first letter, and any single key printed on a row all work.
+- A submenu replaces the list in place. Escape or Backspace goes back one step.
+- Opening checks the current value. Closing returns focus to what opened it.
+- The first click outside closes the menu only, not the dialog under it.
+- Print the shortcut on the row with `keys`. That is how people learn it.
 
 ---
 
-## 16. Overlay Module
+## 16. Overlays
 
-Overlays cover two patterns: **centered modals** and **side panels**. Both share a backdrop.
+Every popup is `<Modal>` (`src/components/ui/modal.tsx`).
 
----
+| Variant | Use | Position | Motion |
+|---------|-----|----------|--------|
+| `dialog` | Confirms and forms. `align="top"` for forms that grow | Centre, or 12vh from the top | Short fade and scale |
+| `sheet` | Detail over a list | Right edge, 8px inset, full screen on phones | Slides in |
+| `palette` | Search first | 14vh from the top | None: it opens with a key press |
 
-### 16a. Centered Modal
+Spacing:
 
-Use the `<Modal>` primitive (`src/components/ui/modal.tsx`) as the shell. Only customize content inside.
+- Default padding is 16px. A form that draws its own header passes `p-0` and uses 16px sides.
+- Title to content 12px. Between groups 12 to 16px. Footer 16px by 12px.
+- Property rows are 32px high.
 
-#### Backdrop
+Behaviour:
 
-```
-fixed inset-0 z-50
-background: bg-base/60 backdrop-blur-sm
-animation: animate-fade-in  (opacity only, 180ms)
-```
-
-#### Modal Container
-
-```
-background:    bg-surface-raised
-border:        border border-border-subtle
-border-radius: rounded-xl  (20px)
-shadow:        shadow-2xl
-padding:       p-2xl  (24px)
-animation:     animate-modal-in  (220ms, scale+translateY)
-max-width:     max-w-[560px] w-full
-```
-
-#### Animation
-
-```css
-@keyframes modal-in {
-  from { opacity: 0; transform: scale(0.98) translateY(8px); }
-  to   { opacity: 1; transform: scale(1) translateY(0); }
-}
-.animate-modal-in { animation: modal-in 220ms var(--ease-out) both; }
-```
-
-#### Header
-
-```
-flex items-center justify-between
-padding: px-xl py-md  (or px-6 py-4)
-border-bottom: border-b border-border-subtle
-title: text-[17px] font-semibold tracking-[-0.01em] text-text-primary
-close button: w-8 h-8 rounded-[8px] hover:bg-surface-mid text-text-faint
-```
-
-#### Body
-
-```
-flex flex-col gap-md px-xl pt-xl pb-lg
-overflow-y-auto if content may overflow
-```
-
-#### Footer
-
-```
-flex items-center justify-between gap-sm px-xl py-lg
-border-top: border-t border-border-subtle
-```
-
-#### Keyboard / Close
-
-- Escape → close
-- Backdrop click → close
-- Never close on content click (stopPropagation on modal container)
-
----
-
-### 16b. Side Panel (Right Drawer)
-
-Used for detail views (TaskDetailSidebar, etc.). Slides in from the right.
-
-#### Backdrop
-
-```
-fixed inset-0 z-40  (one level below panel)
-No background color — click-to-close only, transparent.
-```
-
-#### Panel Container
-
-```
-fixed right-0 top-0 bottom-0
-width: w-96  (384px)
-z-index: z-50
-background: bg-surface-raised
-border-left: border-l border-border-subtle
-shadow: -4px 0 24px rgba(0,0,0,0.2)
-animation: panel-animate  (200ms translateX slide-in from right)
-flex flex-col overflow-hidden
-```
-
-#### Animation
-
-```css
-@keyframes panel-slide-in {
-  from { opacity: 0; transform: translateX(24px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-.panel-animate { animation: panel-slide-in 0.2s var(--ease-out) both; }
-```
-
-#### Panel Header
-
-```
-flex items-start justify-between p-6 shrink-0
-border-bottom: border-b border-border-subtle
-title: text-[17px] font-semibold text-text-primary
-close button: w-8 h-8 rounded-[8px] hover:bg-surface-mid text-text-muted
-```
-
-#### Panel Body
-
-```
-flex-1 overflow-y-auto
-content: flex flex-col gap-6 p-6
-section labels: text-[11px] uppercase tracking-wider font-medium text-text-faint
-```
-
-#### Panel Footer
-
-```
-shrink-0 p-5
-border-top: border-t border-border-subtle
-buttons: flex gap-3, h-9 rounded-[8px] text-[13px] font-medium
-  secondary: bg-surface-mid text-text-secondary
-  primary:   bg-accent text-white
-```
-
-#### Keyboard / Close
-
-- Escape → close
-- Backdrop click → close
-- Panel content click → no close (stopPropagation not needed — backdrop is behind panel)
-
----
-
-### Z-Index Stack
-
-| Layer | z-index | Element |
-|-------|---------|---------|
-| Base content | 0 | Page, time grid |
-| Sticky headers | 10 | Floating now-indicator |
-| Side panel backdrop | 40 | Click-to-close transparent layer |
-| Side panel / Modal | 50 | Panel, modal container |
-| Dropdown | 100 | All dropdown menus |
-| Command palette | 100 | Global command menu |
-
-**Rule:** Dropdowns always win over panels. Panels win over page content.
-
----
+- The page behind is dimmed, never blurred. A sheet dims it less, so the list stays readable.
+- Escape closes the top layer only. Focus goes in on open and back on close.
+- Closing a new-task form keeps what was typed until reload.
+- Anything that cannot be undone asks first with `<ConfirmDialog>`.
 
 ## 17. Last Updated
 
