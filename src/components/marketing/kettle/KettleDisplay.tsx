@@ -9,12 +9,14 @@ import { PANEL, SCENE, VERT } from "./shaders";
  * `anchorRef` is an empty box the page lays out normally. The kettle's foot sits
  * on that box's bottom edge and scales to its width, so placement stays in CSS.
  * The canvas itself fills its parent, which lets the steam leave the box.
+ * Where `copyRef` sits above the kettle, the steam clears before it reaches it.
  */
 
 type Props = {
   boiling: boolean;
   night: boolean;
   anchorRef: React.RefObject<HTMLDivElement>;
+  copyRef: React.RefObject<HTMLDivElement>;
   className?: string;
 };
 
@@ -26,6 +28,8 @@ const DOT_CSS = 3;
 const WARM = 0.24;
 /** World units the anchor's width covers, spout to handle side. */
 const WORLD_WIDTH = 3.2;
+/** Clear air between the steam and the copy above it, in CSS pixels. */
+const COPY_GAP = 8;
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string) {
   const shader = gl.createShader(type);
@@ -56,7 +60,7 @@ function parseRgb(color: string): [number, number, number] {
   return [(parts[0] ?? 0) / 255, (parts[1] ?? 0) / 255, (parts[2] ?? 0) / 255];
 }
 
-export function KettleDisplay({ boiling, night, anchorRef, className = "" }: Props) {
+export function KettleDisplay({ boiling, night, anchorRef, copyRef, className = "" }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const live = useRef({ boiling, night });
   const redraw = useRef<() => void>(() => {});
@@ -88,7 +92,7 @@ export function KettleDisplay({ boiling, night, anchorRef, className = "" }: Pro
       prev: at(scene, "uPrev"), center: at(scene, "uCenter"), scale: at(scene, "uScale"),
       time: at(scene, "uTime"), heat: at(scene, "uHeat"), night: at(scene, "uNight"),
       yaw: at(scene, "uYaw"), mouse: at(scene, "uMouse"), gust: at(scene, "uGust"),
-      persist: at(scene, "uPersist"),
+      persist: at(scene, "uPersist"), roof: at(scene, "uRoof"),
     };
     const p = {
       scene: at(panel, "uScene"), ink: at(panel, "uInk"), cell: at(panel, "uCell"),
@@ -110,6 +114,7 @@ export function KettleDisplay({ boiling, night, anchorRef, className = "" }: Pro
     let dpr = 1;
     let center: [number, number] = [0, 0];
     let scale = 1;
+    let roof = 1e5;
     let fresh = true;
 
     const place = () => {
@@ -123,6 +128,9 @@ export function KettleDisplay({ boiling, night, anchorRef, className = "" }: Pro
       const x = (a.left - h.left + a.width * 0.56) * toCells;
       const y = (h.bottom - a.bottom) * toCells;
       center = [x, y + scale * 0.86];
+      // Beside the copy the steam is free to climb. Under it, it stops short.
+      const c = copyRef.current?.getBoundingClientRect();
+      roof = c && c.right > a.left + 1 ? (h.bottom - c.bottom - COPY_GAP) * toCells : 1e5;
     };
 
     const resize = () => {
@@ -176,6 +184,7 @@ export function KettleDisplay({ boiling, night, anchorRef, className = "" }: Pro
       gl.uniform2f(s.mouse, pointer.x, pointer.y);
       gl.uniform1f(s.gust, pointer.gust);
       gl.uniform1f(s.persist, fresh || calm ? 0 : 1);
+      gl.uniform1f(s.roof, roof);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       front = back;
       fresh = false;
@@ -249,6 +258,7 @@ export function KettleDisplay({ boiling, night, anchorRef, className = "" }: Pro
     });
     ro.observe(host);
     if (anchorRef.current) ro.observe(anchorRef.current);
+    if (copyRef.current) ro.observe(copyRef.current);
     const io = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
       if (visible) start();
@@ -282,7 +292,7 @@ export function KettleDisplay({ boiling, night, anchorRef, className = "" }: Pro
       gl.deleteProgram(scene);
       gl.deleteProgram(panel);
     };
-  }, [anchorRef]);
+  }, [anchorRef, copyRef]);
 
   return <canvas ref={canvasRef} className={`k-kettle ${className}`} aria-hidden />;
 }

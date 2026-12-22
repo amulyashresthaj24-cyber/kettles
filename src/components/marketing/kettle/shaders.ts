@@ -26,6 +26,7 @@ uniform float uYaw;
 uniform vec2 uMouse;       // cells
 uniform float uGust;       // how hard the pointer is pushing the steam
 uniform float uPersist;    // 0 on the first frame, so nothing smears in
+uniform float uRoof;       // cells, the height the steam must be gone by
 
 const float PITCH = 0.20;
 const float FLOOR_Y = -0.50;
@@ -122,12 +123,12 @@ float box(float v, float a, float b, float s) {
   return smoothstep(a - s, a + s, v) * (1.0 - smoothstep(b - s, b + s, v));
 }
 
-float steam(vec2 q, vec2 mouse) {
+float steam(vec2 q, vec2 mouse, float roof) {
   float h = q.y;
   if (h < -0.02) return 0.0;
   float t = uTime;
   float speed = mix(0.32, 0.95, uHeat);
-  float reach = mix(1.15, 3.6, uHeat);
+  float reach = min(mix(1.15, 3.6, uHeat), roof);
 
   // The pointer parts the plume rather than dragging it.
   vec2 away = q - mouse;
@@ -226,7 +227,9 @@ void main() {
 
   vec2 tip = vec2(dot(SPOUT, R), dot(SPOUT, U));
   vec2 ms = (uMouse - uCenter) / uScale - tip;
-  float s = steam(uv - tip - vec2(-0.02, 0.05), ms);
+  vec2 jet = tip + vec2(-0.02, 0.05);
+  float roof = max((uRoof - uCenter.y) / uScale - jet.y, 0.2);
+  float s = steam(uv - jet, ms, roof);
   ink = max(ink, hit ? 0.0 : s * mix(0.62, 0.74, uNight));
 
   float prev = texelFetch(uPrev, ivec2(cell), 0).r;

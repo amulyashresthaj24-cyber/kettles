@@ -13,13 +13,19 @@ export function Hero() {
   const { visit } = useVisit();
   const display = useDisplay();
   const anchor = useRef<HTMLDivElement>(null);
+  const copy = useRef<HTMLDivElement>(null);
 
   return (
     <section className="k-hero" id="top">
       <div className="k-stage">
-        <KettleDisplay boiling={visit.status === "running"} night={display === "night"} anchorRef={anchor} />
+        <KettleDisplay
+          boiling={visit.status === "running"}
+          night={display === "night"}
+          anchorRef={anchor}
+          copyRef={copy}
+        />
         <div className="k-wrap k-stage-grid">
-          <div className="k-stage-copy">
+          <div ref={copy} className="k-stage-copy">
             <h1 className="k-h1">
               Put the
               <br />
