@@ -7,13 +7,13 @@
 
 ## Stack
 
-- **Framework:** Next.js 14.2.4 (App Router, `"use client"` where interactive)
+- **Framework:** Next.js 14.2.35 (App Router, `"use client"` where interactive)
 - **Desktop:** Tauri v2 (Windows) in `src-tauri/` — tray, global shortcuts, idle detection, pet overlay, agent bridge
 - **Auth + DB:** Supabase (auth, postgres, edge functions)
 - **State:** Zustand via `src/lib/store-supabase.ts`
 - **Styling:** Tailwind CSS v3 + CSS variables in `src/app/globals.css`
 - **Icons:** `@phosphor-icons/react`, re-exported through `src/components/ui/icon.tsx`. Marketing-only icons live in `src/components/marketing/icons.ts` (icon.tsx ships on every page)
-- **Tests:** Vitest, `environment: "node"`, `src/**/*.test.ts` only. **No jsdom — do not write component tests.**
+- **Tests:** Vitest, `environment: "node"`, `src/**/*.test.ts` and `supabase/functions/_shared/**/*.test.ts` only. **No jsdom — do not write component tests.**
 
 ## Key Files
 
@@ -31,12 +31,16 @@
 | `src/lib/agent-runs.ts` | AI agent segments. Pure module — do not import the store into it |
 | `src/lib/report/data.ts` | Report aggregation + billing math |
 | `src/lib/rates.ts` | Project billing rates |
+| `src/lib/invoice.ts`, `billed.ts` | Invoice drafts from unbilled time, billed-through cutoff. Pure modules |
+| `src/lib/browser-activity.ts`, `app-usage.ts` | Per-app and per-site activity during a session. Stays on the PC, never billed, exported or shared |
+| `src/lib/marketing-offer.ts` | Facts for the features and pricing pages. Free during beta — do not add a Kettles price |
 | `src/lib/pet.ts`, `pet-context.ts` | Pet overlay state + moment selection |
 | `src/lib/mascot-custom.ts` | User-uploaded mascot — v1 contract, validation, generation prompt. Atlas lives in its own localStorage key, never in `preferences` |
 | `src/components/AppShell.tsx` | Root provider wrapper |
 | `src/components/DesktopShell.tsx` | Desktop-only chrome, idle recovery, tray sync |
 | `src/lib/nav-items.ts` | Grouped app destinations — **add new routes here** |
 | `src/components/Sidebar.tsx` | Main nav — renders `nav-items.ts` groups |
+| `src/components/ui/system.ts` | Shared class recipes (`panelClass()`, `ui.*`). See `Docs/ui-system.md` |
 | `src/app/globals.css` | CSS design tokens (`--accent`, `--text-*`, `--surface-*`, `--border-*`) |
 | `src-tauri/src/lib.rs` | Tauri commands, tray, windows, idle poll |
 | `src-tauri/src/agent_bridge.rs` | Loopback agent presence server (`127.0.0.1:41999`–`42010`) |
@@ -47,6 +51,10 @@
 
 ```
 /                   → marketing landing (src/app/(marketing)/page.tsx)
+/features           → public features tour
+/pricing            → public pricing page (free during beta)
+/legal/privacy      → Privacy Policy
+/legal/terms        → Terms
 /auth               → login/signup
 /auth/callback      → Supabase OAuth callback
 /onboarding         → new user setup
@@ -60,7 +68,8 @@
 /report             → time tracking analytics + export/share
 /invoices           → unbilled time grouped into a client invoice draft
 /calendar           → 7/14-day calendar view
-/settings           → preferences, desktop, pet
+/settings           → grouped settings screens, opened with ?tab=
+/settings/google-calendar/callback → Google Calendar OAuth callback
 /share?token=       → public read-only shared report
 ```
 
@@ -85,7 +94,10 @@ startSession(taskId, billable?, estimateMinutes?)
 startDraftSession(projectId?, billable?, estimateMinutes?)
 pauseSession()            // no args
 resumeSession()
-stopSession()             // no args — stops the active session
+finishSession()           // the UI ends a timer in two steps: finish,
+confirmSession(seconds?)  //   then confirm, optionally with an adjusted duration
+resumeFromFinishing() / saveSessionAsDraft()
+stopSession()             // no args — closes and confirms in one step, no review
 discardSession()
 deleteDraftSession(id)
 pruneExpiredDrafts()
@@ -102,6 +114,7 @@ loadAll() / loadTasks() / loadProjects() / loadClients() / loadSessions()
 - New components: `src/components/MyComponent.tsx`, `"use client"` if interactive
 - Colors: CSS vars (`--accent`, `--surface-2`, …), never hardcoded hex, never `#000`
 - Icons: import from `src/components/ui/icon.tsx`, not from `@phosphor-icons/react` directly (the marketing site uses `src/components/marketing/icons.ts`). No other icon libs, no emojis in UI
+- Panels and cards: use `panelClass()` and the `src/components/ui/` components, not a one-off background and border on a `div`
 - Popups: build on `src/components/ui/modal.tsx` (`dialog` / `sheet` / `palette`). Never `window.confirm/prompt/alert`
 - Store actions update the screen first, then persist through `serialWrite` + `writeEntity`, and roll back only when the server refuses (a network failure queues)
 - Live clocks: `useNow()` in the leaf that shows the time, never a page-level tick
@@ -124,6 +137,8 @@ npm run tauri:build          # desktop installer
 npm run deploy:functions     # deploy all edge functions
 npm run check:stable-version # package.json / lock / tauri.conf.json version match
 npm run validate:pet         # pet atlas geometry vs live config
+npm run agent:hooks          # install agent bridge hooks (agent:hooks:remove to undo)
+npm run audit:deps           # dependency audit
 ```
 
 ## Docs
@@ -133,9 +148,11 @@ npm run validate:pet         # pet atlas geometry vs live config
 | [`Docs/system.md`](Docs/system.md) | Product summary, locked decisions |
 | [`Docs/design.md`](Docs/design.md) | Design system — tokens, type scale, motion |
 | [`Docs/NOKIA/DESIGN.md`](Docs/NOKIA/DESIGN.md) | Analog display palette, controls, charts and assets |
+| [`Docs/ui-system.md`](Docs/ui-system.md) | Component recipes — which panel, metric or banner to use |
 | [`Docs/LAYOUT_TOKEN_REFERENCE.md`](Docs/LAYOUT_TOKEN_REFERENCE.md) | Layout components + spacing tokens |
 | [`Docs/agent-tracking-plan.md`](Docs/agent-tracking-plan.md) | Agent tracking spec (mandatory read, see above) |
 | [`Docs/agent-hooks.md`](Docs/agent-hooks.md) | Agent bridge hook wiring |
+| [`Docs/browser-activity.md`](Docs/browser-activity.md) | What the desktop records about browser sites, and what it never stores |
 | [`Docs/release.md`](Docs/release.md) | Web + desktop release channels |
 | [`Docs/product-quality-plan.md`](Docs/product-quality-plan.md) | Performance, stuck-UI, popup, motion, security and stability work — what changed and the deploy steps |
 | [`Docs/pet-design-system.md`](Docs/pet-design-system.md) | Pet rules — moments, budget, animation vocabulary, tokens. **Read before any pet change.** |
@@ -147,16 +164,19 @@ There is **no database schema doc** — the old one drifted and was deleted. Sou
 `supabase/migrations/` plus the edge functions. Sessions persist through a `data` JSONB column
 that the edge function **shallow**-merges: send complete arrays, not partial ones.
 
-## Current State (August 2026)
+## Current State (December 2026)
 
 - Version 1.1.11. Web on Vercel, desktop shipped as a self-updating Windows installer
 - Edge functions live: `sessions`, `tasks`, `projects`, `clients`, `analytics`, `report-shares`, `google-calendar`
 - Auth: email + Sign in with Google (PKCE, openid/email/profile only)
-- Google Calendar overlay is built and parked (`GOOGLE_CALENDAR_ENABLED = false`) until brand verification
+- Google Calendar overlay is built and parked (off unless `NEXT_PUBLIC_GOOGLE_CALENDAR_ENABLED=true`) until brand verification
 - Desktop: tray, global shortcuts, notifications, idle detection + recovery, auto-update. "Mini mode" hides the main window and leaves the pet overlay on top — there is no separate mini-timer window
 - Agent tracking M1 shipped — loopback bridge suppresses idle auto-pause while an agent lease is open
 - Reports: filters, KPIs, charts, PDF/Excel export, shareable public links, project billing rates
 - Pet overlay: Tauri window driven by `public/pet/`, sprite atlas in `public/pet/assets/`
+- Invoices: client drafts built from unbilled confirmed time
+- Phone layout: the signed-in app works below 768px, with `MobileNav.tsx` for navigation
+- Browser activity: the desktop app records the open site during a timed session, locally only
 - Theme: dark/light, persisted to localStorage. Preferences sync across devices
 - Legal: public Privacy Policy and Terms at `/legal/privacy` and `/legal/terms`
 
