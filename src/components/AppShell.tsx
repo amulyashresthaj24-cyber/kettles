@@ -81,12 +81,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isLegalPage ||
     pathname === "/features" ||
     pathname === "/pricing";
-  const isSharePage = pathname ? pathname.startsWith("/share") : false;
+  const isCharacterPreview = process.env.NODE_ENV === "development" && pathname === "/character/preview";
+  const isStandalone = isCharacterPreview || !!pathname?.startsWith("/share");
   const analog = useAnalog();
   useEffect(() => {
     document.documentElement.toggleAttribute("data-analog", analog && !isMarketingPage);
   }, [analog, isMarketingPage]);
-  const isPublicPage = isMarketingPage || isSharePage;
+  const isPublicPage = isMarketingPage || isStandalone;
   // The desktop app has no use for the public landing page — go straight to
   // the app (sign in, or the dashboard if already authed).
   // NOTE: isDesktop() reads window globals, which differ between SSR (false)
@@ -99,11 +100,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Boot the offline sync engine early so its connectivity listener is
   // registered before the app ever goes offline / comes back online.
-  // Skip on public share pages — no private workspace sync needed.
+  // Standalone pages do not need private workspace sync.
   useEffect(() => {
-    if (isSharePage) return;
+    if (isStandalone) return;
     getSyncEngine();
-  }, [isSharePage]);
+  }, [isStandalone]);
 
   // Preference writes are debounced, so a tab closed or backgrounded within
   // that window would drop the pending edit. Flush on the way out.
@@ -113,7 +114,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // the persisted store with preferencesDirty set, and the next loadProfile
   // pushes it. visibilitychange fires earlier and usually wins the race.
   useEffect(() => {
-    if (isSharePage) return;
+    if (isStandalone) return;
     const flush = () => {
       if (useApp.getState().preferencesDirty) {
         void useApp.getState().flushPreferences();
@@ -129,7 +130,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, [isSharePage]);
+  }, [isStandalone]);
 
   useEffect(() => {
     try {
@@ -177,9 +178,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 
   useEffect(() => {
+    if (isCharacterPreview) return;
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem("flowmate-theme", theme);
-  }, [theme]);
+  }, [theme, isCharacterPreview]);
 
   // Redirect to auth if not logged in (but not on auth/public pages)
   useEffect(() => {
@@ -209,7 +211,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  if (isSharePage) {
+  if (isStandalone) {
     return <NotificationProvider>{analog && <ChartPatterns />}{children}</NotificationProvider>;
   }
 

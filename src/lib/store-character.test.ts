@@ -9,6 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultCharacterProfile } from "./rpg";
+import { applyFit, fitLook } from "./rpg/capsule";
 import type { CharacterProfile, CustomReward } from "./rpg/types";
 import type { Project, Session, Task } from "./types";
 
@@ -195,6 +196,23 @@ describe("useApp Game Mode character slice", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("saves dyes with the outfit, rolls back rejected edits and blocks unowned clothing", async () => {
+    const profile = createDefaultCharacterProfile("Amulya");
+    useApp.setState({ character: profile, characterLoaded: true });
+    const outfit = fitLook(profile, "Men");
+    outfit.colors.top = "Pine";
+    const look = applyFit(profile, "Men", outfit);
+    const saved = { ...profile, ...look };
+    characterUpdateProfile.mockResolvedValueOnce({ profile: saved });
+    expect(await useApp.getState().updateCharacterCustomization(look)).toEqual(saved);
+    expect(characterUpdateProfile).toHaveBeenCalledWith(look);
+    characterUpdateProfile.mockRejectedValueOnce(new Error("Refused"));
+    expect(await useApp.getState().updateCharacterCustomization({ appearance: { style: null } })).toBeNull();
+    expect(useApp.getState().character).toEqual(saved);
+    expect(await useApp.getState().updateCharacterCustomization({ equipped: { headwear: "head_cap" } })).toBeNull();
+    expect(characterUpdateProfile).toHaveBeenCalledTimes(2);
   });
 
   it("stays completely idle and makes zero character API calls when gameModeEnabled is false", async () => {

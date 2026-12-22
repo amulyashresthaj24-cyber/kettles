@@ -44,6 +44,16 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
   },
 ];
 
+/** Shown under Today only while Game Mode is on. */
+export const GAME_MODE_NAV_ITEM: NavItemDef = { href: "/character", label: "Character" };
+
+export function navGroups(gameMode = false): readonly NavGroupDef[] {
+  if (!gameMode) return NAV_GROUPS;
+  return NAV_GROUPS.map((group) =>
+    group.id === "today" ? { ...group, items: [...group.items, GAME_MODE_NAV_ITEM] } : group
+  );
+}
+
 export const NAV_FOOTER_ITEMS: readonly NavItemDef[] = [
   { href: "/settings", label: "Settings" },
 ];
@@ -54,9 +64,9 @@ export function allNavItems(): NavItemDef[] {
   return [...NAV_GROUPS.flatMap((group) => [...group.items]), ...NAV_FOOTER_ITEMS];
 }
 
-export function mobileMoreGroups(): NavGroupDef[] {
+export function mobileMoreGroups(gameMode = false): NavGroupDef[] {
   const tabHrefs = new Set<string>(MOBILE_TAB_HREFS);
-  return NAV_GROUPS.map((group) => ({
+  return navGroups(gameMode).map((group) => ({
     ...group,
     items: group.items.filter((item) => !tabHrefs.has(item.href)),
   })).filter((group) => group.items.length > 0);

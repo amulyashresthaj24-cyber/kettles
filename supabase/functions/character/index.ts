@@ -23,6 +23,7 @@ import {
   VALID_HAIR_STYLES,
   VALID_SKIN_TONES,
   serverLevelFromXp,
+  validWardrobeStyle,
   validateServerEquippedPatch,
 } from '../_shared/character-catalog.ts';
 
@@ -265,6 +266,12 @@ serve(withCors(async (req) => {
             return jsonResponse({ error: 'Invalid expression' }, 400);
           }
           nextAppearance.expression = body.appearance.expression;
+        }
+        if (body.appearance.style !== undefined) {
+          if (body.appearance.style !== null && !validWardrobeStyle(body.appearance.style)) {
+            return jsonResponse({ error: 'Invalid wardrobe style' }, 400);
+          }
+          nextAppearance.style = body.appearance.style;
         }
         updateData.appearance = nextAppearance;
       }

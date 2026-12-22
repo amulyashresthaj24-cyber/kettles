@@ -1,6 +1,6 @@
 {
   "name": "flowmate",
-  "version": "1.1.11",
+  "version": "1.1.12",
   "private": true,
   "sideEffects": [
     "*.css"
@@ -40,6 +40,7 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
     "next": "14.2.35",
+    "pixi.js": "8.24.0",
     "react": "^18",
     "react-dom": "^18",
     "recharts": "^3.9.1",
@@ -56,6 +57,7 @@
     "dotenv": "^17.4.2",
     "eslint": "^8",
     "eslint-config-next": "14.2.4",
+    "fast-png": "^6.4.0",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
     "ts-node": "^10.9.2",

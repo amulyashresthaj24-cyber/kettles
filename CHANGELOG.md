@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [1.1.12] - 2026-12-22
+
+Tasks are quicker to work through, from the keyboard or the mouse, and the whole app is more compact.
+
+### Added
+
+- **Task panel.** Clicking a task opens it in a side panel, with every property edited in place. The timer has its own Start button.
+- **Selection.** Select several tasks and change status, priority, project, or due date together, or archive or delete them. Right-click opens the same actions.
+- **Keyboard shortcuts.** Move, select, and edit tasks without the mouse, and press G then a letter to change page. `?` lists them all.
+- **Display menu.** Tasks can be shown as a list or a board, with a choice of grouping and order.
+
+### Changed
+
+- **Spacing.** Dialogs, lists, the sidebar, and page margins are tighter. Dialogs no longer get their padding twice.
+- **Timer page.** New layout, and discarding a session asks first.
+- **Command palette.** It searches everything and acts on the selected task.
+- Escape closes only the top popup, and an unfinished new task is kept until reload.
+- Toasts sit at the bottom right on desktop.
+
+### Fixed
+
+- Clearing a task's due date, estimate, or description now saves.
+- Report shares can be edited from the web app.
+
 ## [1.1.11] - 2026-12-21
 
 Projects, Report, and Invoices now share one billing picture, and the sidebar is grouped by the day's work.
