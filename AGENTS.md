@@ -35,6 +35,9 @@
 | `src/lib/invoice.ts`, `billed.ts` | Invoice drafts from unbilled time, billed-through cutoff. Pure modules |
 | `src/lib/browser-activity.ts`, `app-usage.ts` | Per-app and per-site activity during a session. Stays on the PC, never billed, exported or shared |
 | `src/lib/marketing-offer.ts` | Facts for the features and pricing pages. Free during beta — do not add a Kettles price |
+| `src/components/marketing/landing.css` | Marketing site design system: one ink on one screen, from the Analog palette. No second colour, gradients or shadows |
+| `src/components/marketing/kettle/` | The hero kettle. WebGL2, no dependencies; falls back to `public/images/marketing/kettle-still.png` |
+| `src/lib/visit-draft.ts` | The landing page's own session, printed with the app's `formatInvoiceText`. Nothing is stored or sent |
 | `src/lib/rpg/` | Game Mode progression, rewards, catalog and wardrobe logic. Keep the catalog in sync with `supabase/functions/_shared/character-catalog.ts` (`catalog-sync.test.ts` checks it) |
 | `src/lib/store/slices/character.ts` | Game Mode state. Does nothing unless `preferences.gameModeEnabled`; a failed reward must never block a task or timer action |
 | `src/components/character/` | Character avatar, wardrobe and motion |

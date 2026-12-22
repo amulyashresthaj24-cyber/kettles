@@ -21,6 +21,8 @@ Self-contained. Everything Claude Design needs to build the landing page is here
 **Kettles** — task-linked time tracking that turns focus into a cozy ritual; every minute brews into an accurate, billable ledger, watched by a blue kettle companion. *"Put the kettle on. Get to work."*
 
 ## Non-negotiables
+> The website moved to a one-ink LCD palette on 2026-12-22 (`src/components/marketing/landing.css`). The rules below still apply to the app, ads and other brand assets.
+
 - **Blue/neutral only.** No orange/amber, including the mascot. Accent `#0066ff`, kettle `#85c2ff`.
 - Fonts: **Urbanist** + **Geist Mono**. Respect `prefers-reduced-motion`. WCAG AA.
 - Use the **real logo** in `assets/logos/` — don't invent one.

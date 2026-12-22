@@ -16,10 +16,10 @@ export const SITE_DESCRIPTION =
   "Task-linked time tracking for freelancers. Start a timer on the task, and every minute lands in an invoice-ready report. Free to start.";
 
 export const OG_IMAGE = {
-  url: "/images/dashboard-shot.png",
-  width: 2240,
-  height: 1332,
-  alt: "The Kettles dashboard, showing tracked time across tasks and projects",
+  url: "/images/og-kettles.png",
+  width: 1200,
+  height: 630,
+  alt: "A steaming kettle drawn in LCD dots beside the words: Put the kettle on. Get to work.",
 };
 
 export function buildOpenGraph(

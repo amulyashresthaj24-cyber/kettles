@@ -1,11 +1,18 @@
-// Marketing route group — public, chrome-less pages (landing, future
-// pricing/blog/etc). These bypass the app shell (sidebar, auth guard); see
-// AppShell.tsx where the marketing paths are detected.
+// Marketing route group — public pages outside the app shell (sidebar, auth
+// guard). AppShell.tsx detects the marketing paths; keep the two in sync.
 
-export default function MarketingLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return children;
+import localFont from "next/font/local";
+
+/* Geist Pixel Square, checked in rather than imported from `geist/font/pixel`:
+   that module declares five faces and would preload all of them.
+   License: src/app/fonts/OFL-geist-pixel.txt. */
+const geistPixel = localFont({
+  src: "../fonts/geist-pixel-square.woff2",
+  weight: "500",
+  variable: "--font-geist-pixel",
+  display: "swap",
+});
+
+export default function MarketingLayout({ children }: { children: React.ReactNode }) {
+  return <div className={geistPixel.variable}>{children}</div>;
 }

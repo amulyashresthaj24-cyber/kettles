@@ -128,15 +128,10 @@ ok("right-click notepad", petJs.includes("contextmenu") || petJs.includes("butto
 
 // 12) Landing pet (marketing surface) — sprite styles + assets it renders from
 const landingCss = read("src/components/marketing/landing.css");
-const landingPet = read("src/components/marketing/LandingPet.tsx");
-const showcase = read("src/components/marketing/PetShowcase.tsx");
-ok(
-  ".landing-pet has sprite styles",
-  landingCss.includes(".landing-pet") && landingCss.includes("spritesheet.webp")
-);
-ok("LandingPet sizes the atlas from config", landingPet.includes("backgroundSize"));
-for (const m of showcase.matchAll(/src="(\/[^"]+)"/g)) {
-  ok(`showcase asset ${m[1]} is served`, exists(path.join("public", m[1])));
+const landingCat = [...landingCss.matchAll(/url\("(\/pet\/[^"]+)"\)/g)].map((m) => m[1]);
+ok("landing cat has a silhouette and an ink mask", new Set(landingCat).size === 2);
+for (const asset of new Set(landingCat)) {
+  ok(`landing asset ${asset} is served`, exists(path.join("public", asset)));
 }
 
 // Report

@@ -19,7 +19,7 @@ export const LANDING_FAQS: readonly [question: string, answer: string][] = [
   ],
   [
     "Is my data private?",
-    "Yes. Kettles never takes screenshots, logs keystrokes, or scores your productivity. It records the hours you choose to brew, and nothing else. Read the full Privacy Policy for details.",
+    "Yes. Kettles never takes screenshots, logs keystrokes, or scores your productivity. It records the hours you choose to brew. The Windows app can also list the apps and sites open during a session, which is off until you turn it on and stays on your PC. Read the full Privacy Policy for details.",
   ],
   [
     "Why does Kettles request Google account data?",

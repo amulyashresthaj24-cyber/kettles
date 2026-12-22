@@ -272,7 +272,7 @@ The desktop pet follows the device display setting and defaults to a tuxedo pixe
 
 | Area | Why |
 |---|---|
-| Marketing landing, legal pages | Own stylesheet ([`landing.css`](../../src/components/marketing/landing.css)), public brand surface |
+| Marketing and legal pages | They use this palette all the time, through their own stylesheet ([`landing.css`](../../src/components/marketing/landing.css)) and their own Day/Night switch. The Analog setting does not affect them |
 | PDF / Excel exports | Clients read them; they stay in full color |
 | Theme flash on first paint | Already present: the theme is applied in an effect ([`AppShell.tsx:143-146`](../../src/components/AppShell.tsx)). Analog inherits it. Fix both later with a small inline script in `<head>`. |
 | Tailwind `dark:` variants | They follow the OS, because there's no `darkMode` setting in `tailwind.config.ts`. Only [`constants.ts`](../../src/lib/constants.ts) uses them, and Analog doesn't rely on them. |
