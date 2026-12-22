@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyCorsOrigin, isAllowedOrigin, withCors } from "./cors";
+import { applyCorsOrigin, handleCors, isAllowedOrigin, withCors } from "./cors";
 
 const request = (origin?: string) =>
   new Request("https://x.supabase.co/functions/v1/tasks", {
@@ -57,5 +57,13 @@ describe("applyCorsOrigin", () => {
     const res = await wrapped(request("http://localhost:3000"));
     expect(res.status).toBe(401);
     expect(await res.text()).toBe("nope");
+  });
+});
+
+describe("handleCors", () => {
+  it("allows every method the functions route on at preflight", () => {
+    const res = handleCors(new Request("https://x.supabase.co/functions/v1/report-shares/id", { method: "OPTIONS" }));
+    const methods = res?.headers.get("Access-Control-Allow-Methods")?.split(", ");
+    expect(methods).toEqual(expect.arrayContaining(["GET", "POST", "PUT", "PATCH", "DELETE"]));
   });
 });
