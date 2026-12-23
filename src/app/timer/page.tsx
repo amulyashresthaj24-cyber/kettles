@@ -172,6 +172,7 @@ export default function TimerPage() {
   const updateSessionNote = useApp((s) => s.updateSessionNote);
   const deleteSessionNote = useApp((s) => s.deleteSessionNote);
   const addTask = useApp((s) => s.addTask);
+  const updateTask = useApp((s) => s.updateTask);
   const setTaskStatus = useApp((s) => s.setTaskStatus);
   const completionAlarmSessionId = useApp((s) => s.completionAlarmSessionId);
   const dismissCompletionAlarm = useApp((s) => s.dismissCompletionAlarm);
@@ -594,34 +595,59 @@ export default function TimerPage() {
     });
   };
 
+  // A failed confirm used to create the draft's task again on the next try.
+  const draftTaskId = useRef<string | null>(null);
+  const draftConfirming = useRef(false);
+
+  useEffect(() => {
+    draftTaskId.current = null;
+  }, [session?.id]);
+
   const handleDraftConfirm = async ({
     completed = false,
     celebrate = true,
   }: { completed?: boolean; celebrate?: boolean } = {}) => {
+    if (draftConfirming.current) return;
     const errors: string[] = [];
     if (!draftTaskTitle.trim()) errors.push("Add a task name before this counts in your work log.");
     if (draftBillable === null) errors.push("Choose billable or non-billable.");
     setDraftErrors(errors);
     if (errors.length > 0) return;
-    const seconds = liveElapsed();
-    const task = await addTask({
-      title: draftTaskTitle.trim(),
-      projectId: draftProjectId || null,
-      urgency: "normal",
-      estimateMinutes: estimateSec > 0 ? Math.round(estimateSec / 60) : undefined,
-    });
-    classifyDraftSession(task.id, draftProjectId, draftBillable ?? false);
-    const projectSnapshot = projects.find((project) => project.id === draftProjectId);
-    const clientSnapshot = projectSnapshot?.clientId ? clients.find((client) => client.id === projectSnapshot.clientId) : undefined;
-    await bankAndSummarize({
-      seconds,
-      task,
-      project: projectSnapshot,
-      client: clientSnapshot,
-      completed,
-      celebrate,
-      includeCleanDraftReflection: true,
-    });
+    draftConfirming.current = true;
+    try {
+      const seconds = liveElapsed();
+      const title = draftTaskTitle.trim();
+      const projectId = draftProjectId || null;
+      const existing = draftTaskId.current
+        ? useApp.getState().tasks.find((task) => task.id === draftTaskId.current)
+        : undefined;
+      const task =
+        existing ??
+        (await addTask({
+          title,
+          projectId,
+          urgency: "normal",
+          estimateMinutes: estimateSec > 0 ? Math.round(estimateSec / 60) : undefined,
+        }));
+      draftTaskId.current = task.id;
+      if (existing && (existing.title !== title || (existing.projectId || null) !== projectId)) {
+        await updateTask(existing.id, { title, projectId });
+      }
+      classifyDraftSession(task.id, draftProjectId, draftBillable ?? false);
+      const projectSnapshot = projects.find((project) => project.id === draftProjectId);
+      const clientSnapshot = projectSnapshot?.clientId ? clients.find((client) => client.id === projectSnapshot.clientId) : undefined;
+      await bankAndSummarize({
+        seconds,
+        task,
+        project: projectSnapshot,
+        client: clientSnapshot,
+        completed,
+        celebrate,
+        includeCleanDraftReflection: true,
+      });
+    } finally {
+      draftConfirming.current = false;
+    }
   };
 
   const openAdjust = () => {
