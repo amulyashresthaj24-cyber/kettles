@@ -384,12 +384,18 @@ export function formatEntityResponse(row: any): any {
   }
   // Prefer the JSONB duration when both copies exist. A legacy PUT could edit
   // data.durationSeconds and leave the column behind, and the owner report
-  // reads this repaired value.
+  // reads this repaired value. A JSONB 0 must not wipe a column that already
+  // holds the logged hours.
   const dataDuration = rowData.durationSeconds;
-  if (typeof dataDuration === 'number' && Number.isFinite(dataDuration)) {
+  const columnDuration = row.duration_seconds;
+  if (
+    typeof dataDuration === 'number' &&
+    Number.isFinite(dataDuration) &&
+    (dataDuration > 0 || !(typeof columnDuration === 'number' && columnDuration > 0))
+  ) {
     result.durationSeconds = dataDuration;
-  } else if (row.duration_seconds !== undefined) {
-    result.durationSeconds = row.duration_seconds;
+  } else if (columnDuration !== undefined) {
+    result.durationSeconds = columnDuration;
   }
   if (row.billable !== undefined) result.billable = row.billable;
 
