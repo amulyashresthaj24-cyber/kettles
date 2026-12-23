@@ -110,6 +110,9 @@ persist((set, get) => ({
     character: state.character,
     customRewards: state.customRewards,
     characterAwardedKeys: state.characterAwardedKeys,
+    // Daily caps count this ledger. Without it a reload looks like a fresh day
+    // until the character read returns.
+    characterLedger: state.characterLedger,
   }),
   onRehydrateStorage: () => (state) => {
     if (!state) return;

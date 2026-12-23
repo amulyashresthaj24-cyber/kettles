@@ -94,6 +94,11 @@ function countFocusBlocksRewardedOnDate(
   return blocks;
 }
 
+function storedAwardDate(get: GetState, idempotencyKey: string): string | undefined {
+  const entry = get().characterLedger.find((row) => row.idempotencyKey === idempotencyKey);
+  return typeof entry?.metadata?.activeDate === "string" ? entry.metadata.activeDate : undefined;
+}
+
 function currentMomentumAttribute(get: GetState, profile: CharacterProfile): number {
   const tasksDone = get().tasks.filter((t) => t.status === "done").length;
   const focusMinutes = Math.floor(
@@ -520,9 +525,11 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         idempotencyKey,
         eventType: "task_complete",
         sourceId: task.id,
-        // The retry can land after midnight. The award belongs to the day the
-        // task was completed, not the day the server id finally arrived.
-        activeDate: localDateKeyFromMs(task.completedAt ?? Date.now()),
+        // The retry can land after midnight. Keep the day the award was first
+        // granted; a task completed yesterday still belongs to that day.
+        activeDate:
+          storedAwardDate(get, idempotencyKey) ??
+          localDateKeyFromMs(task.completedAt ?? Date.now()),
         metadata: { label: `Completed: ${task.title}` },
         set,
         get,
@@ -540,7 +547,11 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         idempotencyKey,
         eventType: isManual ? "manual_session" : "session_confirm",
         sourceId: session.id,
-        activeDate: localDateKeyFromMs(session.endedAt ?? Date.now()),
+        // Confirming or logging is the award moment. A session can end on the
+        // previous day, so endedAt is the wrong fallback after midnight.
+        activeDate:
+          storedAwardDate(get, idempotencyKey) ??
+          localDateKeyFromMs(session.updatedAt ?? Date.now()),
         metadata: { label: isManual ? "Logged manual session" : "Confirmed focus session" },
         set,
         get,

@@ -353,6 +353,57 @@ describe("useApp Game Mode character slice", () => {
     expect(useApp.getState().characterLedger.some((entry) => entry.id === "local_award")).toBe(false);
   });
 
+  it("retries a session award on the day it was confirmed, not the day it ended", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 23, 12, 0, 0));
+    const endedAt = new Date(2026, 11, 22, 23, 30, 0).getTime();
+    const confirmedAt = new Date(2026, 11, 23, 0, 15, 0).getTime();
+    const session = makeFinishingSession({
+      state: "confirmed",
+      endedAt,
+      updatedAt: confirmedAt,
+      durationSeconds: 3600,
+    });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 24, gold: 12 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      sessions: [session],
+      character: localProfile,
+      characterAwardedKeys: [`session:${session.id}`],
+      characterLedger: [
+        {
+          id: "local_session_award",
+          idempotencyKey: `session:${session.id}`,
+          eventType: "session_confirm",
+          sourceId: session.id,
+          xpDelta: 24,
+          goldDelta: 12,
+          createdAt: confirmedAt,
+          metadata: { activeDate: "2026-12-23" },
+        },
+      ],
+      characterLoaded: true,
+    });
+    characterAward.mockResolvedValue({
+      applied: true,
+      profile: localProfile,
+      entry: {
+        id: "srv-session-retry",
+        idempotencyKey: `session:${session.id}`,
+        eventType: "session_confirm",
+        xpDelta: 24,
+        goldDelta: 12,
+        createdAt: Date.now(),
+      },
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).toHaveBeenCalledWith(
+      expect.objectContaining({ activeDate: "2026-12-23" })
+    );
+  });
+
   it("keeps an unsynced local ledger row while the source task has no server id", async () => {
     const localTask = makeTask({ id: "localtask1", status: "done", completedAt: Date.now() });
     const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
