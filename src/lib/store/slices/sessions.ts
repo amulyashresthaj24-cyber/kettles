@@ -10,6 +10,10 @@ import { elapsedFor, isRemoteId, normalizeSession } from "../model";
 import type { GetState, SetState, State } from "../types";
 import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, queueMutation, queueSessionPatch, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
 
+function idleBlocksTimer(session: Session): boolean {
+  return isResolvable(normalizeSession(session).pendingIdleRecovery);
+}
+
 export type SessionsSlice = Pick<
   State,
   | "startSession"
@@ -381,6 +385,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         ...(clearActive ? { activeSessionId: id } : {}),
       });
       handleSessionApiError(id, error, "Failed to resolve idle time", set, get);
+      return null;
     }
 
     return describeIdleResolution(resolution, normalized, recovery, now);
@@ -438,7 +443,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       completionAlarmSessionId: null,
     });
 
-    if (normalized.state === "paused") await get().resumeSession();
+    if (normalized.state === "paused" && !idleBlocksTimer(normalized)) {
+      await get().resumeSession();
+    }
   },
 
   resumeSession: async () => {
@@ -449,6 +456,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const normalized = normalizeSession(session);
     if (normalized.state !== "paused") return;
+    if (idleBlocksTimer(normalized)) return;
     // `startedAt` is the immutable first start (session-timeline.ts). The new
     // running stretch goes in `resumedAt`, or elapsed re-counts the pause.
     const patch = {
@@ -467,6 +475,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const normalized = normalizeSession(session);
     if (normalized.state !== "running" && normalized.state !== "paused") return;
+    if (idleBlocksTimer(normalized)) return;
     // If already paused, keep the pause timestamp — don't stretch endedAt to "now".
     const durationSeconds =
       normalized.state === "paused" ? normalized.durationSeconds : elapsedFor(normalized);
@@ -492,6 +501,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const normalized = normalizeSession(session);
     if (normalized.state !== "finishing") return;
+    if (idleBlocksTimer(normalized)) return;
     const patch: Partial<Session> = {
       state: "running",
       paused: false,
@@ -508,6 +518,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return null;
     const normalized = normalizeSession(session);
+    if (idleBlocksTimer(normalized)) return null;
     const durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
     // Prefer freeze/pause time; never keep an endedAt that stretches past active work.
     const rawEndedAt = normalized.frozenAt ?? Date.now();
@@ -532,7 +543,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       activeSessionId: null,
       error: null,
     });
-    if (!normalized.taskId || !normalized.projectId) {
+    // Unclassified drafts stay on this device until they have a task. A task
+    // with no project is still real work and has to reach the server.
+    if (!normalized.taskId) {
       if (get().preferences?.gameModeEnabled) {
         void get().awardSessionConfirmation(updated, false);
       }
@@ -645,11 +658,14 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   classifyDraftSession: (taskId, projectId, billable) => {
     const id = get().activeSessionId;
     if (!id) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
     const patch = { taskId, projectId, billable, isDraft: false };
     set({
       sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
     });
     persistSessionPatch(id, patch).catch((error) => {
+      rollbackSessionPatch(id, patch, session, set, get);
       handleSessionApiError(id, error, "Failed to classify draft", set, get);
     });
   },
@@ -703,6 +719,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return null;
 
     const normalized = normalizeSession(session);
+    if (idleBlocksTimer(normalized)) return null;
     const final = elapsedFor(normalized);
 
     const patch: Partial<Session> = {
@@ -731,7 +748,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         if (isRemoteId(target)) {
           return writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>);
         }
-        if (!updated.taskId || !updated.projectId) return Promise.resolve(null);
+        if (!updated.taskId) return Promise.resolve(null);
         return writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
       });
       if (!remote) {
@@ -838,6 +855,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         state: "confirmed" as const,
         isDraft: false,
         notes,
+        source: "manual" as const,
         updatedAt: Date.now(),
       };
 

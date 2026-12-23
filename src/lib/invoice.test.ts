@@ -170,6 +170,19 @@ describe("buildInvoiceLedger", () => {
     expect(missing?.projectName).toBe("Untitled project");
   });
 
+  it("keeps confirmed hours that have no project on the ledger", () => {
+    const ledger = buildInvoiceLedger(
+      [session({ id: "loose", projectId: undefined, durationSeconds: HOUR })],
+      [project()],
+      [client()]
+    );
+    const line = ledger.drafts.flatMap((draft) => draft.lines)[0];
+    expect(ledger.drafts[0].clientName).toBe("No client");
+    expect(line.projectName).toBe("No project");
+    expect(line.knownProject).toBe(false);
+    expect(line.seconds).toBe(HOUR);
+  });
+
   it("writes a pasteable draft and refuses a mailto that would be truncated", () => {
     const ledger = buildInvoiceLedger([session({})], [project()], [client()]);
     const draft = ledger.drafts[0];

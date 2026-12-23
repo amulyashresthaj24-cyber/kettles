@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   CheckCircle,
@@ -40,10 +41,6 @@ import { AddTimeLogDialog } from "@/components/report/AddTimeLogDialog";
 import { getProjectColor } from "@/lib/constants";
 import { HATCH, INK, PatternSwatch } from "@/components/report/charts/chart-theme";
 import { useAnalog } from "@/lib/use-analog";
-import { TimeSeriesChart } from "@/components/report/charts/TimeSeriesChart";
-import { DistributionDonut } from "@/components/report/charts/DistributionDonut";
-import { HourOfDayChart } from "@/components/report/charts/HourOfDayChart";
-import { WeekdayChart } from "@/components/report/charts/WeekdayChart";
 import { AppUsageCard } from "@/components/report/AppUsageCard";
 import { isDesktop, getAppUsageSummary } from "@/lib/desktop";
 import {
@@ -53,6 +50,23 @@ import {
 } from "@/lib/app-usage";
 import { getPublicShareOrigin } from "@/lib/supabase";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
+
+const TimeSeriesChart = dynamic(
+  () => import("@/components/report/charts/TimeSeriesChart").then((mod) => mod.TimeSeriesChart),
+  { ssr: false }
+);
+const DistributionDonut = dynamic(
+  () => import("@/components/report/charts/DistributionDonut").then((mod) => mod.DistributionDonut),
+  { ssr: false }
+);
+const HourOfDayChart = dynamic(
+  () => import("@/components/report/charts/HourOfDayChart").then((mod) => mod.HourOfDayChart),
+  { ssr: false }
+);
+const WeekdayChart = dynamic(
+  () => import("@/components/report/charts/WeekdayChart").then((mod) => mod.WeekdayChart),
+  { ssr: false }
+);
 
 type ReportTab = "overview" | "projects" | "tags" | "logs";
 

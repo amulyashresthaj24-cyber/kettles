@@ -168,6 +168,34 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
       set,
       get
     );
+    // The server cascades tasks and unlinks logged time. Mirror that locally
+    // so the workspace matches the confirm copy before the next reload.
+    if (get().projects.some((project) => project.id === id)) return;
+    const removedTaskIds = new Set(
+      get().tasks.filter((task) => task.projectId === id).map((task) => task.id)
+    );
+    set({
+      tasks: get().tasks.filter((task) => task.projectId !== id),
+      sessions: get().sessions.map((session) => {
+        const taskGone = !!session.taskId && removedTaskIds.has(session.taskId);
+        const projectGone = session.projectId === id;
+        if (!taskGone && !projectGone) return session;
+        const next = {
+          ...session,
+          projectId: projectGone ? "" : session.projectId,
+        };
+        if (taskGone) {
+          next.taskId = "";
+          if ((next.state ?? "confirmed") === "confirmed") next.isDraft = false;
+        }
+        return next;
+      }),
+      selectedProjectId: get().selectedProjectId === id ? null : get().selectedProjectId,
+      selectedTaskId:
+        get().selectedTaskId && removedTaskIds.has(get().selectedTaskId!)
+          ? null
+          : get().selectedTaskId,
+    });
   },
 
   archiveProject: async (id) => {
@@ -241,6 +269,18 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
       set,
       get
     );
+    // Logged time stays; the dangling task link does not. Confirmed rows must
+    // keep isDraft false or the client treats a taskless session as a draft.
+    if (get().tasks.some((task) => task.id === id)) return;
+    set({
+      sessions: get().sessions.map((session) => {
+        if (session.taskId !== id) return session;
+        const next = { ...session, taskId: "" };
+        if ((next.state ?? "confirmed") === "confirmed") next.isDraft = false;
+        return next;
+      }),
+      selectedTaskId: get().selectedTaskId === id ? null : get().selectedTaskId,
+    });
   },
 
   archiveTask: async (id) => {

@@ -12,6 +12,13 @@ import { clearSessionAliases, serialWrite, writeEntity } from "../writes";
 import { DEFAULT_PREFERENCES } from "../defaults";
 import { toLocalDateString } from "../../billed";
 
+function pendingIdleId(sessions: Session[]): string | null {
+  return sessions.find((session) => session.pendingIdleRecovery?.status === "pending")?.id ?? null;
+}
+
+/** Cold start can ask for the workspace twice: getSession and INITIAL_SESSION. */
+let loadAllInFlight: Promise<void> | null = null;
+
 export type LoadingSlice = Pick<
   State,
   | "loadClients"
@@ -79,13 +86,18 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
 
       // Check for active session (not ended)
       const activeSession = mergedSessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state));
-      set({ activeSessionId: activeSession?.id ?? null });
+      set({
+        activeSessionId: activeSession?.id ?? null,
+        pendingIdleRecoverySessionId: pendingIdleId(mergedSessions),
+      });
     } catch (error) {
       console.error('Failed to load sessions:', error);
     }
   },
 
   loadAll: async () => {
+    if (loadAllInFlight) return loadAllInFlight;
+    loadAllInFlight = (async () => {
     set({ isLoading: true, error: null, initialLoadError: null });
     try {
       // Flush offline edits first — otherwise loadAll overwrites them with
@@ -145,6 +157,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         tasks,
         sessions,
         activeSessionId: sessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state))?.id ?? null,
+        pendingIdleRecoverySessionId: pendingIdleId(sessions),
         initialLoadComplete: true,
         initialLoadError: null,
         ...sessionSyncMarks(remoteSessions),
@@ -163,6 +176,12 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       set({ error: message, initialLoadError: message });
     } finally {
       set({ isLoading: false });
+    }
+    })();
+    try {
+      await loadAllInFlight;
+    } finally {
+      loadAllInFlight = null;
     }
   },
 

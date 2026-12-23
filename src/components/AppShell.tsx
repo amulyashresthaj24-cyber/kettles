@@ -5,8 +5,6 @@ import dynamic from "next/dynamic";
 import { useRouter, usePathname } from "next/navigation";
 import { useAnalog } from "@/lib/use-analog";
 import { ChartPatterns } from "./report/charts/chart-theme";
-import Sidebar from "./Sidebar";
-import { MobileNav } from "./MobileNav";
 import { KettleLoader } from "./KettleLoader";
 import { useAuth } from "@/lib/auth";
 import { NotificationProvider } from "./ui/notification";
@@ -46,6 +44,11 @@ const DesktopShell = dynamic(
 );
 const DesktopUpdatePrompt = dynamic(
   () => import("./DesktopUpdatePrompt").then((mod) => mod.DesktopUpdatePrompt),
+  { ssr: false }
+);
+const Sidebar = dynamic(() => import("./Sidebar"), { ssr: false });
+const MobileNav = dynamic(
+  () => import("./MobileNav").then((mod) => mod.MobileNav),
   { ssr: false }
 );
 const ReminderAgent = dynamic(

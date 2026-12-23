@@ -207,7 +207,9 @@ class SyncEngine {
    * - `update` over a pending `create` → fold the patch into the create. The
    *   row does not exist remotely yet, so replaying it as an update would 404,
    *   burn five retries and get dropped, losing the entity entirely.
-   * - `update` over a pending `update` → keep only the newest.
+   * - `update` over a pending `update` → merge the patches. Session writes are
+   *   partial (`{ notes }`, then `{ billable }`); keeping only the newest
+   *   payload would drop the earlier fields on the next flush.
    * - `create` over anything → replace; a fresh create supersedes.
    * - `delete` over a pending `create` → cancel both; the server never saw it.
    */
@@ -236,6 +238,20 @@ class SyncEngine {
       this.saveQueue();
       this.notify();
       return;
+    }
+
+    if (op.action === "update") {
+      const pendingUpdate = this.queue.find(
+        (q) => isSameEntity(q) && q.action === "update" && q.id !== this.inFlight
+      );
+      if (pendingUpdate) {
+        pendingUpdate.payload = { ...pendingUpdate.payload, ...op.payload };
+        pendingUpdate.timestamp = Date.now();
+        this.saveQueue();
+        this.notify();
+        if (isOnline()) this.flush();
+        return;
+      }
     }
 
     // Keep only the latest create/update per entity so older queued edits
@@ -295,7 +311,8 @@ class SyncEngine {
     const map = new Map<string, Record<string, unknown>>();
     for (const op of this.queue) {
       if (op.entity === entity && (op.action === "create" || op.action === "update")) {
-        map.set(op.entityId, op.payload);
+        const previous = map.get(op.entityId);
+        map.set(op.entityId, previous ? { ...previous, ...op.payload } : { ...op.payload });
       }
     }
     return map;

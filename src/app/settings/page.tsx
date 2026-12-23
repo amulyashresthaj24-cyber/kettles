@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/icon";
 import { PetSprite } from "@/components/PetSprite";
 import { setAnalog, useAnalog } from "@/lib/use-analog";
+import { toLocalDateString } from "@/lib/billed";
 import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -432,7 +433,7 @@ function SettingsContent() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `flowmate-backup-${new Date().toISOString().split("T")[0]}.json`;
+      link.download = `flowmate-backup-${toLocalDateString(new Date())}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

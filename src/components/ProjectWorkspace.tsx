@@ -78,7 +78,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
   const [isDeleting, setIsDeleting] = useState(false);
   const menuAnchorRef = useRef<HTMLButtonElement>(null);
 
-  const projectTasks = useMemo(() => tasks.filter((t) => !t.archived), [tasks]);
+  const projectTasks = useMemo(() => tasks.filter((t) => !t.archived && !t.deletedAt), [tasks]);
   const client = useMemo(
     () => clients.find((c) => !!project.clientId && c.id === project.clientId),
     [clients, project.clientId]

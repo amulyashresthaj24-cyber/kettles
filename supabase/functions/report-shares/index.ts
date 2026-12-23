@@ -9,7 +9,9 @@ import {
   canonicalLogoPath,
   PROJECT_LOGO_BUCKET,
   formatEntityResponse,
+  publicErrorMessage,
 } from '../_shared/validators.ts';
+import { currentPeriodKey } from '../_shared/current-period-key.ts';
 
 // ─── Constants (keep in sync with src/lib/report/share-types.ts) ─────────────
 
@@ -326,22 +328,23 @@ function firstDefined(...values: any[]) {
   return values.find((v) => v !== undefined && v !== null);
 }
 
-function isConfirmedSession(row: any): boolean {
-  if (!row.ended_at) return false;
-  const d = getData(row);
-  const state = d.state;
-  // Exclude in-progress / draft / discarded. Everything else with ended_at is reportable
-  // (matches owner report: state defaults to "confirmed" when ended).
-  if (
-    state === 'draft' ||
-    state === 'discarded' ||
-    state === 'running' ||
-    state === 'paused' ||
-    state === 'finishing'
-  ) {
-    return false;
+function endedAtIso(row: any): string | null {
+  if (row?.ended_at) return row.ended_at;
+  const ended = getData(row).endedAt;
+  if (typeof ended === 'number' && Number.isFinite(ended)) return new Date(ended).toISOString();
+  if (typeof ended === 'string' && ended) {
+    const ms = Date.parse(ended);
+    if (!Number.isNaN(ms)) return new Date(ms).toISOString();
   }
-  return true;
+  return null;
+}
+
+function isConfirmedSession(row: any): boolean {
+  if (!endedAtIso(row)) return false;
+  const d = getData(row);
+  // Same rule as the owner report: missing state counts as confirmed, anything
+  // else (including "") stays out.
+  return (d.state ?? 'confirmed') === 'confirmed';
 }
 
 function billableLabel(billable: string) {
@@ -485,9 +488,9 @@ async function fetchSessionsPaginated(
       .from('sessions')
       .select('*')
       .eq('user_id', userId)
-      .not('ended_at', 'is', null)
-      .gte('ended_at', startIso)
-      .lte('ended_at', endIso)
+      // Older writes kept the end only in JSONB. Include those rows, then
+      // drop anything whose repaired end is outside the padded window.
+      .or(`and(ended_at.gte.${startIso},ended_at.lte.${endIso}),ended_at.is.null`)
       .order('ended_at', { ascending: true })
       .order('id', { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
@@ -506,7 +509,13 @@ async function fetchSessionsPaginated(
       throw new Error('SESSION_LIMIT');
     }
   }
-  return rows.filter(isConfirmedSession);
+  return rows.filter((row) => {
+    if (!isConfirmedSession(row)) return false;
+    const ended = endedAtIso(row);
+    if (!ended) return false;
+    if (!row.ended_at) return true;
+    return ended >= startIso && ended <= endIso;
+  });
 }
 
 async function chunkById<T extends { id: string }>(
@@ -543,7 +552,7 @@ async function buildPublicSource(
       return {
         ...row,
         started_at: formatted?.startedAt != null ? new Date(formatted.startedAt).toISOString() : row.started_at,
-        ended_at: formatted?.endedAt != null ? new Date(formatted.endedAt).toISOString() : row.ended_at,
+        ended_at: formatted?.endedAt != null ? new Date(formatted.endedAt).toISOString() : endedAtIso(row),
         duration_seconds: formatted?.durationSeconds ?? row.duration_seconds,
         data: {
           ...getData(row),
@@ -788,6 +797,12 @@ async function handleView(req: Request) {
   }
   if (!periodKey) {
     periodKey = parsedEarly.options.defaultPeriodKey || '';
+  }
+  if (!['week', 'month', 'year'].includes(periodMode)) {
+    periodMode = 'month';
+  }
+  if (!periodKey) {
+    periodKey = currentPeriodKey(periodMode, share.timezone || 'UTC');
   }
   if (!['week', 'month', 'year'].includes(periodMode) || !periodKey) {
     return err(400, 'invalid_period', 'Invalid period');
@@ -1073,10 +1088,12 @@ serve(withCors(async (req) => {
               ? body.displayName.trim().slice(0, 80) || undefined
               : parsed.displayName,
         filters: parsed.filters,
-        options: {
-          ...parsed.options,
-          ...(body.options && typeof body.options === 'object' ? body.options : {}),
-        },
+        options: parseShareData({
+          options: {
+            ...parsed.options,
+            ...(body.options && typeof body.options === 'object' ? body.options : {}),
+          },
+        }).options,
       };
       const oErr = validateOptions(nextData.options);
       if (oErr) return err(400, 'validation_error', oErr);
@@ -1126,6 +1143,6 @@ serve(withCors(async (req) => {
     return err(405, 'validation_error', 'Method not allowed');
   } catch (e: any) {
     console.error('report-shares error', e);
-    return err(500, 'validation_error', e?.message || 'Internal error');
+    return err(500, 'validation_error', publicErrorMessage(e, 'Internal error'));
   }
 }));

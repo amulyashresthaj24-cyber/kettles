@@ -1,7 +1,7 @@
 "use client";
 
 import { useAnalog } from "@/lib/use-analog";
-import { useState, useMemo, useRef, useEffect } from "react";
+import { Fragment, useState, useMemo, useRef, useEffect } from "react";
 import {
   CaretLeft,
   CaretRight,
@@ -220,8 +220,8 @@ export default function CalendarPage() {
       const start = startOfWeek(first);
       return { startMs: start.getTime(), endMs: addDays(start, 42).getTime() };
     }
-    // list: today → +14 days
-    const start = new Date();
+    // list: cursor day → +14 days, so prev/next move the same window the header names
+    const start = new Date(cursor);
     start.setHours(0, 0, 0, 0);
     return { startMs: start.getTime(), endMs: addDays(start, 15).getTime() };
   }, [view, cursor]);
@@ -568,7 +568,9 @@ function WeekView({
   const today = new Date();
   const hours = Array.from({ length: 24 }, (_, i) => i);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const hasAllDay = days.some((d) => googleEventsForDay(d).some((g) => g.allDay));
+  const hasDueOrAllDay = days.some(
+    (d) => eventsForDay(d).length > 0 || googleEventsForDay(d).some((g) => g.allDay)
+  );
 
   useEffect(() => {
     if (!scrollRef.current) return;
@@ -619,8 +621,9 @@ function WeekView({
         })}
       </div>
 
-      {/* All-day Google events strip */}
-      {hasAllDay && (
+      {/* Due tasks and all-day Google events. Tasks only have a calendar day,
+          so they belong here rather than in the noon hour of the time grid. */}
+      {hasDueOrAllDay && (
         <div
           className="grid shrink-0"
           style={{
@@ -630,9 +633,10 @@ function WeekView({
           }}
         >
           <div className="flex items-start justify-end pr-2 pt-1.5">
-            <span className="text-[10px]" style={{ color: "var(--text-faint)" }}>All day</span>
+            <span className="text-[10px]" style={{ color: "var(--text-faint)" }}>Due</span>
           </div>
           {days.map((day, di) => {
+            const due = eventsForDay(day);
             const allDay = googleEventsForDay(day).filter((g) => g.allDay);
             return (
               <div
@@ -640,6 +644,15 @@ function WeekView({
                 className="flex flex-col gap-0.5 px-0.5 py-1 overflow-hidden"
                 style={{ borderLeft: "1px solid var(--border-subtle)" }}
               >
+                {due.map((ev) => (
+                  <EventPill
+                    key={ev.task.id}
+                    ev={ev}
+                    compact
+                    activeTaskId={activeTaskId}
+                    onClick={() => onTaskClick(ev.task.id)}
+                  />
+                ))}
                 {allDay.map((g) => (
                   <GoogleEventPill key={g.id} g={g} />
                 ))}
@@ -653,7 +666,7 @@ function WeekView({
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
         <div className="grid" style={{ gridTemplateColumns: "56px repeat(7, 1fr)" }}>
           {hours.map((h) => (
-            <>
+            <Fragment key={h}>
               <div
                 key={`label-${h}`}
                 className="h-14 flex items-start justify-end pr-2 pt-1 shrink-0"
@@ -662,11 +675,10 @@ function WeekView({
                 <span className="text-[10px]">{h > 0 ? formatTime(h) : ""}</span>
               </div>
               {days.map((day, di) => {
-                const dayEvents = eventsForDay(day).filter((e) => e.date.getHours() === h);
                 const googleTimed = googleEventsForDay(day).filter(
                   (g) => !g.allDay && new Date(g.startsAt).getHours() === h
                 );
-                const laneCount = dayEvents.length + googleTimed.length;
+                const laneCount = googleTimed.length;
                 return (
                   <div
                     key={`cell-${h}-${di}`}
@@ -675,30 +687,20 @@ function WeekView({
                       borderLeft: "1px solid var(--border-subtle)",
                       borderTop: "1px solid var(--border-subtle)",
                     }}
-                    onClick={() => dayEvents.length === 0 && googleTimed.length === 0 && onSlotClick(day, h)}
+                    onClick={() => googleTimed.length === 0 && onSlotClick(day, h)}
                   >
-                    {dayEvents.map((ev, ei) => (
-                      <EventPill
-                        key={ev.task.id}
-                        ev={ev}
-                        compact
-                        style={weekLaneStyle(ei, laneCount)}
-                        activeTaskId={activeTaskId}
-                        onClick={() => onTaskClick(ev.task.id)}
-                      />
-                    ))}
                     {googleTimed.map((g, gi) => (
                       <GoogleEventPill
                         key={g.id}
                         g={g}
                         compact
-                        style={weekLaneStyle(dayEvents.length + gi, laneCount)}
+                        style={weekLaneStyle(gi, laneCount)}
                       />
                     ))}
                   </div>
                 );
               })}
-            </>
+            </Fragment>
           ))}
         </div>
       </div>
@@ -936,13 +938,10 @@ function DayView({
   const isToday = isSameDay(cursor, today);
   const dayGoogle = googleEventsForDay(cursor);
   const allDayGoogle = dayGoogle.filter((g) => g.allDay);
+  const dueTasks = eventsForDay(cursor);
   const laid = useMemo(
-    () =>
-      layoutDayEvents(
-        eventsForDay(cursor),
-        googleEventsForDay(cursor).filter((g) => !g.allDay)
-      ),
-    [cursor, eventsForDay, googleEventsForDay]
+    () => layoutDayEvents([], googleEventsForDay(cursor).filter((g) => !g.allDay)),
+    [cursor, googleEventsForDay]
   );
   const hours = Array.from({ length: 24 }, (_, i) => i);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -950,7 +949,7 @@ function DayView({
 
   const nowMin = today.getHours() * 60 + today.getMinutes();
   const nowTop = (nowMin / 60) * DAY_HOUR_PX;
-  const totalCount = laid.length + allDayGoogle.length;
+  const totalCount = laid.length + allDayGoogle.length + dueTasks.length;
 
   useEffect(() => {
     if (!scrollRef.current) return;
@@ -990,15 +989,25 @@ function DayView({
         </div>
       </div>
 
-      {/* All-day Google events strip */}
-      {allDayGoogle.length > 0 && (
+      {/* Due tasks and all-day Google events */}
+      {(dueTasks.length > 0 || allDayGoogle.length > 0) && (
         <div
           className="flex flex-wrap items-center gap-1.5 px-8 py-2 shrink-0"
           style={{ borderBottom: "1px solid var(--border-subtle)" }}
         >
           <span className="text-[10px] uppercase tracking-wider mr-1" style={{ color: "var(--text-faint)" }}>
-            All day
+            Due
           </span>
+          {dueTasks.map((ev) => (
+            <div key={ev.task.id} className="max-w-[240px]">
+              <EventPill
+                ev={ev}
+                compact
+                activeTaskId={activeTaskId}
+                onClick={() => onTaskClick(ev.task.id)}
+              />
+            </div>
+          ))}
           {allDayGoogle.map((g) => (
             <div key={g.id} className="max-w-[240px]">
               <GoogleEventPill g={g} />
@@ -1202,14 +1211,16 @@ function ListView({
 }) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  const windowStart = new Date(cursor);
+  windowStart.setHours(0, 0, 0, 0);
 
   const overdueEvents = events.filter((e) => {
     const d = new Date(e.date);
     d.setHours(0, 0, 0, 0);
-    return d < today;
+    return d < windowStart;
   });
 
-  const futureDays = Array.from({ length: 14 }, (_, i) => addDays(today, i));
+  const futureDays = Array.from({ length: 14 }, (_, i) => addDays(windowStart, i));
   const grouped = futureDays.map((day) => ({
     day,
     events: events.filter((e) => isSameDay(e.date, day)),
@@ -1232,7 +1243,7 @@ function ListView({
           Upcoming
         </h2>
         <div className="flex items-center justify-between mt-3 mb-0">
-          {/* Label, not a control — ListView has no cursor setter to drive. */}
+          {/* The header arrows move `cursor`, and this list follows that day. */}
           <span className="text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>
             {MONTHS[cursor.getMonth()]} {cursor.getFullYear()}
           </span>

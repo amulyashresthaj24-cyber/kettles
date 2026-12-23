@@ -34,9 +34,14 @@ export function handleSessionApiError(
                      msg.includes('no rows returned') ||
                      msg.includes('multiple or no rows');
   if (isNotFound) {
+    const active = get().activeSessionId;
+    const pendingIdle = get().pendingIdleRecoverySessionId;
+    const gone = (value: string | null) =>
+      !!value && (value === id || resolveSessionId(value) === id || resolveSessionId(id) === value);
     set({
-      sessions: get().sessions.filter((s: Session) => s.id !== id),
-      activeSessionId: null,
+      sessions: get().sessions.filter((s: Session) => s.id !== id && resolveSessionId(s.id) !== id),
+      ...(gone(active) ? { activeSessionId: null } : {}),
+      ...(gone(pendingIdle) ? { pendingIdleRecoverySessionId: null } : {}),
       error: "Session not found on server. Cleared locally.",
     });
   } else {

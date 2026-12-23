@@ -26,6 +26,7 @@ import type {
   CustomReward,
 } from "../../rpg/types";
 import { api } from "../../supabase";
+import { isRemoteId } from "../model";
 import type { GetState, SetState, State } from "../types";
 
 const MAX_CACHED_KEYS = 500;
@@ -37,6 +38,7 @@ export type CharacterSlice = Pick<
   | "updateCharacterCustomization"
   | "awardTaskCompletion"
   | "awardSessionConfirmation"
+  | "retryCharacterAward"
   | "purchaseCatalogItem"
   | "addCustomReward"
   | "updateCustomReward"
@@ -116,6 +118,52 @@ function ensureLocalProfile(get: GetState): CharacterProfile {
   );
 }
 
+async function persistAward({
+  idempotencyKey,
+  eventType,
+  sourceId,
+  activeDate,
+  metadata,
+  set,
+  get,
+}: {
+  idempotencyKey: string;
+  eventType: "task_complete" | "session_confirm" | "manual_session";
+  sourceId: string;
+  activeDate: string;
+  metadata: Record<string, unknown>;
+  set: SetState;
+  get: GetState;
+}) {
+  try {
+    const res = await api.character.award({
+      idempotencyKey,
+      eventType,
+      sourceId,
+      xpDelta: 0,
+      goldDelta: 0,
+      activeDate,
+      metadata: { ...metadata, activeDate },
+    });
+    const reconciledLedger = res.entry
+      ? [
+          res.entry,
+          ...get().characterLedger.filter(
+            (entry) =>
+              !(entry.id.startsWith("local_") && entry.idempotencyKey === idempotencyKey)
+          ),
+        ].slice(0, MAX_LEDGER_ENTRIES)
+      : get().characterLedger;
+    set({
+      character: res.profile,
+      characterLedger: reconciledLedger,
+      characterLoaded: true,
+    });
+  } catch (error) {
+    console.error("Failed to persist character reward:", error);
+  }
+}
+
 export const createCharacterSlice = (set: SetState, get: GetState): CharacterSlice => ({
   loadCharacter: async () => {
     try {
@@ -131,7 +179,13 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         characterAwardedKeys: mergedKeys,
         characterLoaded: true,
       });
-      return payload.profile;
+      const serverKeys = new Set(
+        payload.awardedKeys ?? payload.ledger.map((entry) => entry.idempotencyKey)
+      );
+      for (const key of get().characterAwardedKeys) {
+        if (!serverKeys.has(key)) await get().retryCharacterAward(key);
+      }
+      return get().character ?? payload.profile;
     } catch (error) {
       console.error("Failed to load character profile:", error);
       return null;
@@ -225,6 +279,8 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
       ]),
       ...(showToast ? { lastRewardEvent: outcome.toast } : {}),
     });
+
+    if (!isRemoteId(task.id)) return outcome;
 
     try {
       const res = await api.character.award({
@@ -363,6 +419,8 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
       ...(showToast ? { lastRewardEvent: outcome.toast } : {}),
     });
 
+    if (!isRemoteId(session.id)) return outcome;
+
     try {
       const res = await api.character.award({
         idempotencyKey: computed.idempotencyKey,
@@ -432,6 +490,45 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
     } catch (error) {
       console.error("Failed to persist session confirmation reward:", error);
       return outcome;
+    }
+  },
+
+  retryCharacterAward: async (idempotencyKey) => {
+    if (!get().preferences?.gameModeEnabled) return;
+    if (!get().characterAwardedKeys.includes(idempotencyKey)) return;
+
+    if (idempotencyKey.startsWith("task:")) {
+      const taskId = idempotencyKey.slice("task:".length);
+      const task = get().tasks.find((row) => row.id === taskId);
+      if (!task || task.status !== "done" || !isRemoteId(task.id)) return;
+      await persistAward({
+        idempotencyKey,
+        eventType: "task_complete",
+        sourceId: task.id,
+        activeDate: localDateKeyFromMs(Date.now()),
+        metadata: { label: `Completed: ${task.title}` },
+        set,
+        get,
+      });
+      return;
+    }
+
+    if (idempotencyKey.startsWith("session:")) {
+      const sessionId = idempotencyKey.slice("session:".length);
+      const session = get().sessions.find((row) => row.id === sessionId);
+      if (!session || (session.state ?? "confirmed") !== "confirmed" || !isRemoteId(session.id)) {
+        return;
+      }
+      const isManual = session.source === "manual";
+      await persistAward({
+        idempotencyKey,
+        eventType: isManual ? "manual_session" : "session_confirm",
+        sourceId: session.id,
+        activeDate: localDateKeyFromMs(Date.now()),
+        metadata: { label: isManual ? "Logged manual session" : "Confirmed focus session" },
+        set,
+        get,
+      });
     }
   },
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTaskOnDay, taskDateTimestamp } from "./task-dates";
+import { isTaskOnDay, normalizeDueDay, taskDateTimestamp } from "./task-dates";
 import type { Task } from "./types";
 
 function task(partial: Partial<Task> = {}): Task {
@@ -26,6 +26,19 @@ describe("taskDateTimestamp", () => {
 
   it("ignores an unparseable due date", () => {
     expect(taskDateTimestamp(task({ dateRange: "not-a-date", createdAt: 10 }))).toBe(10);
+  });
+
+  it("trims a due day so calendar placement matches the task list", () => {
+    const ts = taskDateTimestamp(task({ dateRange: "2026-09-10 ", createdAt: 10 }));
+    expect(ts).toBe(new Date("2026-09-10T12:00:00").getTime());
+  });
+
+  it("places a legacy instant on the local calendar day", () => {
+    const instant = new Date(2026, 8, 15, 20, 30).toISOString();
+    expect(normalizeDueDay(instant)).toBe("2026-09-15");
+    expect(taskDateTimestamp(task({ dateRange: instant, createdAt: 10 }))).toBe(
+      new Date("2026-09-15T12:00:00").getTime()
+    );
   });
 });
 

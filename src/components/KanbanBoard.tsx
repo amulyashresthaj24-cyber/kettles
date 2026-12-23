@@ -186,7 +186,7 @@ export function KanbanBoard({
       COLUMNS.map((col) => ({
         ...col,
         tasks: sortTasks(
-          tasks.filter((t) => t.status === col.id && !t.archived),
+          tasks.filter((t) => t.status === col.id && !t.archived && !t.deletedAt),
           ordering
         ),
       })),

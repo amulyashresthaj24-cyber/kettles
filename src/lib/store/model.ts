@@ -3,7 +3,8 @@
  * fallbacks, project patch rules, id remaps. No network, no store access.
  */
 
-import { parseBilledThrough } from "../billed";
+import { parseBilledThrough, toLocalDateString } from "../billed";
+import { normalizeDueDay } from "../task-dates";
 import { applyProjectClientPatch } from "../clients";
 import { activeSince, elapsedSecondsFor } from "../session-timeline";
 import type { IdRemap } from "../sync-engine";
@@ -19,7 +20,7 @@ export function normalizeSession(session: Session): Session {
     paused: state === "paused" || state === "finishing" || session.paused === true,
     state,
     notes: session.notes ?? [],
-    isDraft: session.isDraft ?? (state === "draft" || !session.taskId || !session.projectId),
+    isDraft: session.isDraft ?? (state === "draft" || !session.taskId),
     estimateMinutes: session.estimateMinutes,
   };
 }
@@ -92,6 +93,7 @@ export function withTaskDisplayFallbacks(tasks: Task[]) {
     projectId: task.projectId || null,
     urgency: task.urgency || "normal",
     status: task.status || "todo",
+    dateRange: normalizeDueDay(task.dateRange) ?? task.dateRange,
   }));
 }
 
@@ -136,7 +138,7 @@ export function reconcileSessionTasks(
         projectId: session.projectId,
         urgency: "normal" as Urgency,
         status: "todo" as TaskStatus,
-        dateRange: new Date(session.startedAt).toISOString().split("T")[0],
+        dateRange: toLocalDateString(new Date(session.startedAt)),
         createdAt: session.startedAt,
         updatedAt: session.endedAt ?? session.startedAt,
       };
@@ -217,12 +219,18 @@ export function remapStoreIds(state: RemapSlice, remap: IdRemap): Partial<RemapS
         activeSessionId: swap(state.activeSessionId),
         pendingIdleRecoverySessionId: swap(state.pendingIdleRecoverySessionId),
         completionAlarmSessionId: swap(state.completionAlarmSessionId),
+        characterAwardedKeys: (state.characterAwardedKeys ?? []).map((key) =>
+          key === `session:${localId}` ? `session:${remoteId}` : key
+        ),
       };
     case "tasks":
       return {
         tasks: rename(state.tasks),
         sessions: state.sessions.map((s) => (s.taskId === localId ? { ...s, taskId: remoteId } : s)),
         selectedTaskId: swap(state.selectedTaskId),
+        characterAwardedKeys: (state.characterAwardedKeys ?? []).map((key) =>
+          key === `task:${localId}` ? `task:${remoteId}` : key
+        ),
       };
     case "projects":
       return {

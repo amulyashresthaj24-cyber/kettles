@@ -16,6 +16,7 @@ import {
   canonicalLogoPath,
   PROJECT_LOGO_BUCKET,
 } from '../_shared/validators.ts';
+import { fetchAllPages } from '../_shared/paging.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
@@ -62,15 +63,17 @@ serve(withCors(async (req) => {
           });
         }
         
-        const { data, error } = await supabase
-          .from('projects')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false });
-        
-        if (error) throw error;
-        
-        return new Response(JSON.stringify({ projects: (data || []).map(formatEntityResponse) }), {
+        const data = await fetchAllPages((from, to) =>
+          supabase
+            .from('projects')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to)
+        );
+
+        return new Response(JSON.stringify({ projects: data.map(formatEntityResponse) }), {
           headers: jsonHeaders,
         });
       }

@@ -229,6 +229,7 @@ export interface State {
   updateCharacterCustomization: (patch: CharacterProfileUpdatePatch) => Promise<CharacterProfile | null>;
   awardTaskCompletion: (task: Task) => Promise<AwardOutcome | null>;
   awardSessionConfirmation: (session: Session, isManual?: boolean) => Promise<AwardOutcome | null>;
+  retryCharacterAward: (idempotencyKey: string) => Promise<void>;
   purchaseCatalogItem: (itemId: string, autoEquip?: boolean) => Promise<boolean>;
   addCustomReward: (input: CustomRewardCreateInput) => Promise<CustomReward | null>;
   updateCustomReward: (id: string, patch: CustomRewardUpdatePatch) => Promise<CustomReward | null>;
@@ -264,6 +265,7 @@ export type RemapSlice = Pick<
   | "completionAlarmSessionId"
   | "selectedProjectId"
   | "selectedTaskId"
+  | "characterAwardedKeys"
 >;
 
 /** `set` as the slices receive it. */

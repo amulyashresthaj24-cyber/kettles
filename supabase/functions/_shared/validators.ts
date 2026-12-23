@@ -364,10 +364,23 @@ export function formatEntityResponse(row: any): any {
   addIfDefined(result, 'archivedAt', timestampToMillis(firstDefined(row.archivedAt, row.archived_at, rowData.archivedAt)));
   addIfDefined(result, 'deletedAt', timestampToMillis(firstDefined(row.deletedAt, row.deleted_at, rowData.deletedAt)));
   
-  // Add foreign key references from database columns
-  if (row.project_id) result.projectId = row.project_id;
-  if (row.client_id) result.clientId = row.client_id;
-  if (row.task_id) result.taskId = row.task_id;
+  // Columns are authoritative, including a cleared reference. After a project
+  // or task is deleted the column is null while JSONB can still hold the old id.
+  if (Object.prototype.hasOwnProperty.call(row, 'project_id')) {
+    result.projectId = row.project_id ?? null;
+  } else if (row.project_id) {
+    result.projectId = row.project_id;
+  }
+  if (Object.prototype.hasOwnProperty.call(row, 'client_id')) {
+    result.clientId = row.client_id ?? null;
+  } else if (row.client_id) {
+    result.clientId = row.client_id;
+  }
+  if (Object.prototype.hasOwnProperty.call(row, 'task_id')) {
+    result.taskId = row.task_id ?? null;
+  } else if (row.task_id) {
+    result.taskId = row.task_id;
+  }
   if (row.duration_seconds !== undefined) result.durationSeconds = row.duration_seconds;
   if (row.billable !== undefined) result.billable = row.billable;
 
@@ -441,20 +454,26 @@ export function formatEntityResponse(row: any): any {
 
   // Normalize legacy dateRange object to string and extract nested completedAt
   if (result.dateRange && typeof result.dateRange === 'object') {
+    const legacyDay = (value: unknown): string | undefined => {
+      if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+        return value.trim();
+      }
+      const date = typeof value === 'number' ? new Date(value) : new Date(String(value ?? ''));
+      if (isNaN(date.getTime())) return undefined;
+      // Date-only strings parse as UTC midnight, so the ISO day is the stored day.
+      // Epoch values keep the instant: the server has no account timezone, and
+      // the client places that instant on the viewer's calendar day.
+      if (typeof value === 'number' || (typeof value === 'string' && value.includes('T'))) {
+        return date.toISOString();
+      }
+      return date.toISOString().split('T')[0];
+    };
     if (result.dateRange.dueDate) {
-      const due = typeof result.dateRange.dueDate === 'number'
-        ? new Date(result.dateRange.dueDate)
-        : new Date(result.dateRange.dueDate);
-      if (!isNaN(due.getTime())) {
-        result.dateRange = due.toISOString().split('T')[0];
-      }
+      const day = legacyDay(result.dateRange.dueDate);
+      if (day) result.dateRange = day;
     } else if (result.dateRange.startDate) {
-      const start = typeof result.dateRange.startDate === 'number'
-        ? new Date(result.dateRange.startDate)
-        : new Date(result.dateRange.startDate);
-      if (!isNaN(start.getTime())) {
-        result.dateRange = start.toISOString().split('T')[0];
-      }
+      const day = legacyDay(result.dateRange.startDate);
+      if (day) result.dateRange = day;
     } else {
       result.dateRange = undefined;
     }

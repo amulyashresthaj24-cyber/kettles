@@ -13,14 +13,28 @@ import { fetchAllPages } from '../_shared/paging.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
+function isoFromTimestamp(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  const date =
+    typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value.trim()))
+      ? new Date(Number(value))
+      : new Date(String(value));
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
 function sessionResponse(data: any) {
   const response = formatEntityResponse(data);
-  response.taskId = data.task_id;
-  response.projectId = data.project_id;
+  response.taskId = data.task_id ?? null;
+  response.projectId = data.project_id ?? null;
   response.durationSeconds = data.duration_seconds;
   response.billable = data.billable;
-  response.startedAt = new Date(data.started_at).getTime();
-  response.endedAt = data.ended_at ? new Date(data.ended_at).getTime() : undefined;
+  // Keep JSONB-repaired bounds when the column is empty or disagrees.
+  if (response.startedAt == null && data.started_at) {
+    response.startedAt = new Date(data.started_at).getTime();
+  }
+  if (response.endedAt == null && data.ended_at) {
+    response.endedAt = new Date(data.ended_at).getTime();
+  }
   return response;
 }
 
@@ -74,6 +88,19 @@ serve(withCors(async (req) => {
         // the user's total row count so the client can tell whether its cache
         // still matches (a delete elsewhere, a lost cache) and read in full if
         // not. Only for the unfiltered list, which is what the client caches.
+        if (taskId && !validateUUID(taskId)) {
+          return new Response(JSON.stringify({ error: 'Invalid task ID' }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
+        if (projectId && !validateUUID(projectId)) {
+          return new Response(JSON.stringify({ error: 'Invalid project ID' }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
+
         const updatedSinceRaw = url.searchParams.get('updatedSince');
         const updatedSince =
           updatedSinceRaw && /^\d{1,15}$/.test(updatedSinceRaw) && !taskId && !projectId && !activeOnly
@@ -87,8 +114,8 @@ serve(withCors(async (req) => {
             .from('sessions')
             .select('*')
             .eq('user_id', user.id);
-          if (taskId && validateUUID(taskId)) query = query.eq('task_id', taskId);
-          if (projectId && validateUUID(projectId)) query = query.eq('project_id', projectId);
+          if (taskId) query = query.eq('task_id', taskId);
+          if (projectId) query = query.eq('project_id', projectId);
           if (activeOnly) query = query.is('ended_at', null);
           if (updatedSince !== null) query = query.gte('updated_at', new Date(updatedSince).toISOString());
           return query
@@ -152,9 +179,24 @@ serve(withCors(async (req) => {
             ? Math.max(0, Math.floor(body.durationSeconds))
             : 0;
         
+        const startedAt = isoFromTimestamp(body.startedAt || Date.now());
+        if (!startedAt) {
+          return new Response(JSON.stringify({ error: 'Invalid startedAt' }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
+        const endedAt = body.endedAt ? isoFromTimestamp(body.endedAt) : null;
+        if (body.endedAt && !endedAt) {
+          return new Response(JSON.stringify({ error: 'Invalid endedAt' }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
+
         const insertData: any = {
           user_id: user.id,
-          started_at: new Date(body.startedAt || Date.now()).toISOString(),
+          started_at: startedAt,
           duration_seconds: duration,
           billable: Boolean(body.billable),
           data: sanitizeData(body),
@@ -166,8 +208,8 @@ serve(withCors(async (req) => {
         if (body.projectId && validateUUID(body.projectId)) {
           insertData.project_id = body.projectId;
         }
-        if (body.endedAt) {
-          insertData.ended_at = new Date(body.endedAt).toISOString();
+        if (endedAt) {
+          insertData.ended_at = endedAt;
         }
 
         const { data, error } = await supabase
@@ -247,10 +289,28 @@ serve(withCors(async (req) => {
           updateData.billable = Boolean(body.billable);
         }
         if (body.startedAt !== undefined) {
-          updateData.started_at = new Date(body.startedAt).toISOString();
+          const startedAt = isoFromTimestamp(body.startedAt);
+          if (!startedAt) {
+            return new Response(JSON.stringify({ error: 'Invalid startedAt' }), {
+              status: 400,
+              headers: jsonHeaders,
+            });
+          }
+          updateData.started_at = startedAt;
         }
         if (body.endedAt !== undefined) {
-          updateData.ended_at = body.endedAt ? new Date(body.endedAt).toISOString() : null;
+          if (!body.endedAt) {
+            updateData.ended_at = null;
+          } else {
+            const endedAt = isoFromTimestamp(body.endedAt);
+            if (!endedAt) {
+              return new Response(JSON.stringify({ error: 'Invalid endedAt' }), {
+                status: 400,
+                headers: jsonHeaders,
+              });
+            }
+            updateData.ended_at = endedAt;
+          }
         }
         if (body.taskId !== undefined) {
           if (body.taskId) {

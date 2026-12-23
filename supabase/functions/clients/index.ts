@@ -11,6 +11,7 @@ import {
   readJsonBody,
   publicErrorMessage,
 } from '../_shared/validators.ts';
+import { fetchAllPages } from '../_shared/paging.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
@@ -61,14 +62,16 @@ serve(withCors(async (req) => {
           });
         }
         
-        const { data, error } = await supabase
-          .from('clients')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false });
-        
-        if (error) throw error;
-        return new Response(JSON.stringify({ clients: (data || []).map(formatEntityResponse) }), {
+        const data = await fetchAllPages((from, to) =>
+          supabase
+            .from('clients')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to)
+        );
+        return new Response(JSON.stringify({ clients: data.map(formatEntityResponse) }), {
           headers: jsonHeaders,
         });
       }
@@ -99,14 +102,17 @@ serve(withCors(async (req) => {
         }
 
         // Duplicate prevention: return existing client on normalized name match.
-        const { data: existingRows, error: listError } = await supabase
-          .from('clients')
-          .select('*')
-          .eq('user_id', user.id);
-        if (listError) throw listError;
+        const existingRows = await fetchAllPages((from, to) =>
+          supabase
+            .from('clients')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('id', { ascending: true })
+            .range(from, to)
+        );
 
         const normalized = normalizeClientName(trimmedName);
-        const match = (existingRows || []).find((row: Record<string, unknown>) => {
+        const match = existingRows.find((row: Record<string, unknown>) => {
           const data = (row.data ?? {}) as Record<string, unknown>;
           const n = normalizeClientName(data.name ?? row.name);
           return n === normalized;

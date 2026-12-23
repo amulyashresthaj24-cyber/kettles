@@ -133,6 +133,11 @@ persist((set, get) => ({
 if (typeof window !== "undefined") {
   getSyncEngine().subscribeIdRemaps((remap) => {
     useApp.setState((state) => remapStoreIds(state, remap));
+    if (remap.entity === "tasks" || remap.entity === "sessions") {
+      void useApp.getState().retryCharacterAward(
+        remap.entity === "tasks" ? `task:${remap.remoteId}` : `session:${remap.remoteId}`
+      );
+    }
   });
 
   // A workspace that never loaded (started offline, or the server was down)

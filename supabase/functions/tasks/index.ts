@@ -59,6 +59,12 @@ serve(withCors(async (req) => {
         
         const projectId = url.searchParams.get('projectId');
         const status = url.searchParams.get('status');
+        if (projectId && !validateUUID(projectId)) {
+          return new Response(JSON.stringify({ error: 'Invalid project ID' }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
 
         // Paged: a single request stops at max_rows (1000).
         const data = await fetchAllPages((from, to) => {
@@ -66,7 +72,7 @@ serve(withCors(async (req) => {
             .from('tasks')
             .select('*')
             .eq('user_id', user.id);
-          if (projectId && validateUUID(projectId)) query = query.eq('project_id', projectId);
+          if (projectId) query = query.eq('project_id', projectId);
           if (status && ['todo', 'doing', 'done'].includes(status)) {
             query = query.filter('data->>status', 'eq', status);
           }

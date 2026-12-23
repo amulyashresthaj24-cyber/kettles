@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   CaretLeft,
   CaretRight,
@@ -23,13 +24,12 @@ import { ProjectsTable } from "@/components/report/ProjectsTable";
 import { TimeLogTable } from "@/components/report/TimeLogTable";
 import { HATCH, INK, PatternSwatch } from "@/components/report/charts/chart-theme";
 import { useAnalog } from "@/lib/use-analog";
-import { TimeSeriesChart } from "@/components/report/charts/TimeSeriesChart";
-import { DistributionDonut } from "@/components/report/charts/DistributionDonut";
 import { formatCurrency, formatDuration } from "@/lib/format";
 import { buildReportData } from "@/lib/report/data";
 import type { DateRange } from "@/lib/report-dates";
 import {
   currentPeriodKey,
+  parsePeriodKey,
   shiftPeriodKey,
 } from "@/lib/report/share-period";
 import type {
@@ -39,6 +39,15 @@ import type {
 import { SharedReportError } from "@/lib/report/share-types";
 import { fetchSharedReport } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
+
+const TimeSeriesChart = dynamic(
+  () => import("@/components/report/charts/TimeSeriesChart").then((mod) => mod.TimeSeriesChart),
+  { ssr: false }
+);
+const DistributionDonut = dynamic(
+  () => import("@/components/report/charts/DistributionDonut").then((mod) => mod.DistributionDonut),
+  { ssr: false }
+);
 
 type LiveState = "loading" | "live" | "refreshing" | "stale" | "offline" | "password" | "error";
 type Tab = "overview" | "projects" | "logs";
@@ -98,6 +107,8 @@ export default function SharePage() {
   const [passwordInput, setPasswordInput] = useState("");
   const [periodMode, setPeriodMode] = useState<SharePeriodMode>("month");
   const [periodKey, setPeriodKey] = useState("");
+  const [periodReady, setPeriodReady] = useState(false);
+  const [awaitingOwnerPeriod, setAwaitingOwnerPeriod] = useState(true);
   const [report, setReport] = useState<PublicSharedReport | null>(null);
   const [liveState, setLiveState] = useState<LiveState>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -107,7 +118,8 @@ export default function SharePage() {
   const abortRef = useRef<AbortController | null>(null);
   const reqIdRef = useRef(0);
   const backoffRef = useRef(POLL_MS);
-  const alignedDefaultRef = useRef(false);
+  const urlPeriodLockedRef = useRef(false);
+  const loadedPeriodRef = useRef("");
   const hasReportRef = useRef(false);
   const liveStateRef = useRef<LiveState>("loading");
   const errorCodeRef = useRef<string | null>(null);
@@ -155,7 +167,7 @@ export default function SharePage() {
 
   const load = useCallback(
     async (opts?: { silent?: boolean; passwordOverride?: string }) => {
-      if (!token || !periodKey) return;
+      if (!token || !periodReady) return;
       const reqId = ++reqIdRef.current;
       abortRef.current?.abort();
       const ac = new AbortController();
@@ -178,6 +190,25 @@ export default function SharePage() {
         if (reqId !== reqIdRef.current) return;
         hasReportRef.current = true;
         setReport(data);
+        loadedPeriodRef.current = `${data.range.periodMode}:${data.range.key}:${opts?.passwordOverride ?? password}`;
+        if (!urlPeriodLockedRef.current) {
+          const preferredMode = data.share.defaultPeriodMode;
+          const preferredKey =
+            data.share.defaultPeriodKey ||
+            data.share.options?.defaultPeriodKey ||
+            currentPeriodKey(preferredMode, data.share.timezone);
+          if (preferredMode !== data.range.periodMode || preferredKey !== data.range.key) {
+            setPeriodMode(preferredMode);
+            setPeriodKey(preferredKey);
+            setAwaitingOwnerPeriod(true);
+          } else {
+            if (data.range.periodMode !== periodMode) setPeriodMode(data.range.periodMode);
+            if (data.range.key !== periodKey) setPeriodKey(data.range.key);
+            setAwaitingOwnerPeriod(false);
+          }
+        } else {
+          setAwaitingOwnerPeriod(false);
+        }
         setLastUpdatedAt(Date.now());
         setLiveState("live");
         setErrorMessage(null);
@@ -212,58 +243,54 @@ export default function SharePage() {
         backoffRef.current = Math.min(backoffRef.current * 2, 5 * 60_000);
       }
     },
-    [token, periodKey, periodMode, password, viewerSessionId]
+    [token, periodReady, periodKey, periodMode, password, viewerSessionId]
   );
 
-  // Initialize period from URL (?mode=&key=) or guess current month until share meta loads
+  // Initialize period from URL (?mode=&key=). With no period in the URL, start
+  // from a UTC month so older share functions still answer, then realign to
+  // the owner's pinned period or current period in the owner's timezone.
   useEffect(() => {
     if (!token) {
       setLiveState("error");
       setErrorMessage("Missing share link.");
       return;
     }
-    if (!periodKey) {
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const modeParam = params.get("mode");
-        const keyParam = params.get("key");
-        if (
-          (modeParam === "week" || modeParam === "month" || modeParam === "year") &&
-          keyParam
-        ) {
-          setPeriodMode(modeParam);
-          setPeriodKey(keyParam);
-          return;
-        }
-      } catch {
-        /* ignore */
+    if (periodReady) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const modeParam = params.get("mode");
+      const keyParam = params.get("key");
+      if (
+        (modeParam === "week" || modeParam === "month" || modeParam === "year") &&
+        keyParam &&
+        parsePeriodKey(modeParam, keyParam).ok
+      ) {
+        urlPeriodLockedRef.current = true;
+        setPeriodMode(modeParam);
+        setPeriodKey(keyParam);
+        setPeriodReady(true);
+        return;
       }
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-      setPeriodMode("month");
-      setPeriodKey(currentPeriodKey("month", tz));
+    } catch {
+      /* ignore */
     }
-  }, [token, periodKey]);
+    setPeriodMode("month");
+    setPeriodKey(currentPeriodKey("month", "UTC"));
+    setPeriodReady(true);
+  }, [token, periodReady]);
 
   useEffect(() => {
-    if (!token || !periodKey) return;
+    if (!token || !periodReady) return;
+    if (
+      periodKey &&
+      hasReportRef.current &&
+      loadedPeriodRef.current === `${periodMode}:${periodKey}:${password}`
+    ) {
+      return;
+    }
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, periodKey, periodMode, password]);
-
-  // After first successful load, align to the owner's pinned period once
-  useEffect(() => {
-    if (!report || alignedDefaultRef.current) return;
-    alignedDefaultRef.current = true;
-    const preferredMode = report.share.defaultPeriodMode;
-    const preferredKey =
-      report.share.defaultPeriodKey ||
-      report.share.options?.defaultPeriodKey ||
-      currentPeriodKey(preferredMode, report.share.timezone);
-    if (preferredMode !== periodMode || preferredKey !== periodKey) {
-      setPeriodMode(preferredMode);
-      setPeriodKey(preferredKey);
-    }
-  }, [report, periodMode, periodKey]);
+  }, [token, periodReady, periodKey, periodMode, password]);
 
   // Polling — do not depend on liveState (refreshing↔live was resetting the timer)
   useEffect(() => {
@@ -385,7 +412,7 @@ export default function SharePage() {
     );
   }
 
-  if (!report || !data) {
+  if (!report || !data || awaitingOwnerPeriod) {
     return (
       <div className="min-h-screen bg-base flex items-center justify-center">
         <KettleLoader message="Loading shared report…" onRetry={() => void load()} />

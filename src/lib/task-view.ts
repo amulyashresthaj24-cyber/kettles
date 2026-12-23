@@ -1,4 +1,5 @@
 import { toLocalDateString } from "./billed";
+import { normalizeDueDay } from "./task-dates";
 import type { Project, Task, TaskStatus, Urgency } from "./types";
 
 /**
@@ -81,8 +82,7 @@ export function parseTaskView(raw: string | null | undefined): TaskViewOptions {
 
 /** `YYYY-MM-DD`, or null. Old rows can hold an object or free text here. */
 export function dueDay(task: Pick<Task, "dateRange">): string | null {
-  const raw: unknown = task.dateRange;
-  return typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) ? raw.trim() : null;
+  return normalizeDueDay(task.dateRange);
 }
 
 export function addDays(base: Date, days: number): Date {

@@ -10,6 +10,7 @@ import {
   formatInvoiceText,
   invoiceMailto,
   selectInvoiceDraft,
+  UNASSIGNED_PROJECT_ID,
   type InvoiceDraft,
 } from "@/lib/invoice";
 import { shouldAdvanceBilledThrough } from "@/lib/billed";
@@ -322,7 +323,9 @@ function InvoicesContent() {
                         )}
                         {!line.knownProject && (
                           <Badge variant="warning" className="mt-2">
-                            Project no longer in the workspace
+                            {line.projectId === UNASSIGNED_PROJECT_ID
+                              ? "No project attached"
+                              : "Project no longer in the workspace"}
                           </Badge>
                         )}
                       </li>

@@ -149,13 +149,26 @@ export default function Dashboard() {
 
   const handleReopenTask = (taskId: string) => {
     setReopeningTasks((prev) => ({ ...prev, [taskId]: true }));
-    setTimeout(() => {
-      setTaskStatus(taskId, "todo");
-      setReopeningTasks((prev) => {
-        const next = { ...prev };
-        delete next[taskId];
-        return next;
-      });
+    setTimeout(async () => {
+      try {
+        await setTaskStatus(taskId, "todo");
+      } catch (err) {
+        const task = tasks.find((t) => t.id === taskId);
+        notify({
+          title: "Couldn't reopen task",
+          description:
+            err instanceof Error && err.message
+              ? err.message
+              : `"${task?.title ?? "This task"}" is still done.`,
+          tone: "error",
+        });
+      } finally {
+        setReopeningTasks((prev) => {
+          const next = { ...prev };
+          delete next[taskId];
+          return next;
+        });
+      }
     }, TASK_COMPLETE_MS);
   };
 

@@ -156,7 +156,11 @@ vi.mock("./supabase", () => ({
       list: async () => ({ projects: [] }),
       create: async () => ({}),
       update: async (id: string) => ({ id }),
-      delete: async () => ({}),
+      delete: async (id: string) => {
+        apiCalls.push({ method: "projects.delete", id });
+        if (apiRefusesUpdates) throw new Error("400: refused");
+        return { success: true };
+      },
     },
     clients: {
       list: async () => ({ clients: [] }),
@@ -217,7 +221,14 @@ beforeEach(() => {
   serverSupportsDelta = true;
   useApp.setState({ sessionsCursor: undefined, sessionsFullSyncAt: undefined });
   vi.useRealTimers();
-  useApp.setState({ sessions: [], activeSessionId: null, tasks: [], projects: [], error: null });
+  useApp.setState({
+    sessions: [],
+    activeSessionId: null,
+    pendingIdleRecoverySessionId: null,
+    tasks: [],
+    projects: [],
+    error: null,
+  });
   seedTask();
 });
 
@@ -436,9 +447,9 @@ describe("remapStoreIds", () => {
 
   function slice() {
     const { clients, projects, tasks, sessions, activeSessionId, pendingIdleRecoverySessionId,
-      completionAlarmSessionId, selectedProjectId, selectedTaskId } = useApp.getState();
+      completionAlarmSessionId, selectedProjectId, selectedTaskId, characterAwardedKeys } = useApp.getState();
     return { clients, projects, tasks, sessions, activeSessionId, pendingIdleRecoverySessionId,
-      completionAlarmSessionId, selectedProjectId, selectedTaskId };
+      completionAlarmSessionId, selectedProjectId, selectedTaskId, characterAwardedKeys };
   }
 
   const session = (id: string, extra: Partial<Session> = {}): Session =>
@@ -473,6 +484,15 @@ describe("remapStoreIds", () => {
     expect(next.tasks?.[0].id).toBe(REMOTE);
     expect(next.sessions?.[0].taskId).toBe(REMOTE);
     expect(next.selectedTaskId).toBe(REMOTE);
+  });
+
+  it("rewrites a Game Mode award key when a task id is remapped", () => {
+    useApp.setState({
+      tasks: [{ id: LOCAL, title: "Offline task", projectId: PROJECT_ID, status: "done" } as never],
+      characterAwardedKeys: [`task:${LOCAL}`],
+    });
+    const next = remapStoreIds(slice(), { entity: "tasks", localId: LOCAL, remoteId: REMOTE });
+    expect(next.characterAwardedKeys).toEqual([`task:${REMOTE}`]);
   });
 
   it("points tasks and sessions at a remapped project", () => {
@@ -634,6 +654,33 @@ describe("writeEntity", () => {
       expect.objectContaining({ action: "update", payload: expect.objectContaining({ title: "Renamed" }) })
     );
     expect(useApp.getState().tasks.find((t) => t.id === task.id)?.title).toBe("Renamed");
+  });
+
+  it("unlinks logged time when a task is deleted", async () => {
+    useApp.setState({
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt: Date.now() - 3_600_000,
+          endedAt: Date.now(),
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+
+    await useApp.getState().deleteTask(TASK_ID);
+
+    expect(useApp.getState().tasks.some((task) => task.id === TASK_ID)).toBe(false);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ taskId: "", isDraft: false, state: "confirmed" })
+    );
   });
 
   it("cancels the queued create when an offline task is deleted online", async () => {
@@ -1010,6 +1057,31 @@ describe("refused writes roll back", () => {
     expect(useApp.getState().error).toContain("refused");
   });
 
+  it("returns null and restores the idle prompt when resolution is refused", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSessionForIdle(300);
+    apiRefusesUpdates = true;
+    const summary = await useApp.getState().resolveIdleRecovery("count_as_work");
+    expect(summary).toBeNull();
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBeTruthy();
+    expect(active().pendingIdleRecovery?.status).toBe("pending");
+  });
+
+  it("puts a classified draft back when the server refuses it", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().saveSessionAsDraft();
+    const draft = useApp.getState().sessions[0];
+    useApp.getState().reviewDraftSession(draft.id);
+    apiRefusesUpdates = true;
+    useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false);
+    await settleWrites("sessions");
+    expect(active().billable).toBe(true);
+    expect(active().isDraft).toBe(true);
+    expect(useApp.getState().error).toContain("refused");
+  });
+
   it("puts a note back when the server refuses it", async () => {
     await useApp.getState().startSession(TASK_ID);
     apiRefusesUpdates = true;
@@ -1017,6 +1089,53 @@ describe("refused writes roll back", () => {
     await settleWrites("sessions");
     expect(active().notes ?? []).toHaveLength(0);
     expect(useApp.getState().error).toContain("refused");
+  });
+});
+
+describe("sessions on a task with no project", () => {
+  it("persists confirm instead of leaving the server row running", async () => {
+    useApp.setState({
+      tasks: [
+        {
+          id: TASK_ID,
+          title: "Loose work",
+          projectId: null,
+          status: "doing",
+          tags: [],
+          createdAt: Date.now(),
+        } as never,
+      ],
+    });
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    expect(active().isDraft).toBe(false);
+    apiCalls = [];
+    await useApp.getState().finishSession();
+    await useApp.getState().confirmSession();
+    expect(apiCalls.some((call) => call.method === "update")).toBe(true);
+    expect(useApp.getState().sessions[0].state).toBe("confirmed");
+    expect(useApp.getState().activeSessionId).toBeNull();
+  });
+
+  it("creates a stopped session that has a task and no project", async () => {
+    useApp.setState({
+      tasks: [
+        {
+          id: TASK_ID,
+          title: "Loose work",
+          projectId: null,
+          status: "doing",
+          tags: [],
+          createdAt: Date.now(),
+        } as never,
+      ],
+    });
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    apiCalls = [];
+    await useApp.getState().stopSession();
+    expect(apiCalls.some((call) => call.method === "update")).toBe(true);
+    expect(useApp.getState().sessions[0].state).toBe("confirmed");
   });
 });
 
@@ -1029,6 +1148,94 @@ describe("local drafts persist when stopped", () => {
     await useApp.getState().stopSession();
     expect(apiCalls.some((call) => call.method === "create")).toBe(true);
     expect(useApp.getState().sessions[0].state).toBe("confirmed");
+  });
+});
+
+describe("idle recovery stays in charge of the timer", () => {
+  it("does not resume, finish, or stop while a gap is unresolved", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSessionForIdle(300);
+    expect(active().state).toBe("paused");
+
+    await useApp.getState().resumeSession();
+    expect(active().state).toBe("paused");
+
+    await useApp.getState().finishSession();
+    expect(active().state).toBe("paused");
+
+    expect(await useApp.getState().stopSession()).toBeNull();
+    expect(active().state).toBe("paused");
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBeTruthy();
+  });
+
+  it("restores the idle prompt pointer after sessions reload", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSessionForIdle(300);
+    const paused = { ...active() };
+    useApp.setState({ pendingIdleRecoverySessionId: null, sessions: [] });
+    remoteSessions = [paused];
+
+    await useApp.getState().loadSessions();
+
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBe(paused.id);
+  });
+});
+
+describe("deleteProject mirrors the server cascade", () => {
+  it("drops the project's tasks and unlinks logged time", async () => {
+    useApp.setState({
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt: Date.now() - 3_600_000,
+          endedAt: Date.now(),
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+
+    await useApp.getState().deleteProject(PROJECT_ID);
+
+    expect(useApp.getState().projects.some((project) => project.id === PROJECT_ID)).toBe(false);
+    expect(useApp.getState().tasks.some((task) => task.id === TASK_ID)).toBe(false);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, taskId: "", projectId: "", isDraft: false, state: "confirmed" })
+    );
+  });
+
+  it("leaves tasks and sessions alone when the server refuses the delete", async () => {
+    const remoteProject = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const remoteTask = "ffffffff-1111-2222-3333-444444444444";
+    useApp.setState({
+      projects: [{ id: remoteProject, name: "Acme", billable: true } as never],
+      tasks: [{ id: remoteTask, title: "Write the report", projectId: remoteProject, status: "doing" } as never],
+    });
+    apiRefusesUpdates = true;
+    await expect(useApp.getState().deleteProject(remoteProject)).rejects.toThrow(/refused/);
+    expect(useApp.getState().projects.some((project) => project.id === remoteProject)).toBe(true);
+    expect(useApp.getState().tasks.some((task) => task.id === remoteTask)).toBe(true);
+  });
+});
+
+describe("manual sessions are marked as manual", () => {
+  it("stamps source so Game Mode can half-weight the award", async () => {
+    const created = await useApp.getState().addManualSession({
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt: Date.now() - 1_800_000,
+      endedAt: Date.now(),
+      billable: true,
+    });
+    expect(created?.source).toBe("manual");
   });
 });
 

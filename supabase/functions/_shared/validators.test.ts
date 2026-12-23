@@ -176,6 +176,37 @@ describe("formatEntityResponse", () => {
     expect(row.updatedAt).toBe(Date.UTC(2026, 0, 2));
   });
 
+  it("keeps a legacy date-only due day instead of shifting it through Date", () => {
+    const row = formatEntityResponse({
+      id: FILE,
+      data: { dateRange: { dueDate: "2026-09-15" } },
+    });
+    expect(row.dateRange).toBe("2026-09-15");
+  });
+
+  it("keeps a legacy epoch due date as an instant for the client to localize", () => {
+    const due = Date.UTC(2026, 8, 15, 20, 30);
+    const row = formatEntityResponse({
+      id: FILE,
+      data: { dateRange: { dueDate: due } },
+    });
+    expect(row.dateRange).toBe(new Date(due).toISOString());
+  });
+
+  it("clears a JSONB project or task id when the column was unlinked", () => {
+    const session = formatEntityResponse({
+      id: FILE,
+      started_at: "2026-01-01T10:00:00.000Z",
+      ended_at: "2026-01-01T11:00:00.000Z",
+      duration_seconds: 3600,
+      project_id: null,
+      task_id: null,
+      data: { projectId: "gone-project", taskId: "gone-task", state: "confirmed" },
+    });
+    expect(session.projectId).toBeNull();
+    expect(session.taskId).toBeNull();
+  });
+
   it("repairs session bounds when the column and JSONB disagree", () => {
     const started = Date.UTC(2026, 0, 1, 10);
     const ended = started + 2 * 60 * 60 * 1000;

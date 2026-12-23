@@ -173,6 +173,32 @@ describe("SyncEngine.enqueue collapsing", () => {
     expect(queue[0].payload).toEqual({ name: "B" });
   });
 
+  it("keeps earlier fields when a later partial update is queued", () => {
+    engine.enqueue({
+      entity: "sessions",
+      action: "update",
+      entityId: "remote-session",
+      payload: { notes: [{ id: "n1", text: "Keep this" }] },
+    });
+    engine.enqueue({
+      entity: "sessions",
+      action: "update",
+      entityId: "remote-session",
+      payload: { billable: false },
+    });
+
+    const queue = queueOf(engine);
+    expect(queue).toHaveLength(1);
+    expect(queue[0].payload).toEqual({
+      notes: [{ id: "n1", text: "Keep this" }],
+      billable: false,
+    });
+    expect(engine.getPendingUpdates("sessions").get("remote-session")).toEqual({
+      notes: [{ id: "n1", text: "Keep this" }],
+      billable: false,
+    });
+  });
+
   it("keeps a delete for a remote entity and drops its queued update", () => {
     engine.enqueue({
       entity: "clients",

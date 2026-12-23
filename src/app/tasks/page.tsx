@@ -40,7 +40,7 @@ export default function TasksPage() {
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
       if (showArchived) {
-        return t.archived === true;
+        return t.archived === true && !t.deletedAt;
       }
       if (t.archived) return false;
       if (t.deletedAt) return false;
@@ -61,7 +61,7 @@ export default function TasksPage() {
   };
 
   const activeProject = projects.find((p) => p.id === selectedProjectId);
-  const archivedCount = tasks.filter((t) => t.archived).length;
+  const archivedCount = tasks.filter((t) => t.archived && !t.deletedAt).length;
 
   return (
     <PageLayout>

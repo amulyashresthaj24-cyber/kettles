@@ -20,6 +20,7 @@ import {
   reconcileSessionTasks,
   normalizeSession,
   projectWithPatch,
+  withTaskDisplayFallbacks,
 } from "./model";
 import { mergeSessionLists } from "./session-sync";
 
@@ -56,8 +57,12 @@ describe("normalizeSession", () => {
     expect(normalizeSession(session({ state: undefined })).state).toBe("running");
   });
 
-  it("marks a session without a task or project as a draft", () => {
+  it("marks a session without a task as a draft", () => {
     expect(normalizeSession(session({ taskId: "", isDraft: undefined })).isDraft).toBe(true);
+  });
+
+  it("does not treat a task with no project as a draft", () => {
+    expect(normalizeSession(session({ projectId: "", isDraft: undefined })).isDraft).toBe(false);
   });
 });
 
@@ -88,6 +93,16 @@ describe("freezeStaleRunning", () => {
     const s = session({ startedAt: NOW - 10 * STALE_RUNNING_THRESHOLD_MS, resumedAt: NOW - 60_000 });
     expect(freezeStaleRunning([s])[0].state).toBe("running");
     vi.useRealTimers();
+  });
+});
+
+describe("withTaskDisplayFallbacks", () => {
+  it("places a legacy instant due date on the local calendar day", () => {
+    const instant = new Date(2026, 8, 15, 20, 30).toISOString();
+    const [task] = withTaskDisplayFallbacks([
+      { id: "t", title: "Due", dateRange: instant, urgency: "normal", status: "todo", createdAt: 1 },
+    ]);
+    expect(task.dateRange).toBe("2026-09-15");
   });
 });
 
@@ -152,6 +167,12 @@ describe("reconcileSessionTasks", () => {
   it("keeps a stand-in for a task created offline that has not synced", () => {
     const tasks = reconcileSessionTasks([], [session({ taskId: LOCAL_TASK })]);
     expect(tasks.map((t) => t.id)).toEqual([LOCAL_TASK]);
+  });
+
+  it("dates a stand-in on the local calendar day of the session start", () => {
+    const startedAt = new Date(2026, 11, 31, 23, 30).getTime();
+    const tasks = reconcileSessionTasks([], [session({ taskId: LOCAL_TASK, startedAt })]);
+    expect(tasks[0]?.dateRange).toBe("2026-12-31");
   });
 
   it("makes one stand-in however many sessions point at the task", () => {
