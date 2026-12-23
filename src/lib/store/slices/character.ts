@@ -134,7 +134,7 @@ async function persistAward({
   metadata: Record<string, unknown>;
   set: SetState;
   get: GetState;
-}) {
+}): Promise<boolean> {
   try {
     const res = await api.character.award({
       idempotencyKey,
@@ -159,8 +159,10 @@ async function persistAward({
       characterLedger: reconciledLedger,
       characterLoaded: true,
     });
+    return true;
   } catch (error) {
     console.error("Failed to persist character reward:", error);
+    return false;
   }
 }
 
@@ -172,19 +174,26 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         get().characterAwardedKeys,
         payload.awardedKeys ?? payload.ledger.map((e) => e.idempotencyKey)
       );
+      const serverKeys = new Set(
+        payload.awardedKeys ?? payload.ledger.map((entry) => entry.idempotencyKey)
+      );
+      const pending = mergedKeys.filter((key) => !serverKeys.has(key));
+      const localProfile = get().character;
+      // A local award can land before its task or session has a server id.
+      // Replacing the profile first drops that XP until the retry can send it.
       set({
-        character: payload.profile,
+        character: pending.length > 0 && localProfile ? localProfile : payload.profile,
         characterLedger: payload.ledger.slice(0, MAX_LEDGER_ENTRIES),
         customRewards: payload.customRewards,
         characterAwardedKeys: mergedKeys,
         characterLoaded: true,
       });
-      const serverKeys = new Set(
-        payload.awardedKeys ?? payload.ledger.map((entry) => entry.idempotencyKey)
-      );
-      for (const key of get().characterAwardedKeys) {
-        if (!serverKeys.has(key)) await get().retryCharacterAward(key);
+      let blocked = false;
+      for (const key of pending) {
+        const sent = await get().retryCharacterAward(key);
+        if (!sent) blocked = true;
       }
+      if (blocked && localProfile) set({ character: localProfile });
       return get().character ?? payload.profile;
     } catch (error) {
       console.error("Failed to load character profile:", error);
@@ -494,14 +503,14 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
   },
 
   retryCharacterAward: async (idempotencyKey) => {
-    if (!get().preferences?.gameModeEnabled) return;
-    if (!get().characterAwardedKeys.includes(idempotencyKey)) return;
+    if (!get().preferences?.gameModeEnabled) return false;
+    if (!get().characterAwardedKeys.includes(idempotencyKey)) return false;
 
     if (idempotencyKey.startsWith("task:")) {
       const taskId = idempotencyKey.slice("task:".length);
       const task = get().tasks.find((row) => row.id === taskId);
-      if (!task || task.status !== "done" || !isRemoteId(task.id)) return;
-      await persistAward({
+      if (!task || task.status !== "done" || !isRemoteId(task.id)) return false;
+      return persistAward({
         idempotencyKey,
         eventType: "task_complete",
         sourceId: task.id,
@@ -510,17 +519,16 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         set,
         get,
       });
-      return;
     }
 
     if (idempotencyKey.startsWith("session:")) {
       const sessionId = idempotencyKey.slice("session:".length);
       const session = get().sessions.find((row) => row.id === sessionId);
       if (!session || (session.state ?? "confirmed") !== "confirmed" || !isRemoteId(session.id)) {
-        return;
+        return false;
       }
       const isManual = session.source === "manual";
-      await persistAward({
+      return persistAward({
         idempotencyKey,
         eventType: isManual ? "manual_session" : "session_confirm",
         sourceId: session.id,
@@ -530,6 +538,7 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         get,
       });
     }
+    return false;
   },
 
   purchaseCatalogItem: async (itemId, autoEquip = true) => {

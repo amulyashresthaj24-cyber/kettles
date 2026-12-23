@@ -259,6 +259,54 @@ describe("useApp Game Mode character slice", () => {
     expect(useApp.getState().lastRewardEvent).toBeNull();
   });
 
+  it("keeps a local award when the source task is still waiting for a server id", async () => {
+    const localTask = makeTask({ id: "localtask1", status: "done" });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [localTask],
+      character: localProfile,
+      characterAwardedKeys: ["task:localtask1"],
+      characterLoaded: true,
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).not.toHaveBeenCalled();
+    expect(useApp.getState().character?.totalXp).toBe(40);
+    expect(useApp.getState().character?.gold).toBe(22);
+  });
+
+  it("retries a local award once the source task has a server id", async () => {
+    const task = makeTask({ status: "done" });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    const serverProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      character: localProfile,
+      characterAwardedKeys: [`task:${task.id}`],
+      characterLoaded: true,
+    });
+    characterAward.mockResolvedValue({
+      applied: true,
+      profile: serverProfile,
+      entry: {
+        id: "srv-retry",
+        idempotencyKey: `task:${task.id}`,
+        eventType: "task_complete",
+        xpDelta: 40,
+        goldDelta: 22,
+        createdAt: Date.now(),
+      },
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().character).toEqual(serverProfile);
+  });
+
   it("loads the character profile when Game Mode is enabled", async () => {
     useApp.getState().setPreferences({ gameModeEnabled: true });
     await flushMicrotasks();
