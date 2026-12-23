@@ -1,8 +1,11 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { getSupabaseClient } from '../_shared/supabase.ts';
 import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
-import { rateDollars, publicErrorMessage } from '../_shared/validators.ts';
+import { formatEntityResponse, rateDollars, publicErrorMessage } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
+
+/** Column `ended_at` can drift from JSONB. Fetch a padded window, then refilter. */
+const SESSION_END_PAD_MS = 14 * 24 * 60 * 60 * 1000;
 
 type SessionRow = {
   duration_seconds: number | null;
@@ -51,6 +54,10 @@ function earningsCents(seconds: number, dollarsPerHour: number): number {
 }
 
 function endedAtIso(row: SessionRow): string | null {
+  const repaired = formatEntityResponse(row)?.endedAt;
+  if (typeof repaired === 'number' && Number.isFinite(repaired)) {
+    return new Date(repaired).toISOString();
+  }
   if (row.ended_at) return row.ended_at;
   const ended = row.data && typeof row.data === 'object' ? (row.data as { endedAt?: unknown }).endedAt : undefined;
   if (typeof ended === 'number' && Number.isFinite(ended)) return new Date(ended).toISOString();
@@ -93,8 +100,12 @@ async function loadSessions(
       .select(columns)
       .eq('user_id', userId);
     // Include rows whose ended_at column is empty: older writes kept the end
-    // only in JSONB, and a column filter would drop those hours.
-    if (endedSince) query = query.or(`ended_at.gte.${endedSince},ended_at.is.null`);
+    // only in JSONB, and a column filter would drop those hours. Pad the
+    // window so a stale column can still be repaired from JSONB afterwards.
+    if (endedSince) {
+      const padded = new Date(new Date(endedSince).getTime() - SESSION_END_PAD_MS).toISOString();
+      query = query.or(`ended_at.gte.${padded},ended_at.is.null`);
+    }
     return query
       .order('ended_at', { ascending: false })
       .order('id', { ascending: true })
@@ -130,13 +141,13 @@ serve(withCors(async (req) => {
           loadSessions(
             supabase,
             user.id,
-            'duration_seconds, billable, ended_at, data',
+            'started_at, duration_seconds, billable, ended_at, data',
             todayISO
           ),
           loadSessions(
             supabase,
             user.id,
-            'duration_seconds, billable, project_id, ended_at, data',
+            'started_at, duration_seconds, billable, project_id, ended_at, data',
             weekStartISO
           ),
           fetchAllPages((from, to) =>

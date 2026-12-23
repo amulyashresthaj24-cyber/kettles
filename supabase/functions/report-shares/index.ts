@@ -329,6 +329,10 @@ function firstDefined(...values: any[]) {
 }
 
 function endedAtIso(row: any): string | null {
+  const repaired = formatEntityResponse(row)?.endedAt;
+  if (typeof repaired === 'number' && Number.isFinite(repaired)) {
+    return new Date(repaired).toISOString();
+  }
   if (row?.ended_at) return row.ended_at;
   const ended = getData(row).endedAt;
   if (typeof ended === 'number' && Number.isFinite(ended)) return new Date(ended).toISOString();
