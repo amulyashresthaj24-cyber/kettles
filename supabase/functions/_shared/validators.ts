@@ -382,7 +382,15 @@ export function formatEntityResponse(row: any): any {
   } else if (row.task_id) {
     result.taskId = row.task_id;
   }
-  if (row.duration_seconds !== undefined) result.durationSeconds = row.duration_seconds;
+  // Prefer the JSONB duration when both copies exist. A legacy PUT could edit
+  // data.durationSeconds and leave the column behind, and the owner report
+  // reads this repaired value.
+  const dataDuration = rowData.durationSeconds;
+  if (typeof dataDuration === 'number' && Number.isFinite(dataDuration)) {
+    result.durationSeconds = dataDuration;
+  } else if (row.duration_seconds !== undefined) {
+    result.durationSeconds = row.duration_seconds;
+  }
   if (row.billable !== undefined) result.billable = row.billable;
 
   // Session bounds: columns are authoritative once the edge function writes them,
@@ -393,7 +401,7 @@ export function formatEntityResponse(row: any): any {
     const dataStarted = timestampToMillis(rowData.startedAt);
     const colEnded = row.ended_at ? new Date(row.ended_at).getTime() : undefined;
     const dataEnded = timestampToMillis(rowData.endedAt);
-    const duration = firstDefined(row.duration_seconds, rowData.durationSeconds);
+    const duration = firstDefined(result.durationSeconds, row.duration_seconds, rowData.durationSeconds);
 
     result.startedAt = pickConsistentBound(colStarted, dataStarted, colEnded ?? dataEnded, duration, 'start');
     const ended = pickConsistentBound(colEnded, dataEnded, result.startedAt, duration, 'end');

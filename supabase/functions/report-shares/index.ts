@@ -12,6 +12,7 @@ import {
   publicErrorMessage,
 } from '../_shared/validators.ts';
 import { currentPeriodKey } from '../_shared/current-period-key.ts';
+import { sessionEndedInWindowOr } from '../_shared/session-end-window.ts';
 
 // ─── Constants (keep in sync with src/lib/report/share-types.ts) ─────────────
 
@@ -483,6 +484,8 @@ async function fetchSessionsPaginated(
   userId: string,
   startIso: string,
   endIso: string,
+  startMs: number,
+  endMs: number,
   filters: ReturnType<typeof parseShareData>['filters']
 ) {
   const rows: any[] = [];
@@ -492,9 +495,10 @@ async function fetchSessionsPaginated(
       .from('sessions')
       .select('*')
       .eq('user_id', userId)
-      // Older writes kept the end only in JSONB. Include those rows, then
+      // Older writes kept the end only in JSONB, and a later JSONB edit can
+      // leave the column far outside this window. Match either copy, then
       // drop anything whose repaired end is outside the padded window.
-      .or(`and(ended_at.gte.${startIso},ended_at.lte.${endIso}),ended_at.is.null`)
+      .or(sessionEndedInWindowOr(startIso, endIso, startMs, endMs))
       .order('ended_at', { ascending: true })
       .order('id', { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
@@ -547,9 +551,11 @@ async function buildPublicSource(
   // repair bounds the same way the owner session list does, then keep only
   // sessions whose reconciled endedAt falls in the requested period.
   const PAD_MS = 14 * 24 * 60 * 60 * 1000;
-  const startIso = new Date(startMs - PAD_MS).toISOString();
-  const endIso = new Date(endMs + PAD_MS).toISOString();
-  let sessions = await fetchSessionsPaginated(service, userId, startIso, endIso, filters);
+  const paddedStartMs = startMs - PAD_MS;
+  const paddedEndMs = endMs + PAD_MS;
+  const startIso = new Date(paddedStartMs).toISOString();
+  const endIso = new Date(paddedEndMs).toISOString();
+  let sessions = await fetchSessionsPaginated(service, userId, startIso, endIso, paddedStartMs, paddedEndMs, filters);
   sessions = sessions
     .map((row) => {
       const formatted = formatEntityResponse(row);

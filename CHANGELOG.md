@@ -19,6 +19,8 @@
 - Retrying a create whose response was lost returns the row already stored instead of inserting a second one.
 - A timer left running past the stale cap is paused on the server too, so another device stops counting that stretch.
 - A note or pause added while a timer create is still on the wire stays after a reload, even when the duration still matches the server row.
+- A shared report includes hours whose stored end time drifted away from the session column.
+- A session duration edited in the stored record is used even when the duration column was left behind.
 
 ## [1.1.13] - 2026-12-23
 

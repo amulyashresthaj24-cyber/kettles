@@ -208,6 +208,17 @@ describe("formatEntityResponse", () => {
     expect(session.taskId).toBeNull();
   });
 
+  it("prefers a JSONB duration the column did not store", () => {
+    const row = formatEntityResponse({
+      id: FILE,
+      started_at: "2026-01-01T10:00:00.000Z",
+      ended_at: "2026-01-01T12:00:00.000Z",
+      duration_seconds: 1800,
+      data: { durationSeconds: 7200, state: "confirmed" },
+    });
+    expect(row.durationSeconds).toBe(7200);
+  });
+
   it("repairs session bounds when the column and JSONB disagree", () => {
     const started = Date.UTC(2026, 0, 1, 10);
     const ended = started + 2 * 60 * 60 * 1000;

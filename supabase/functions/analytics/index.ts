@@ -3,6 +3,7 @@ import { getSupabaseClient } from '../_shared/supabase.ts';
 import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
 import { formatEntityResponse, rateDollars, publicErrorMessage } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
+import { sessionEndedSinceOr } from '../_shared/session-end-window.ts';
 
 /** Column `ended_at` can drift from JSONB. Fetch a padded window, then refilter. */
 const SESSION_END_PAD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -51,6 +52,12 @@ async function loadProjectRates(
 function earningsCents(seconds: number, dollarsPerHour: number): number {
   if (!(dollarsPerHour > 0) || !(seconds > 0)) return 0;
   return Math.round(dollarsPerHour * 100 * (seconds / 3600));
+}
+
+function sessionSeconds(row: SessionRow): number {
+  const repaired = formatEntityResponse(row)?.durationSeconds;
+  if (typeof repaired === 'number' && Number.isFinite(repaired)) return Math.max(0, repaired);
+  return row.duration_seconds || 0;
 }
 
 function endedAtIso(row: SessionRow): string | null {
@@ -102,9 +109,12 @@ async function loadSessions(
     // Include rows whose ended_at column is empty: older writes kept the end
     // only in JSONB, and a column filter would drop those hours. Pad the
     // window so a stale column can still be repaired from JSONB afterwards.
+    // Also match the JSONB end itself: a later JSONB edit can leave the
+    // column more than the pad behind the hours the owner report shows.
     if (endedSince) {
-      const padded = new Date(new Date(endedSince).getTime() - SESSION_END_PAD_MS).toISOString();
-      query = query.or(`ended_at.gte.${padded},ended_at.is.null`);
+      const paddedMs = new Date(endedSince).getTime() - SESSION_END_PAD_MS;
+      const padded = new Date(paddedMs).toISOString();
+      query = query.or(sessionEndedSinceOr(padded, paddedMs));
     }
     return query
       .order('ended_at', { ascending: false })
@@ -167,12 +177,12 @@ serve(withCors(async (req) => {
           (row) => isConfirmedRow(row) && (endedAtIso(row) ?? '') >= weekStartISO
         );
 
-        const todayTracked = todaySessions.reduce((acc, s) => acc + (s.duration_seconds || 0), 0);
-        const weekTracked = weekSessions.reduce((acc, s) => acc + (s.duration_seconds || 0), 0);
+        const todayTracked = todaySessions.reduce((acc, s) => acc + sessionSeconds(s), 0);
+        const weekTracked = weekSessions.reduce((acc, s) => acc + sessionSeconds(s), 0);
         
         const weekBillableSeconds = weekSessions
           .filter(s => s.billable)
-          .reduce((acc, s) => acc + (s.duration_seconds || 0), 0);
+          .reduce((acc, s) => acc + sessionSeconds(s), 0);
 
         const taskStats = {
           total: tasks?.length || 0,
@@ -187,7 +197,7 @@ serve(withCors(async (req) => {
           .filter(s => s.billable)
           .reduce((acc, s) => {
             const rate = s.project_id ? projectRates.get(s.project_id) ?? 0 : 0;
-            return acc + earningsCents(s.duration_seconds || 0, rate);
+            return acc + earningsCents(sessionSeconds(s), rate);
           }, 0);
 
         return new Response(JSON.stringify({
@@ -243,10 +253,10 @@ serve(withCors(async (req) => {
               lastSession: s.started_at 
             };
           }
-          acc[pid].totalSeconds += s.duration_seconds || 0;
+          acc[pid].totalSeconds += sessionSeconds(s);
           if (s.billable) {
-            acc[pid].billableSeconds += s.duration_seconds || 0;
-            acc[pid].earningsCents += earningsCents(s.duration_seconds || 0, acc[pid].hourlyRate);
+            acc[pid].billableSeconds += sessionSeconds(s);
+            acc[pid].earningsCents += earningsCents(sessionSeconds(s), acc[pid].hourlyRate);
           }
           acc[pid].sessions++;
           if (s.started_at > acc[pid].lastSession) {
@@ -286,8 +296,8 @@ serve(withCors(async (req) => {
           if (!acc[date]) {
             acc[date] = { total: 0, billable: 0, sessions: 0 };
           }
-          acc[date].total += s.duration_seconds || 0;
-          if (s.billable) acc[date].billable += s.duration_seconds || 0;
+          acc[date].total += sessionSeconds(s);
+          if (s.billable) acc[date].billable += sessionSeconds(s);
           acc[date].sessions++;
           return acc;
         }, {} as Record<string, any>);
