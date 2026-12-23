@@ -644,6 +644,11 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   reviewDraftSession: (id) => {
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
+    // A timer saved as a draft still has its task. Asking for a new task name
+    // would log the hours on a second task and leave the original one empty.
+    const task = session.taskId
+      ? get().tasks.find((item) => item.id === session.taskId && !item.deletedAt)
+      : undefined;
     set({
       sessions: get().sessions.map((s) => {
         if (s.id !== id) return s;
@@ -651,7 +656,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
           ...s,
           state: "finishing" as const,
           paused: true,
-          isDraft: true,
+          isDraft: !task,
           frozenAt: s.frozenAt ?? Date.now(),
         };
         delete next.endedAt;

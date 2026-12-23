@@ -1201,6 +1201,31 @@ describe("reopened drafts stay timers", () => {
       })
     );
   });
+
+  it("keeps the task when a classified timer is saved as a draft and reviewed", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().saveSessionAsDraft();
+    const draft = useApp.getState().sessions[0];
+    expect(draft?.state).toBe("draft");
+    expect(draft?.taskId).toBe(TASK_ID);
+
+    useApp.getState().reviewDraftSession(draft!.id);
+    const reviewed = useApp.getState().sessions[0];
+    expect(reviewed?.state).toBe("finishing");
+    expect(reviewed?.isDraft).toBe(false);
+    expect(reviewed?.taskId).toBe(TASK_ID);
+
+    const logged = await useApp.getState().confirmSession();
+    expect(logged?.state).toBe("confirmed");
+    expect(useApp.getState().tasks).toHaveLength(1);
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ state: "confirmed" }),
+      })
+    );
+  });
 });
 
 describe("draft expiry and AI tracking", () => {
@@ -1298,7 +1323,8 @@ describe("refused writes roll back", () => {
     useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false);
     await settleWrites("sessions");
     expect(active().billable).toBe(true);
-    expect(active().isDraft).toBe(true);
+    expect(active().isDraft).toBe(false);
+    expect(active().taskId).toBe(TASK_ID);
     expect(useApp.getState().error).toContain("refused");
   });
 

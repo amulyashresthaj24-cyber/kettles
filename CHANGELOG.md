@@ -29,6 +29,7 @@
 - Dashboard task counts leave out archived tasks.
 - Retrying a draft confirm reuses the task already created for that draft.
 - A shared report charts days, weekdays, hours, the time log, and exports in the owner's timezone.
+- Confirming a timer that was saved as a draft keeps the original task instead of asking for a new one.
 
 ## [1.1.13] - 2026-12-23
 
