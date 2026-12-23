@@ -1241,6 +1241,29 @@ describe("deleteProject mirrors the server cascade", () => {
     expect(apiCalls.some((call) => call.method === "update" && (call.payload as { billedThrough?: string })?.billedThrough === "2026-09-15")).toBe(true);
   });
 
+  it("rolls a billed stamp back when the server refuses it", async () => {
+    useApp.setState({
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: "",
+          projectId: "",
+          billable: true,
+          startedAt: Date.now() - 3_600_000,
+          endedAt: Date.now(),
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+    apiRefusesUpdates = true;
+    await expect(useApp.getState().markSessionsBilledThrough([REMOTE_ID], "2026-09-15")).rejects.toThrow(/mark time billed/);
+    expect(useApp.getState().sessions[0].billedThrough).toBeUndefined();
+  });
+
   it("leaves tasks and sessions alone when the server refuses the delete", async () => {
     const remoteProject = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     const remoteTask = "ffffffff-1111-2222-3333-444444444444";

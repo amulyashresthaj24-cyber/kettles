@@ -1039,13 +1039,14 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       if (!shouldAdvanceBilledThrough(session.billedThrough, cutoff) && parseBilledThrough(session.billedThrough)) {
         continue;
       }
-      await applySessionPatch(
+      const saved = await applySessionPatch(
         id,
         { billedThrough: cutoff },
         "Failed to mark time billed",
         set,
         get
       );
+      if (!saved) throw new Error("Failed to mark time billed");
     }
   },
 });
