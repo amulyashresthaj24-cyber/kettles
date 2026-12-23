@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.13] - 2026-12-23
+
 Analog mode is redesigned around a kettle that heats up as you work.
 
 ### Added
@@ -14,6 +16,7 @@ Analog mode is redesigned around a kettle that heats up as you work.
 
 - **Analog.** New type, notched corners, still lifes on empty screens, and a printed receipt when a session is logged.
 - **Desktop pet in Analog.** A small cat with the time under it. Pause and Finish appear when you point at it, and one click tucks it away. The sidebar cat works the same way.
+- **Marketing site.** The public site is one LCD screen, and the old landing page is archived.
 
 ### Fixed
 

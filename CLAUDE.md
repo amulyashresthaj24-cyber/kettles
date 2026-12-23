@@ -183,7 +183,7 @@ that the edge function **shallow**-merges: send complete arrays, not partial one
 
 ## Current State (December 2026)
 
-- Version 1.1.12. Web on Vercel, desktop shipped as a self-updating Windows installer
+- Version 1.1.13. Web on Vercel, desktop shipped as a self-updating Windows installer
 - Edge functions: `sessions`, `tasks`, `projects`, `clients`, `analytics`, `report-shares`, `google-calendar`, `character`. `character` is new with Game Mode — check that it and its migration are deployed before relying on them
 - Auth: email + Sign in with Google (PKCE, openid/email/profile only)
 - Google Calendar overlay is built and parked (off unless `NEXT_PUBLIC_GOOGLE_CALENDAR_ENABLED=true`) until brand verification
