@@ -94,6 +94,19 @@ export interface DueLabel {
   tone: "overdue" | "today" | "later";
 }
 
+/**
+ * Open work whose due day falls before `before`. A task with no due day is
+ * not overdue, and a finished task is not overdue either. The calendar list
+ * used to treat any task placed before the window as overdue, including
+ * undated tasks parked on the day they were created.
+ */
+export function isOverdueBefore(task: Pick<Task, "dateRange" | "status">, before: Date): boolean {
+  if (task.status === "done") return false;
+  const day = dueDay(task);
+  if (!day) return false;
+  return day < toLocalDateString(before);
+}
+
 export function describeDue(task: Pick<Task, "dateRange" | "status">, now = new Date()): DueLabel | null {
   const day = dueDay(task);
   if (!day) return null;

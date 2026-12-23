@@ -3,6 +3,7 @@ import {
   DEFAULT_TASK_VIEW,
   describeDue,
   groupTasks,
+  isOverdueBefore,
   moveFocus,
   parseTaskView,
   rangeBetween,
@@ -46,6 +47,20 @@ describe("describeDue", () => {
   it("ignores legacy values that are not a day", () => {
     expect(describeDue(task("a"), now)).toBeNull();
     expect(describeDue(task("a", { dateRange: { dueDate: 1 } as unknown as string }), now)).toBeNull();
+  });
+});
+
+describe("isOverdueBefore", () => {
+  const windowStart = new Date(2026, 11, 22);
+
+  it("marks only open work with a due day before the window", () => {
+    expect(isOverdueBefore(task("a", { dateRange: "2026-12-21" }), windowStart)).toBe(true);
+    expect(isOverdueBefore(task("a", { dateRange: "2026-12-22" }), windowStart)).toBe(false);
+    expect(isOverdueBefore(task("a", { dateRange: "2026-12-21", status: "done" }), windowStart)).toBe(false);
+  });
+
+  it("does not treat an undated task as overdue", () => {
+    expect(isOverdueBefore(task("a", { createdAt: new Date(2026, 10, 1).getTime() }), windowStart)).toBe(false);
   });
 });
 

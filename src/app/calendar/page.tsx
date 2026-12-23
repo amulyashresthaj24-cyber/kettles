@@ -14,6 +14,7 @@ import {
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
 import { taskDateTimestamp } from "@/lib/task-dates";
+import { isOverdueBefore } from "@/lib/task-view";
 import { AddTaskModal } from "@/components/AddTaskModal";
 import { TaskDetailSidebar } from "@/components/TaskDetailSidebar";
 import { Button } from "@/components/ui/button";
@@ -645,7 +646,7 @@ function WeekView({
           }}
         >
           <div className="flex items-start justify-end pr-2 pt-1.5">
-            <span className="text-[10px]" style={{ color: "var(--text-faint)" }}>Due</span>
+            <span className="text-[10px]" style={{ color: "var(--text-faint)" }}>Tasks</span>
           </div>
           {days.map((day, di) => {
             const due = eventsForDay(day);
@@ -1008,7 +1009,7 @@ function DayView({
           style={{ borderBottom: "1px solid var(--border-subtle)" }}
         >
           <span className="text-[10px] uppercase tracking-wider mr-1" style={{ color: "var(--text-faint)" }}>
-            Due
+            Tasks
           </span>
           {dueTasks.map((ev) => (
             <div key={ev.task.id} className="max-w-[240px]">
@@ -1226,11 +1227,7 @@ function ListView({
   const windowStart = new Date(cursor);
   windowStart.setHours(0, 0, 0, 0);
 
-  const overdueEvents = events.filter((e) => {
-    const d = new Date(e.date);
-    d.setHours(0, 0, 0, 0);
-    return d < windowStart;
-  });
+  const overdueEvents = events.filter((e) => isOverdueBefore(e.task, windowStart));
 
   const futureDays = Array.from({ length: 14 }, (_, i) => addDays(windowStart, i));
   const grouped = futureDays.map((day) => ({
