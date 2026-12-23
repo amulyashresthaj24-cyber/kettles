@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+Analog mode is redesigned around a kettle that heats up as you work.
+
+### Added
+
+- **The kettle.** In Analog, the timer and dashboard show a live kettle: cold with nothing running, boiling when the planned time is used up. It can be held still in Settings → Display.
+- **Your day as a strip.** The Analog dashboard draws today in ten-minute segments, names the longest gap, and opens the time entry form with that gap filled in.
+- The running timer says when the planned time ends.
+
+### Changed
+
+- **Analog.** New type, notched corners, still lifes on empty screens, and a printed receipt when a session is logged.
+- **Desktop pet in Analog.** A small cat with the time under it. Pause and Finish appear when you point at it, and one click tucks it away. The sidebar cat works the same way.
+
+### Fixed
+
+- Light mode and Analog no longer flash the dark theme while the app loads.
+
 ## [1.1.12] - 2026-12-22
 
 Tasks are quicker to work through, from the keyboard or the mouse, and the whole app is more compact.

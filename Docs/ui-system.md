@@ -65,6 +65,8 @@ Buttons do not animate box-shadow. Motion stays on color, opacity, and transform
 | Idle recovery, load errors, crashed sections | `panelClass()` |
 | Project billing | Link into the invoice draft for that client |
 
+In Analog, the dashboard, the running timer and the logged-session screen swap to `src/components/lcd/`. The page keeps the data and the actions, and passes them in. Everything else is restyled by `src/app/analog.css`.
+
 Marketing pages (`src/components/marketing/`) keep their own `--k-*` tokens. Do not point them at `panelClass`.
 
 ## Task interactions

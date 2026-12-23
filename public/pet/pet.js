@@ -36,6 +36,7 @@ const el = {
   dot: document.getElementById("dot"),
   label: document.getElementById("label"),
   timer: document.getElementById("timer"),
+  ruler: document.getElementById("ruler"),
   task: document.getElementById("task"),
   syncDot: document.getElementById("syncDot"),
   msg: document.getElementById("msg"),
@@ -164,6 +165,10 @@ let frame = 0;
 let lastTick = 0;
 let phase = "idle";
 let collapsed = false;
+/** Analog: up only to say something, and due to tuck itself away again. */
+let risen = false;
+/** When a click last brought the mascot back, so its second click is not a double-click. */
+let untuckedAt = 0;
 let dragging = false;
 let isHovered = false; // true while cursor is over the mascot element
 let lastX = null;
@@ -330,6 +335,7 @@ function syncDisplay() {
     applyPreferences();
     syncAnimToPhase(phase);
   }
+  renderClock();
 }
 
 function applyPreferences() {
@@ -349,7 +355,9 @@ function applyPreferences() {
   const selected = resolvePetMascot(readAnalog(), prefs);
   if (selected === "cat") {
     // The cat was drawn to the live stock grid, including its look directions.
+    // Small on purpose: a quarter size is one screen pixel to one drawn pixel.
     cfg.spritesheet = "assets/analog-cat.png";
+    cfg.scale = 0.25;
   } else if (selected === "female") {
     preset = FEMALE_PRESET;
   } else if (selected === "custom") {
@@ -376,6 +384,9 @@ function applyPreferences() {
     if (preset.events) cfg.events = JSON.parse(JSON.stringify(preset.events));
     if (preset.phaseStates) cfg.phaseStates = JSON.parse(JSON.stringify(preset.phaseStates));
   }
+
+  // Analog keeps every mascot as small as its cat.
+  if (readAnalog() && selected !== "cat") cfg.scale *= 0.5;
 
   // 2. Default resting animation (dropdown in settings) ΓÇö the looping state
   //    the mascot holds while nothing is happening.
@@ -425,6 +436,7 @@ async function boot() {
 
   cfg = JSON.parse(JSON.stringify(rawCfg));
   applyPreferences();
+  if (isAnalog() && localStorage.getItem(TUCKED_KEY) === "1") setCollapsed(true, { remember: false });
 
   await listen("pet://state", (e) => onSignal(e.payload || {}));
   await listen("pet://cursor", (e) => {
@@ -619,7 +631,8 @@ function updateLookDirection(gx, gy, moved) {
   const configuredDeadzone = Number(cfg.lookDirections.deadzonePx);
   const deadzone = Math.max(8, Number.isFinite(configuredDeadzone) ? configuredDeadzone : 20);
 
-  if (Math.hypot(dx, dy) < deadzone) {
+  // In Analog it only looks up when the cursor comes near.
+  if (Math.hypot(dx, dy) < deadzone || (isAnalog() && Math.hypot(dx, dy) > ANALOG_LOOK_PX * dpr)) {
     lastLookCursorX = null;
     lastLookCursorY = null;
     clearLookDirection();
@@ -882,12 +895,18 @@ function hideSpeech({ returnToClock = true } = {}) {
   }
   clearTimeout(speechTimer);
   speechTimer = null;
+  settleAfterSpeaking();
 }
 
 function say(text, opts = {}) {
   if (!el.speech || !text) return;
   const kind = opts.kind || "chat";
   const actions = opts.actions || [];
+  if (collapsed && isAnalog()) {
+    // Tucked away means quiet. Only what needs an answer brings it up.
+    if (kind === "chat" && actions.length === 0) return;
+    riseToSpeak();
+  }
   speechHasActions = actions.length > 0;
 
   // Cache chat replies for the AI panel switcher.
@@ -1026,8 +1045,15 @@ function onSignal(sig) {
     chatReplyTimer = null;
   }
   if (typeof sig.source === "string") el.task.textContent = sig.source || "Ready to focus";
-  if (typeof sig.detail === "string") el.timer.textContent = sig.detail || "00:00:00";
-  if (typeof sig.phase === "string") applyPhase(sig.phase);
+  if (typeof sig.phase === "string") {
+    // Only a status carries a phase, and it leaves progress out when there is no plan.
+    progress = typeof sig.progress === "number" ? sig.progress : null;
+    applyPhase(sig.phase);
+  }
+  if (typeof sig.detail === "string") {
+    timerText = sig.detail || "00:00:00";
+    renderClock();
+  }
   // Extend chips: the host re-asserts this every second, so a pet opened
   // mid-alarm converges and the chips hide again after finish/extend.
   if (typeof sig.showExtend === "boolean") {
@@ -1088,7 +1114,9 @@ function onSignal(sig) {
   // built-in line. Spoken even mid-drag ΓÇö words are not animations. While the
   // extend chips are up the card must stay visible (speech hides it), so the
   // completion line is skipped ΓÇö the card's own message covers it.
-  const line = sig.event ? SPEECH_LINES[sig.event] : null;
+  // In Analog the clock itself shows a start, a resume and a finish.
+  const shown = isAnalog() && ["timerStart", "timerResume", "timerFinish"].includes(sig.event);
+  const line = sig.event && !shown ? SPEECH_LINES[sig.event] : null;
   const quoteKind = sig.quoteKind || (sig.event === "timerBreak" ? "break" : "chat");
   // Explicit empty array means "no chips" (agent finish). Omitted = break defaults.
   const quoteActions = Array.isArray(sig.actions)
@@ -1139,7 +1167,7 @@ function onSignal(sig) {
   }
 
   if (cfg.flashOn && sig.event && cfg.flashOn.includes(sig.event)) pop();
-  if (sig.event === "timerFinish") confettiBurst();
+  if (sig.event === "timerFinish" && !isAnalog()) confettiBurst();
   // Agent finish: a short cue + confetti, so a run completing while the user
   // looks elsewhere is noticed without a native notification.
   if (typeof sig.sound === "string" && sig.sound) {
@@ -1173,15 +1201,18 @@ function applyPhase(next) {
   const prevPhase = phase;
   phase = next;
   el.shell.dataset.phase = next;
-  el.label.textContent = PHASE_LABELS[next];
   updateControls(next);
+  renderClock();
   // The extend chips only exist inside the finished state.
   if (next !== "finished") setExtendVisible(false);
   // Hop to screen center on completion, THEN jump ΓÇö so the celebration lands
   // in the middle of the screen and the flow reads cleanly. Hop back when
   // leaving the finished state.
   if (changed) {
-    if (next === "finished") {
+    if (isAnalog()) {
+      // It stays where it was put. The clock opens up with the choices instead.
+      if (prevPhase === "finished") settleAfterSpeaking();
+    } else if (next === "finished") {
       centerOnScreen().then(() => {
         if (phase === "finished" && cfg.states.jumping) applyState("jumping");
       });
@@ -1194,7 +1225,65 @@ function applyPhase(next) {
   if (changed && next !== "finished") hideSecondary();
   // Surface a freshly-finished session ΓÇö but only on the transition, so the
   // user can still collapse it afterwards (this fires every second otherwise).
-  if (changed && next === "finished" && collapsed) setCollapsed(false);
+  if (changed && next === "finished" && collapsed) {
+    if (isAnalog()) riseToSpeak();
+    else setCollapsed(false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// clock face
+// ---------------------------------------------------------------------------
+
+/** The time line as the host last sent it: "00:22:30", or "+00:04:12" past the plan. */
+let timerText = "00:00:00";
+/** Elapsed over planned, or null when the session has no plan. */
+let progress = null;
+const RULER_BLOCKS = 24;
+
+function renderClock() {
+  const analog = document.documentElement.hasAttribute("data-analog");
+  el.label.textContent = analog && phase === "finished" ? "Time's up. Keep going?" : PHASE_LABELS[phase];
+  if (!analog) {
+    el.timer.removeAttribute("aria-label");
+    if (el.timer.textContent !== timerText || el.timer.firstElementChild) el.timer.textContent = timerText;
+    return;
+  }
+
+  // Fixed cells with their unlit segments. The hour only shows once there is one.
+  const digits = timerText.replace(/^(\+?)00:/, "$1");
+  let face = el.timer.querySelector(".lcd-digits");
+  if (!face || face.childElementCount !== digits.length) {
+    face = document.createElement("span");
+    face.className = "lcd-digits";
+    face.setAttribute("aria-hidden", "true");
+    for (const char of digits) {
+      const cell = document.createElement("span");
+      cell.dataset.cell = "";
+      const mark = char === ":" || char === "+";
+      if (mark) cell.dataset.sep = "";
+      if (char === "+") cell.dataset.plus = "";
+      const ghost = document.createElement("i");
+      ghost.textContent = mark ? "" : "8";
+      cell.append(ghost, document.createElement("b"));
+      face.append(cell);
+    }
+    el.timer.replaceChildren(face);
+  }
+  Array.from(digits).forEach((char, i) => {
+    const lit = face.children[i].lastElementChild;
+    if (lit.textContent !== char) lit.textContent = char;
+  });
+  el.timer.setAttribute("aria-label", timerText);
+  // Finishing from here still has to be logged in the app.
+  el.open.textContent = phase === "finished" ? "Log it" : "Open";
+
+  if (!el.ruler) return;
+  el.ruler.hidden = progress === null;
+  if (progress === null) return;
+  while (el.ruler.childElementCount < RULER_BLOCKS) el.ruler.append(document.createElement("i"));
+  const lit = progress >= 1 ? RULER_BLOCKS : Math.floor(progress * RULER_BLOCKS);
+  Array.from(el.ruler.children).forEach((block, i) => block.toggleAttribute("data-on", i < lit));
 }
 
 // Secondary line under the task name ΓÇö only for brief event flashes (~3s).
@@ -1251,9 +1340,11 @@ function updateControls(p) {
     if (p === "running") {
       el.toggle.dataset.act = "pause";
       el.toggleLabel.textContent = "Pause";
+      el.toggle.title = "Pause";
     } else {
       el.toggle.dataset.act = "play";
-      el.toggleLabel.textContent = "Play";
+      el.toggleLabel.textContent = "Resume";
+      el.toggle.title = "Resume";
     }
   } else if (finished) {
     el.toggle.hidden = true;
@@ -1394,9 +1485,21 @@ function flyKiss() {
 // collapse / expand
 // ---------------------------------------------------------------------------
 
-function setCollapsed(next) {
+const TUCKED_KEY = "flowmate-pet-tucked";
+const isAnalog = () => document.documentElement.hasAttribute("data-analog");
+
+/**
+ * Hides the timer card. In Analog it tucks the whole mascot away, all but its
+ * ears and eyes, and that choice is remembered. `remember: false` is for coming
+ * up to speak: the choice stands and `risen` puts it back afterwards.
+ */
+function setCollapsed(next, { remember = true } = {}) {
   if (collapsed === next) return;
   collapsed = next;
+  if (remember) {
+    risen = false;
+    if (isAnalog()) localStorage.setItem(TUCKED_KEY, next ? "1" : "0");
+  }
   el.shell.dataset.collapsed = String(next);
   if (el.hideToggle) {
     el.hideToggle.setAttribute("aria-label", next ? "Show timer" : "Hide timer");
@@ -1410,11 +1513,25 @@ function setCollapsed(next) {
   }
 }
 
+function riseToSpeak() {
+  if (!collapsed) return;
+  setCollapsed(false, { remember: false });
+  risen = true;
+}
+
+function settleAfterSpeaking() {
+  if (!risen || phase === "finished" || el.shell.dataset.speaking === "true") return;
+  risen = false;
+  setCollapsed(true, { remember: false });
+}
+
 // ---------------------------------------------------------------------------
 // input: tap / drag / buttons
 // ---------------------------------------------------------------------------
 
 const DRAG_THRESHOLD = 4;
+/** How near, in CSS pixels, the cursor has to be for the Analog cat to look at it. */
+const ANALOG_LOOK_PX = 200;
 
 function updateDragDirection(globalX) {
   if (!dragging || typeof globalX !== "number") return;
@@ -1609,6 +1726,11 @@ function wireInput() {
     setCollapsed(!collapsed);
   });
 
+  // The ledge it hides behind is part of the same target.
+  el.bubble.addEventListener("click", () => {
+    if (collapsed && isAnalog()) setCollapsed(false);
+  });
+
   el.reopen.addEventListener("click", (e) => {
     e.stopPropagation();
     setCollapsed(false);
@@ -1741,6 +1863,7 @@ function wireInput() {
     }
     if (e.target !== el.mascot || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
+    if (collapsed && isAnalog()) setCollapsed(false);
     if (collapsed || dragging || petting) return;
     requestPetReply();
   });
@@ -1762,6 +1885,11 @@ function wireInput() {
   });
 
   el.mascot.addEventListener("click", (e) => {
+    if (collapsed && isAnalog()) {
+      untuckedAt = Date.now();
+      setCollapsed(false);
+      return;
+    }
     // Reply is scheduled from mouseup (gesture-safe). Companion mascots still
     // get a light reaction without stealing the AI path.
     if (dragging || dragged) return;
@@ -1778,7 +1906,7 @@ function wireInput() {
     e.preventDefault();
     clearTimeout(singleClickTimer);
     singleClickTimer = null;
-    if (dragging) return;
+    if (dragging || Date.now() - untuckedAt < 600) return;
     if (cfg.states.jumping) applyState("jumping");
     pokeApp();
   });

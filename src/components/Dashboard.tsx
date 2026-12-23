@@ -3,6 +3,7 @@
 import { AnalogSpot } from "@/components/AnalogSpot";
 import { useAnalog } from "@/lib/use-analog";
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -48,6 +49,9 @@ import {
   type AppUsageSpan,
 } from "@/lib/app-usage";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
+
+/** Loaded only in Analog: it brings the live kettle. */
+const AnalogHome = dynamic(() => import("@/components/lcd/AnalogHome").then((mod) => mod.AnalogHome), { ssr: false });
 
 const URGENCY_ORDER: Record<Urgency, number> = {
   urgent: 0,
@@ -294,6 +298,233 @@ export default function Dashboard() {
     day: "numeric",
   });
 
+  const tasksPanel = (
+    <Panel as="section" padding="none" className="flex flex-col overflow-hidden">
+      <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <h2 className="text-[15px] font-semibold text-text-primary">
+            Today&apos;s Tasks
+          </h2>
+          {todayTasks.length > 0 && (
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-medium text-text-muted" style={{ background: "var(--border-subtle)" }}>
+              {todayTasks.length}
+            </span>
+          )}
+        </div>
+        <button
+          onClick={() => setOpenAdd(true)}
+          className="flex items-center gap-1.5 text-[13px] transition-colors text-text-muted hover:text-text-primary"
+        >
+          <Plus size={14} />
+          Add task
+        </button>
+      </div>
+
+      <div className="flex flex-col">
+        {/* Tasks are not persisted locally, so before the first load
+            lands this list is empty and would flash "No tasks for today"
+            at every user on every cold start. */}
+        {!initialLoadComplete && (
+          <WorkspaceLoading>
+            <SkeletonRows rows={3} className="px-5 py-4" rowClassName="h-12" />
+          </WorkspaceLoading>
+        )}
+
+        {initialLoadComplete && todayTasks.length === 0 && doneTasks.length === 0 && (
+          <EmptyState
+            icon={<AnalogSpot kind="tasks"><CheckCircle size={18} /></AnalogSpot>}
+            className="analog-empty-tasks"
+            title="No tasks for today"
+            description="Add a task to start tracking your work."
+            action={{ label: "Add task", onClick: () => setOpenAdd(true) }}
+          />
+        )}
+
+        {todayTasks.map((task, i) => {
+          const proj = task.projectId ? projectById.get(task.projectId) : undefined;
+          const isCompleting = completingTasks[task.id];
+          return (
+            <div
+              key={task.id}
+              className={cn(isCompleting && "task-row-completing")}
+            >
+              <div className="card-interactive group flex items-start gap-3 px-5 py-3 hover:bg-surface-mid">
+                <button
+                  onClick={() => handleCompleteTask(task.id)}
+                  disabled={isCompleting}
+                  className={cn(
+                    "mt-0.5 shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition duration-fast",
+                    isCompleting
+                      ? "bg-success border-success shadow-elevation-small animate-checkbox-pop"
+                      : "border-border hover:border-text-secondary bg-surface text-text-faint hover:text-success"
+                  )}
+                  aria-label="Mark done"
+                >
+                  {isCompleting && (
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M2 6L5 9L10 3" stroke="var(--on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => useTaskUi.getState().openDetail(task.id)}
+                  aria-label={`Open ${task.title}`}
+                  className="flex min-w-0 flex-1 flex-col gap-1 rounded-sm text-left focus-ring"
+                >
+                  <span className={cn(
+                    "max-w-full text-[14px] font-medium text-text-primary max-md:line-clamp-2 md:truncate",
+                    isCompleting && "text-text-muted line-through"
+                  )}>
+                    {task.title}
+                  </span>
+                  <span className="flex items-center gap-2">
+                    {proj && (
+                      <span className="text-[12px] text-text-muted">
+                        {proj.name}
+                      </span>
+                    )}
+                    {task.estimateMinutes ? (
+                      <span className="text-[11px] text-text-faint">
+                        · {task.estimateMinutes}m
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <PriorityIcon urgency={task.urgency} size={14} />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleFocusTask(task);
+                    }}
+                    className="btn-interactive flex items-center gap-1 rounded-control bg-surface-raised px-2 py-1 text-[12px] text-text-muted opacity-100 hover:text-text-primary md:opacity-0 md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+                    style={{ transition: `opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out)` }}
+                  >
+                    <Timer size={12} />
+                    Focus
+                  </button>
+                </div>
+              </div>
+              {i < todayTasks.length - 1 && (
+                <div className="mx-5 h-px border-t border-border-subtle" />
+              )}
+            </div>
+          );
+        })}
+
+        {doneTasks.length > 0 && (
+          <>
+            {todayTasks.length > 0 && (
+              <div className="mx-5 h-px border-t border-border-subtle" />
+            )}
+            <div className="px-5 py-2 text-[11px] font-medium uppercase tracking-[0.05em] text-text-faint">
+              Completed ({doneTasks.length})
+            </div>
+            {doneTasks.slice(0, 3).map((task, i) => {
+              const proj = task.projectId ? projectById.get(task.projectId) : undefined;
+              const isReopening = reopeningTasks[task.id];
+              return (
+                <div key={task.id} className={cn(isReopening && "opacity-50 transition-opacity duration-slow")}>
+                  <div className="flex items-start gap-3 px-5 py-3">
+                    <button
+                      onClick={() => handleReopenTask(task.id)}
+                      disabled={isReopening}
+                      className={cn(
+                        "mt-0.5 shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition duration-fast",
+                        isReopening
+                          ? "border-border bg-surface"
+                          : "border-success bg-success animate-checkbox-pop"
+                      )}
+                      aria-label="Mark undone"
+                    >
+                      {!isReopening && (
+                        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+                          <path d="M2 6L5 9L10 3" stroke="var(--on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      )}
+                    </button>
+                    <div className="flex-1 min-w-0 flex flex-col gap-1">
+                      <p className={cn(
+                        "text-[14px] truncate text-text-faint",
+                        !isReopening && "line-through"
+                      )}>
+                        {task.title}
+                      </p>
+                      {proj && (
+                        <span className="text-[12px] text-text-faint">
+                          {proj.name}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {i < Math.min(doneTasks.length, 3) - 1 && (
+                    <div className="mx-5 h-px border-t border-border-subtle" />
+                  )}
+                </div>
+              );
+            })}
+          </>
+        )}
+      </div>
+
+      <div className="mt-auto px-5 py-3 border-t border-border-subtle">
+        <Link
+          href="/tasks"
+          className="flex items-center justify-between text-[13px] transition-colors text-text-muted hover:text-text-primary"
+        >
+          View all tasks
+          <CaretRight size={14} aria-hidden />
+        </Link>
+      </div>
+    </Panel>
+  );
+
+  const usageCard = desktopAvailable && (
+    <AppUsageCard
+      title="Today's apps and sites"
+      slices={appUsageSlices}
+      trackingEnabled={preferences?.appUsageTrackingEnabled === true}
+      maxItems={5}
+      emptyWhenOn="No app activity today. It records while a timer is running. Sites show up when the browser companion is sharing them."
+    />
+  );
+
+  if (analog) {
+    return (
+      <PageLayout>
+        <AnalogHome
+          greeting={`${greeting}, ${user?.name ?? "User"}`}
+          date={dateStr}
+          dayStart={todayStart}
+          weekStart={weekStart}
+          weeklyTargetHours={preferences?.weeklyTargetHours ?? 40}
+          sessions={sessions}
+          todaySeconds={todayTracked}
+          todaySessionCount={todaySessions.length}
+          draftCount={todayDraftSessions.length}
+          weekSeconds={weekTracked}
+          weekEarningsCents={weekEarnings}
+          active={activeSession ? {
+            session: activeSession,
+            title: activeTask?.title ?? "Draft session",
+            detail: activeProject?.name ?? "No project",
+          } : null}
+          ledger={invoiceLedger}
+          projects={activeProjects.map((project) => {
+            const projectTasks = tasksByProject.get(project.id) ?? [];
+            return { project, done: projectTasks.filter((t) => t.status === "done").length, total: projectTasks.length };
+          })}
+          onNewTask={() => setOpenAdd(true)}
+          tasks={tasksPanel}
+          usage={usageCard}
+        />
+        <AddTaskModal open={openAdd} onClose={() => setOpenAdd(false)} />
+      </PageLayout>
+    );
+  }
+
   return (
     <PageLayout>
       <div style={{ maxWidth: "var(--content-max-width)", marginLeft: "auto", marginRight: "auto", width: "100%" }}>
@@ -390,187 +621,7 @@ export default function Dashboard() {
           className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]"
         >
 
-          {/* Today's Tasks */}
-          <Panel as="section" padding="none" className="flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-[15px] font-semibold text-text-primary">
-                  Today&apos;s Tasks
-                </h2>
-                {todayTasks.length > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-medium text-text-muted" style={{ background: "var(--border-subtle)" }}>
-                    {todayTasks.length}
-                  </span>
-                )}
-              </div>
-              <button
-                onClick={() => setOpenAdd(true)}
-                className="flex items-center gap-1.5 text-[13px] transition-colors text-text-muted hover:text-text-primary"
-              >
-                <Plus size={14} />
-                Add task
-              </button>
-            </div>
-
-            <div className="flex flex-col">
-              {/* Tasks are not persisted locally, so before the first load
-                  lands this list is empty and would flash "No tasks for today"
-                  at every user on every cold start. */}
-              {!initialLoadComplete && (
-                <WorkspaceLoading>
-                  <SkeletonRows rows={3} className="px-5 py-4" rowClassName="h-12" />
-                </WorkspaceLoading>
-              )}
-
-              {initialLoadComplete && todayTasks.length === 0 && doneTasks.length === 0 && (
-                <EmptyState
-                  icon={<AnalogSpot kind="tasks"><CheckCircle size={18} /></AnalogSpot>}
-                  className="analog-empty-tasks"
-                  title="No tasks for today"
-                  description="Add a task to start tracking your work."
-                  action={{ label: "Add task", onClick: () => setOpenAdd(true) }}
-                />
-              )}
-
-              {todayTasks.map((task, i) => {
-                const proj = task.projectId ? projectById.get(task.projectId) : undefined;
-                const isCompleting = completingTasks[task.id];
-                return (
-                  <div
-                    key={task.id}
-                    className={cn(isCompleting && "task-row-completing")}
-                  >
-                    <div className="card-interactive group flex items-start gap-3 px-5 py-3 hover:bg-surface-mid">
-                      <button
-                        onClick={() => handleCompleteTask(task.id)}
-                        disabled={isCompleting}
-                        className={cn(
-                          "mt-0.5 shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition duration-fast",
-                          isCompleting
-                            ? "bg-success border-success shadow-elevation-small animate-checkbox-pop"
-                            : "border-border hover:border-text-secondary bg-surface text-text-faint hover:text-success"
-                        )}
-                        aria-label="Mark done"
-                      >
-                        {isCompleting && (
-                          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <path d="M2 6L5 9L10 3" stroke="var(--on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => useTaskUi.getState().openDetail(task.id)}
-                        aria-label={`Open ${task.title}`}
-                        className="flex min-w-0 flex-1 flex-col gap-1 rounded-sm text-left focus-ring"
-                      >
-                        <span className={cn(
-                          "max-w-full text-[14px] font-medium text-text-primary max-md:line-clamp-2 md:truncate",
-                          isCompleting && "text-text-muted line-through"
-                        )}>
-                          {task.title}
-                        </span>
-                        <span className="flex items-center gap-2">
-                          {proj && (
-                            <span className="text-[12px] text-text-muted">
-                              {proj.name}
-                            </span>
-                          )}
-                          {task.estimateMinutes ? (
-                            <span className="text-[11px] text-text-faint">
-                              · {task.estimateMinutes}m
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <PriorityIcon urgency={task.urgency} size={14} />
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleFocusTask(task);
-                          }}
-                          className="btn-interactive flex items-center gap-1 rounded-control bg-surface-raised px-2 py-1 text-[12px] text-text-muted opacity-100 hover:text-text-primary md:opacity-0 md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
-                          style={{ transition: `opacity var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out)` }}
-                        >
-                          <Timer size={12} />
-                          Focus
-                        </button>
-                      </div>
-                    </div>
-                    {i < todayTasks.length - 1 && (
-                      <div className="mx-5 h-px border-t border-border-subtle" />
-                    )}
-                  </div>
-                );
-              })}
-
-              {doneTasks.length > 0 && (
-                <>
-                  {todayTasks.length > 0 && (
-                    <div className="mx-5 h-px border-t border-border-subtle" />
-                  )}
-                  <div className="px-5 py-2 text-[11px] font-medium uppercase tracking-[0.05em] text-text-faint">
-                    Completed ({doneTasks.length})
-                  </div>
-                  {doneTasks.slice(0, 3).map((task, i) => {
-                    const proj = task.projectId ? projectById.get(task.projectId) : undefined;
-                    const isReopening = reopeningTasks[task.id];
-                    return (
-                      <div key={task.id} className={cn(isReopening && "opacity-50 transition-opacity duration-slow")}>
-                        <div className="flex items-start gap-3 px-5 py-3">
-                          <button
-                            onClick={() => handleReopenTask(task.id)}
-                            disabled={isReopening}
-                            className={cn(
-                              "mt-0.5 shrink-0 flex items-center justify-center w-[18px] h-[18px] rounded-[5px] border-2 transition duration-fast",
-                              isReopening
-                                ? "border-border bg-surface"
-                                : "border-success bg-success animate-checkbox-pop"
-                            )}
-                            aria-label="Mark undone"
-                          >
-                            {!isReopening && (
-                              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M2 6L5 9L10 3" stroke="var(--on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            )}
-                          </button>
-                          <div className="flex-1 min-w-0 flex flex-col gap-1">
-                            <p className={cn(
-                              "text-[14px] truncate text-text-faint",
-                              !isReopening && "line-through"
-                            )}>
-                              {task.title}
-                            </p>
-                            {proj && (
-                              <span className="text-[12px] text-text-faint">
-                                {proj.name}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        {i < Math.min(doneTasks.length, 3) - 1 && (
-                          <div className="mx-5 h-px border-t border-border-subtle" />
-                        )}
-                      </div>
-                    );
-                  })}
-                </>
-              )}
-            </div>
-
-            <div className="mt-auto px-5 py-3 border-t border-border-subtle">
-              <Link
-                href="/tasks"
-                className="flex items-center justify-between text-[13px] transition-colors text-text-muted hover:text-text-primary"
-              >
-                View all tasks
-                <CaretRight size={14} aria-hidden />
-              </Link>
-            </div>
-          </Panel>
+          {tasksPanel}
 
           {/* Right column */}
           <div className="flex flex-col gap-4">
@@ -580,15 +631,7 @@ export default function Dashboard() {
               billableCents={todayBillableCents}
             />
 
-            {desktopAvailable && (
-              <AppUsageCard
-                title="Today's apps and sites"
-                slices={appUsageSlices}
-                trackingEnabled={preferences?.appUsageTrackingEnabled === true}
-                maxItems={5}
-                emptyWhenOn="No app activity today. It records while a timer is running. Sites show up when the browser companion is sharing them."
-              />
-            )}
+            {usageCard}
 
             {/* Quick actions */}
             <Panel className="flex flex-col gap-3">

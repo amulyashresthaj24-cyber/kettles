@@ -1108,6 +1108,7 @@ export function DesktopShell() {
         phase: isComplete ? "finished" : isPaused ? "paused" : "running",
         source: activeMsg || (task?.title || "Focus session"),
         detail: detailStr,
+        progress: estimateSec > 0 ? elapsed / estimateSec : undefined,
         agentActive,
         agentSummary,
         syncState,

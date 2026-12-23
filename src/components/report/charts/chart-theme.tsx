@@ -8,6 +8,8 @@ export const CURSOR_FILL = { fill: "var(--surface-mid)", opacity: 0.45 } as cons
 
 export const INK = "var(--lcd-ink)";
 export const HATCH = "url(#lcd-hatch)";
+/** Ink cut into rows, so a bar reads as a stack of lit segments. */
+export const SEGMENTS = "url(#lcd-segments)";
 export const SLICE_FILLS = [
   INK, HATCH, "url(#lcd-dots)",
   "color-mix(in srgb, var(--lcd-ink) 45%, var(--lcd-screen))",
@@ -18,6 +20,9 @@ export function ChartPatterns() {
   return (
     <svg width="0" height="0" aria-hidden="true" className="absolute pointer-events-none">
       <defs>
+        <pattern id="lcd-segments" width="8" height="8" patternUnits="userSpaceOnUse">
+          <rect width="8" height="6" fill={INK} />
+        </pattern>
         <pattern id="lcd-hatch" width="6" height="6" patternUnits="userSpaceOnUse">
           <path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke={INK} />
         </pattern>

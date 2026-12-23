@@ -322,6 +322,9 @@ pub struct PetSignal {
     /// Detail line, e.g. the task name or the countdown "24:59".
     #[serde(default)]
     pub detail: Option<String>,
+    /// Elapsed over planned time, for Analog's ruler and kettle.
+    #[serde(default)]
+    pub progress: Option<f64>,
     /// Force a desktop notification regardless of `event`.
     #[serde(default)]
     pub notify: Option<NotifyOpts>,

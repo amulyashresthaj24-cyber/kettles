@@ -16,6 +16,8 @@ interface AddTimeLogDialogProps {
   onClose: () => void;
   /** Prefill project when a project filter is active. */
   defaultProjectId?: string | null;
+  /** Prefill the times of a new log. Keep the object stable while the dialog is open. */
+  range?: { start: number; end: number } | null;
   /** When set, dialog edits this log instead of creating. */
   editing?: TimeLogRow | null;
 }
@@ -73,6 +75,7 @@ export function AddTimeLogDialog({
   open,
   onClose,
   defaultProjectId,
+  range = null,
   editing = null,
 }: AddTimeLogDialogProps) {
   const projects = useApp((s) => s.projects);
@@ -153,14 +156,14 @@ export function AddTimeLogDialog({
     setTaskMode("new");
     setTaskId("");
     setTaskTitle("");
-    setDate(todayDateInput());
-    setFrom(minutesAgoTimeInput(60));
-    setTo(nowTimeInput());
+    setDate(range ? dateInputFromTs(range.start) : todayDateInput());
+    setFrom(range ? timeInputFromTs(range.start) : minutesAgoTimeInput(60));
+    setTo(range ? timeInputFromTs(range.end) : nowTimeInput());
     setDescription("");
     setError(null);
     const proj = list.find((p) => p.id === pref);
     setBillable(proj?.billable ?? true);
-  }, [open, defaultProjectId, projects, editing, tasks]);
+  }, [open, defaultProjectId, projects, editing, tasks, range]);
 
   const handleProjectChange = (id: string) => {
     setProjectId(id);

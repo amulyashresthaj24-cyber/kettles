@@ -497,7 +497,7 @@ function BudgetCell({ health }: { health: NonNullable<ProjectListRow["budgetHeal
       <p className="truncate text-[12px] tabular-nums text-text-secondary">
         {Math.round(health.usedPct)}% used
       </p>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-mid">
+      <div className="lcd-meter mt-1 h-1.5 overflow-hidden rounded-full bg-surface-mid">
         <div
           className={cn("h-full rounded-full", budgetBarClass(health.status))}
           style={{ width: `${Math.min(100, health.usedPct)}%` }}

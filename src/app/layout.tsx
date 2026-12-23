@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
+import "./analog.css";
 import { AppShell } from "@/components/AppShell";
 import { AuthProvider } from "@/lib/auth";
 import { getSiteOrigin } from "@/lib/site-url";
+import { FIRST_PAINT_SCRIPT } from "@/lib/first-paint";
 import {
   SITE_DESCRIPTION,
   SITE_NAME,
@@ -20,6 +22,18 @@ const urbanist = localFont({
   weight: "400 900",
   variable: "--font-urbanist",
   display: "swap",
+});
+
+/* Analog headings and digits. Not preloaded: a browser only fetches it once
+   something on screen uses it, so the normal themes never do. The marketing
+   layout preloads its own, and the desktop pet loads the same file. License:
+   public/pet/fonts/OFL-geist-pixel.txt. */
+const geistPixel = localFont({
+  src: "../../public/pet/fonts/geist-pixel-square.woff2",
+  weight: "500",
+  variable: "--font-geist-pixel",
+  display: "swap",
+  preload: false,
 });
 
 /* tailwind.config maps font-mono to --font-geist-mono, which nothing ever
@@ -48,8 +62,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${urbanist.variable} ${GeistMono.variable}`}>
+    // The script sets data-theme and data-analog before React sees the element.
+    <html lang="en" className={`${urbanist.variable} ${GeistMono.variable} ${geistPixel.variable}`} suppressHydrationWarning>
       <body className="bg-base font-sans text-text-primary antialiased">
+        <script dangerouslySetInnerHTML={{ __html: FIRST_PAINT_SCRIPT }} />
         <AuthProvider>
           <AppShell>{children}</AppShell>
         </AuthProvider>

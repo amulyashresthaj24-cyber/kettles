@@ -126,9 +126,9 @@ ok("gesture intervals", petJs.includes("GESTURE_INTERVALS"));
 ok("prefs applyPreferences", petJs.includes("applyPreferences"));
 ok("right-click notepad", petJs.includes("contextmenu") || petJs.includes("button === 2") || petJs.includes("openNotepad"));
 
-// 12) Landing pet (marketing surface) — sprite styles + assets it renders from
-const landingCss = read("src/components/marketing/landing.css");
-const landingCat = [...landingCss.matchAll(/url\("(\/pet\/[^"]+)"\)/g)].map((m) => m[1]);
+// 12) The cat on the landing page and in the Analog sidebar — sprite styles + assets they render from
+const analogCss = read("src/app/analog.css");
+const landingCat = [...analogCss.matchAll(/url\("(\/pet\/[^"]+)"\)/g)].map((m) => m[1]);
 ok("landing cat has a silhouette and an ink mask", new Set(landingCat).size === 2);
 for (const asset of new Set(landingCat)) {
   ok(`landing asset ${asset} is served`, exists(path.join("public", asset)));

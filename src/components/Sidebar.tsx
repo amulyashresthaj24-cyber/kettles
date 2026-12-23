@@ -12,6 +12,8 @@ import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./BrandMark";
+import { Companion } from "./lcd/Companion";
+import { useAnalog } from "@/lib/use-analog";
 import { isDesktop, invoke } from "@/lib/desktop";
 import { useNotification } from "@/components/ui/notification";
 import { isNavItemActive } from "@/lib/nav";
@@ -75,6 +77,7 @@ export default function Sidebar({
   onToggleTheme?: () => void;
 }) {
   const pathname = usePathname();
+  const analog = useAnalog();
   const router = useRouter();
   const gameMode = useApp((s) => !!s.preferences?.gameModeEnabled);
   const user = useApp((s) => s.user);
@@ -146,7 +149,7 @@ export default function Sidebar({
   ];
 
   return (
-    <aside className="hidden h-screen w-[220px] shrink-0 flex-col bg-surface px-2 py-3 md:flex">
+    <aside className="lcd-side hidden h-screen w-[220px] shrink-0 flex-col bg-surface px-2 py-3 md:flex">
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto scrollbar-hide">
         <div className="flex items-center justify-between pl-1">
           <BrandMark size="sm" className="px-0" theme={theme} />
@@ -194,6 +197,7 @@ export default function Sidebar({
         </nav>
       </div>
 
+      {analog && <Companion />}
       <div className="flex flex-col gap-px px-1 pt-2">
         <nav className="flex flex-col gap-px" aria-label="Settings">
           {NAV_FOOTER_ITEMS.map((item) => (

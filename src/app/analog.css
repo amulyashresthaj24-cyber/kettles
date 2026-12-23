@@ -1,0 +1,487 @@
+/* ==========================================================================
+   Analog: the app as one appliance on the counter.
+
+   One ink on one screen, set by `data-analog` on <html>. Night swaps the pair.
+   Rules and reasons: Docs/NOKIA/DESIGN.md. The palette itself is in
+   public/pet/globals.css, shared with the desktop pet and the marketing site.
+
+   Loaded after globals.css, so an equal selector here wins. Classes that start
+   with `lcd-` do nothing on their own when Analog is off.
+   ========================================================================== */
+
+/* --- 1. Tokens -----------------------------------------------------------
+   Declared again on .lcd-hob, the dark slab that holds whatever is live, so
+   every mix follows its own pair. The slab is dark in Night as well: a pale one
+   that size is a lamp, and Night is for people who turned the lamp off. */
+[data-analog] :is(.lcd-hob, .lcd-cluster > :first-child) {
+  --lcd-screen: var(--lcd-deep);
+  --lcd-ink: var(--lcd-pale);
+}
+[data-theme="dark"][data-analog] :is(.lcd-hob, .lcd-cluster > :first-child) {
+  --lcd-screen: color-mix(in srgb, var(--lcd-pale) 6%, var(--lcd-deep));
+}
+[data-analog],
+[data-analog] :is(.lcd-hob, .lcd-cluster > :first-child) {
+  --base: var(--lcd-screen);
+  --canvas: var(--lcd-screen);
+  --surface: var(--lcd-screen);
+  --surface-raised: var(--lcd-screen);
+  --surface-mid: color-mix(in srgb, var(--lcd-ink) 8%, var(--lcd-screen));
+  --surface-glass: var(--lcd-screen);
+
+  --border: color-mix(in srgb, var(--lcd-ink) 52%, var(--lcd-screen));
+  --border-subtle: color-mix(in srgb, var(--lcd-ink) 20%, var(--lcd-screen));
+
+  --text-primary: var(--lcd-ink);
+  --text-secondary: color-mix(in srgb, var(--lcd-ink) 88%, var(--lcd-screen));
+  --text-muted: color-mix(in srgb, var(--lcd-ink) 76%, var(--lcd-screen));
+  --text-faint: color-mix(in srgb, var(--lcd-ink) 70%, var(--lcd-screen));
+
+  --accent: var(--lcd-ink);
+  --accent-hover: color-mix(in srgb, var(--lcd-ink) 88%, var(--lcd-screen));
+  --accent-dim: color-mix(in srgb, var(--lcd-ink) 12%, var(--lcd-screen));
+  --accent-border: var(--border);
+  --on-accent: var(--lcd-screen);
+  --accent-label: var(--on-accent);
+  --focus-ring-color: var(--lcd-ink);
+
+  --success: var(--lcd-ink);
+  --warning: var(--lcd-ink);
+  --error: var(--lcd-ink);
+  --info: var(--lcd-ink);
+  --success-subtle: var(--surface-mid);
+  --warning-subtle: var(--surface-mid);
+  --error-subtle: var(--surface-mid);
+  --info-subtle: var(--surface-mid);
+  --success-border: var(--border);
+  --warning-border: var(--border);
+  --error-border: var(--border);
+  --info-border: var(--border);
+
+  --card-gradient-start: var(--lcd-screen);
+  --card-gradient-mid: var(--lcd-screen);
+  --card-gradient-end: var(--lcd-screen);
+
+  /* Unlit segments. */
+  --lcd-ghost: color-mix(in srgb, var(--lcd-ink) 9%, var(--lcd-screen));
+}
+[data-analog] {
+  /* One display pixel. Lines are this thick and notches are multiples of it. */
+  --px: 2px;
+  /* Geist Pixel sits on a 38-unit grid: at 26.3158px one font pixel is one
+     screen pixel. Pixel type is only ever set in whole multiples of --dot. */
+  --dot: 26.3158px;
+  --pixel: var(--font-geist-pixel), var(--font-geist-mono), monospace;
+
+  --heading-xl-size: calc(var(--dot) * 2);
+  --heading-xl-weight: 500;
+  --heading-xl-line-height: 1;
+  --heading-xl-letter-spacing: 0;
+
+  --radius-xs: 2px;
+  --radius-sm: 2px;
+  --radius-control: 2px;
+  --radius-md: 2px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-full: 2px;
+
+  --elevation-1: none;
+  --elevation-2: 0 0 0 var(--px) var(--lcd-ink);
+  --elevation-3: 0 0 0 var(--px) var(--lcd-ink);
+  --elevation-4: 0 0 0 var(--px) var(--lcd-ink);
+  --elevation-small: none;
+  --task-shadow: none;
+  --task-active-shadow: none;
+  --task-hover-shadow: none;
+  --drag-shadow: none;
+  --kettle-shadow: none;
+  --lost-kettle-shadow: none;
+  --lost-kettle-halo: transparent;
+  --brand-highlight: var(--lcd-ink);
+  --brand-halo: transparent;
+  --brand-halo-soft: transparent;
+  --nf-highlight: var(--border);
+  --nf-divider: var(--border-subtle);
+  --nf-halo: transparent;
+
+  --urgency-high: var(--lcd-ink);
+  --urgency-low: var(--text-muted);
+  --completed-wash: var(--surface-mid);
+  --completed-line: var(--border-subtle);
+  --queued-wash: transparent;
+  --queued-line: var(--border-subtle);
+  --doing-wash: transparent;
+  --doing-line: var(--border-subtle);
+  --done-wash: transparent;
+  --done-line: var(--border-subtle);
+
+  /* Dot fills, for anything that would be a grey or a second colour. */
+  --lcd-check: repeating-conic-gradient(var(--lcd-ink) 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+  --lcd-dots: conic-gradient(var(--lcd-ink) 0 25%, transparent 0) 0 0 / 4px 4px;
+  --lcd-hatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Cpath d='M0 6h2v2H0zM2 4h2v2H2zM4 2h2v2H4zM6 0h2v2H6z'/%3E%3C/svg%3E");
+  --lcd-tear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='8' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v2H0zM2 2h2v2H2zM4 4h2v2H4zM6 6h4v2H6zM10 4h2v2h-2zM12 2h2v2h-2zM14 0h2v2h-2z'/%3E%3C/svg%3E");
+}
+@media (max-width: 767px) {
+  [data-analog] { --heading-xl-size: calc(var(--dot) * 1.3333); }
+}
+
+/* --- 2. Everything is drawn on the grid -----------------------------------
+   Browsers without corner-shape round these corners by a pixel or two. */
+[data-analog] :is(*, *::before, *::after) { corner-shape: notch; }
+[data-analog] ::selection { background: var(--lcd-ink); color: var(--lcd-screen); }
+[data-analog] :is(.border, .border-2) { border-width: var(--px); }
+[data-analog] .border-t { border-top-width: var(--px); }
+[data-analog] .border-b { border-bottom-width: var(--px); }
+[data-analog] .border-y { border-block-width: var(--px); }
+[data-analog] .border-l { border-left-width: var(--px); }
+[data-analog] kbd { border-width: 1px; border-radius: 0; }
+[data-analog] :is([class*="rounded-["], .rounded, .rounded-2xl, .rounded-3xl) { border-radius: var(--radius-sm); }
+[data-analog] ::-webkit-scrollbar-thumb { background: var(--lcd-ink); border-radius: 0; }
+
+/* Nothing floats, glows or blurs. */
+[data-analog] :is(.glass-surface, [class*="backdrop-blur"]) { backdrop-filter: none; background-color: var(--lcd-screen); }
+[data-analog] :is([class*="hover:-translate-y"]):hover { transform: none; }
+[data-analog] :is([class*="shadow-sm"], [class*="shadow-md"], [class*="shadow-xl"], [class*="shadow-2xl"]):not(:focus-visible) { box-shadow: none; }
+[data-analog] :is([style*="box-shadow"], [class*="shadow-["]):not(:focus-visible) { box-shadow: var(--elevation-2) !important; }
+[data-analog] :is(.task-finished-glow, [class*="gradient"], [style*="gradient"]) { background-image: none !important; }
+[data-analog] [style*="drop-shadow"] { filter: none !important; }
+[data-analog] .animate-ping { animation: none; }
+/* The task being timed. Tailwind cannot thin a variable, so its /40 comes out white. */
+[data-analog] [class~="border-accent/40"] { border-color: var(--lcd-ink); }
+[data-analog] :is(.lcd-off, .nf-ghost) { display: none; }
+
+/* A dimmed page is every other pixel switched off. */
+[data-analog] .overlay-scrim { background: repeating-conic-gradient(var(--lcd-screen) 0 25%, transparent 0 50%) 0 0 / 4px 4px; }
+[data-analog] .overlay-scrim-light { background: conic-gradient(var(--lcd-screen) 0 25%, transparent 0) 0 0 / 4px 4px; }
+[data-analog] .animate-skeleton { background: var(--lcd-dots); border-radius: 0; animation: none; opacity: 0.32; }
+
+/* --- 3. Type --------------------------------------------------------------- */
+[data-analog] :is(main, [role="dialog"]) h1 { font-family: var(--pixel) !important; font-weight: 500 !important; letter-spacing: 0; text-wrap: balance; }
+[data-analog] [role="dialog"] > h3:first-child { font-family: var(--pixel); font-size: var(--dot); font-weight: 500; line-height: 1; letter-spacing: 0; }
+[data-analog] .uppercase { text-transform: none; letter-spacing: 0; }
+[data-analog] main .uppercase.text-\[11px\] { font-size: 13px; }
+[data-analog] .text-\[11px\]:not(kbd) { font-size: 12px; }
+[data-analog] .tabular-nums { font-family: var(--font-geist-mono), monospace; letter-spacing: -0.02em; }
+/* Headline figures: ui.statValue and anything set the same way. */
+[data-analog] .font-semibold.tabular-nums:is(.leading-none, [class*="tracking-[-0.03em]"]) { font-family: var(--pixel); font-size: var(--dot); font-weight: 500; line-height: 1; letter-spacing: 0; }
+
+/* --- 4. Controls ----------------------------------------------------------- */
+[data-analog] :is(input, select, textarea, button.border, a.border, [role="combobox"]) { border-color: var(--border); }
+/* A field has an edge you can see. Its fill alone is 1.2:1. */
+[data-analog] :is(input, select, textarea, button).bg-surface-mid { background-color: var(--lcd-screen); }
+[data-analog] :is(input, select, textarea, button).bg-surface-mid:not(.border, :focus-visible) { box-shadow: inset 0 0 0 var(--px) var(--border); }
+[data-analog] :is(input, select, textarea, button).bg-surface-mid:not(.border, :focus-visible, :disabled):hover { box-shadow: inset 0 0 0 var(--px) var(--lcd-ink); }
+[data-analog] :is(input:not([type="checkbox"], [type="radio"]), select, textarea, button.border, [role="combobox"]):hover { border-color: var(--lcd-ink); }
+[data-analog] :is([aria-current="page"], [role="tab"][aria-selected="true"], button[aria-pressed="true"], .analog-selected) {
+  background: var(--lcd-ink) !important;
+  color: var(--on-accent) !important;
+}
+[data-analog] :is([aria-current="page"], [aria-pressed="true"]) > svg { color: inherit; }
+[data-analog] [aria-current="page"] kbd { border-color: currentColor; background: transparent; color: inherit; }
+[data-analog] [stroke="white"] { stroke: var(--on-accent); }
+[data-analog] img.object-cover { filter: grayscale(1); }
+[data-analog] :is(.bg-red-500, .bg-amber-400, .bg-amber-500, .bg-emerald-400, .bg-emerald-500) { background-color: var(--lcd-ink); }
+[data-analog] :is(.text-red-500, .text-amber-500, .text-emerald-500, [class*="hover:text-rose"]:hover) { color: var(--lcd-ink); }
+[data-analog] [class~="bg-red-500/10"] { background: var(--surface-mid); }
+[data-analog] button.text-error { outline: var(--px) solid var(--border); outline-offset: calc(var(--px) * -1); }
+[data-analog] [data-google-brand] path { fill: var(--lcd-ink); }
+[data-analog] [class*="ring-"] { --tw-ring-color: var(--focus-ring-color); }
+[data-analog] span:is(.text-success, .text-warning, .text-error)[class*="rounded"] { outline: var(--px) solid var(--border); outline-offset: calc(var(--px) * -1); }
+[data-analog] span.text-error[class*="rounded"] { background: var(--lcd-ink); color: var(--on-accent); }
+
+/* Meters fill block by block. */
+[data-analog] :has(> .progress-fill) { height: 8px; border-radius: 0; background: repeating-linear-gradient(90deg, var(--lcd-ghost) 0 4px, transparent 4px 6px); }
+[data-analog] .progress-fill {
+  border-radius: 0;
+  -webkit-mask: repeating-linear-gradient(90deg, var(--lcd-ink) 0 4px, transparent 4px 6px);
+  mask: repeating-linear-gradient(90deg, var(--lcd-ink) 0 4px, transparent 4px 6px);
+}
+[data-analog] .lcd-meter { height: 12px; border-radius: 0; -webkit-mask: repeating-linear-gradient(90deg, var(--lcd-ink) 0 8px, transparent 8px 10px); mask: repeating-linear-gradient(90deg, var(--lcd-ink) 0 8px, transparent 8px 10px); }
+
+/* Figures share one frame, and the first of them is the reading that matters. */
+[data-analog] .lcd-cluster { gap: 0; padding: 0 var(--px) var(--px) 0; }
+[data-analog] .lcd-cluster > * { margin: 0 calc(var(--px) * -1) calc(var(--px) * -1) 0; border-radius: 0; }
+[data-analog] .lcd-cluster > :first-child { z-index: 1; grid-column: span 2; border-color: var(--lcd-ink); background: var(--lcd-screen); }
+[data-theme="light"][data-analog] .lcd-cluster > :first-child { border-color: var(--lcd-screen); }
+[data-analog] .lcd-cluster > :first-child .font-semibold.tabular-nums { font-size: calc(var(--dot) * 1.3333); }
+[data-analog] .lcd-cluster svg { display: none; }
+@media (min-width: 768px) { [data-analog] .lcd-cluster { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* An empty screen shows its still life, not an icon in a dot. */
+[data-analog] .empty-state > div:has(> .lcd-still) { width: auto; height: auto; background: none; }
+
+/* --- 5. Shell --------------------------------------------------------------
+   One screen, one line down it. No panel inside a panel. */
+[data-analog] .lcd-side { width: 232px; padding: 12px 10px; border-right: var(--px) solid var(--lcd-ink); }
+[data-analog] .lcd-main { padding-top: 0; padding-inline: 0; }
+[data-analog] .lcd-main > :last-child { border: 0; border-radius: 0; }
+@media (min-width: 768px) {
+  [data-analog] .lcd-main { padding-bottom: 0; }
+  [data-analog] { --content-padding-x: 32px; --content-padding-y: 28px; }
+}
+[data-analog] nav.fixed { border-top: var(--px) solid var(--lcd-ink); }
+
+/* A small cat on the line above Settings. While a timer runs elsewhere, on its
+   clock. It holds still until you point at it, and a click tucks it away. */
+.lcd-companion { position: relative; margin: 0 4px 8px; }
+.lcd-companion[data-idle] { margin-bottom: 0; border-bottom: var(--px) solid var(--lcd-ink); }
+.lcd-companion-cat { position: relative; z-index: 1; display: block; width: 48px; height: 49px; margin-left: 8px; overflow: hidden; }
+.lcd-companion-cat[data-tucked] { height: 25px; }
+.lcd-companion-cat:focus-visible { outline: 2px solid var(--lcd-ink); outline-offset: 2px; }
+.lcd-companion-cat .lcd-cat::before, .lcd-companion-cat .lcd-cat::after { animation-play-state: paused; }
+.lcd-companion-cat:not([data-tucked]):hover .lcd-cat::before, .lcd-companion-cat:not([data-tucked]):hover .lcd-cat::after { animation-play-state: running; }
+.lcd-companion-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; padding: 10px 10px 10px 12px; border-radius: 4px; background: var(--lcd-screen); color: var(--lcd-ink); }
+.lcd-companion-body a { display: grid; gap: 6px; min-width: 0; }
+.lcd-companion-body p { overflow: hidden; font-size: 13px; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.lcd-companion-body .lcd-digits { font-size: var(--dot); }
+.lcd-companion-body > div { display: grid; gap: 4px; }
+.lcd-companion-body button { display: grid; place-items: center; width: 28px; height: 28px; background: var(--lcd-ink); color: var(--lcd-screen); border-radius: 2px; }
+.lcd-companion-body :focus-visible { outline: 2px solid var(--lcd-ink); outline-offset: 2px; }
+
+/* --- 6. Display parts ------------------------------------------------------
+   Also used by the marketing site. The digits are in public/pet/globals.css,
+   because the desktop pet draws them too. */
+/* Same sheet as the desktop overlay: a silhouette and an ink mask. The cat keeps
+   dark fur in both displays, so its two colours are fixed. */
+.lcd-cat { position: relative; display: block; width: calc(192px * var(--s)); height: calc(208px * var(--s)); image-rendering: pixelated; }
+.lcd-cat::before, .lcd-cat::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--lcd-pale);
+  -webkit-mask: url("/pet/assets/analog-cat.png") 0 calc(var(--row) * -208px * var(--s)) / calc(1536px * var(--s)) auto no-repeat;
+  mask: url("/pet/assets/analog-cat.png") 0 calc(var(--row) * -208px * var(--s)) / calc(1536px * var(--s)) auto no-repeat;
+  animation: lcd-cat calc(var(--frames) * var(--beat, 240ms)) steps(var(--frames)) infinite;
+}
+.lcd-cat::after { background: var(--lcd-deep); -webkit-mask-image: url("/pet/assets/analog-cat-ink.png"); mask-image: url("/pet/assets/analog-cat-ink.png"); }
+@keyframes lcd-cat {
+  to {
+    -webkit-mask-position: calc(var(--frames) * -192px * var(--s)) calc(var(--row) * -208px * var(--s));
+    mask-position: calc(var(--frames) * -192px * var(--s)) calc(var(--row) * -208px * var(--s));
+  }
+}
+
+.lcd-blocks { display: flex; gap: 2px; height: 10px; }
+.lcd-blocks i { flex: 1; background: var(--lcd-ghost); }
+.lcd-blocks i[data-on] { background: var(--lcd-ink); }
+
+/* Baked art: one image pixel is one dot, 2px on screen. Day and Night are drawn
+   apart, because light falls on the ink in one and on the screen in the other. */
+.lcd-still {
+  display: block;
+  width: 192px;
+  height: 160px;
+  margin-inline: auto;
+  background: var(--lcd-ink);
+  -webkit-mask: var(--still) 0 0 / 384px 160px no-repeat;
+  mask: var(--still) 0 0 / 384px 160px no-repeat;
+  image-rendering: pixelated;
+}
+[data-theme="dark"] .lcd-still { -webkit-mask-position: -192px 0; mask-position: -192px 0; }
+
+.lcd-boil {
+  --row: 0px;
+  display: block;
+  width: 144px;
+  height: 144px;
+  background: var(--lcd-ink);
+  -webkit-mask: url("/images/analog/kettle-boil.png") 0 var(--row) / 1728px 288px no-repeat;
+  mask: url("/images/analog/kettle-boil.png") 0 var(--row) / 1728px 288px no-repeat;
+  image-rendering: pixelated;
+  animation: lcd-boil 1.8s steps(12) infinite;
+}
+[data-theme="dark"] .lcd-boil { --row: -144px; }
+@keyframes lcd-boil { to { -webkit-mask-position: -1728px var(--row); mask-position: -1728px var(--row); } }
+
+/* --- 7. The stage: a kettle standing on the hob ---------------------------- */
+.lcd-stage { container: stage / inline-size; display: flex; flex-direction: column; min-width: 0; }
+.lcd-view { position: relative; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 46%); }
+.lcd-view > .lcd-kettle { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--lcd-ink); pointer-events: none; }
+.lcd-view > :not(.lcd-kettle) { position: relative; min-width: 0; }
+.lcd-anchor { align-self: end; justify-self: end; width: min(100%, 400px); aspect-ratio: 100 / 84; }
+/* A still of the same kettle, until the canvas has drawn or when it cannot. */
+.lcd-view:has(.lcd-kettle:not([data-ready])) .lcd-anchor::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: -6%;
+  width: 111%;
+  aspect-ratio: 200 / 160;
+  background: var(--lcd-ink);
+  -webkit-mask: url("/images/marketing/kettle-still.png") 0 0 / 100% 100% no-repeat;
+  mask: url("/images/marketing/kettle-still.png") 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+[data-analog] .lcd-hob { background: var(--lcd-screen); color: var(--lcd-ink); }
+[data-theme="dark"][data-analog] .lcd-hob { box-shadow: inset 0 var(--px) 0 var(--lcd-ink); }
+
+/* 7a. Timer. The session fills the window: stage, then a rail of details. */
+[data-analog] .page-pad:has(.lcd-timer) { padding: 0; }
+[data-analog] .page-stack:has(.lcd-timer) { min-height: 100%; }
+[data-analog] .page-stack:has(.lcd-timer) > div { flex: 1; gap: 0; }
+[data-analog] .lcd-session { flex: 1; align-items: stretch; gap: 0; padding-bottom: 0; }
+[data-analog] .lcd-session > div { gap: 0; }
+[data-analog] .lcd-session > div > :not(.lcd-timer) { width: auto; margin: 24px 32px 0; }
+[data-analog] .lcd-session > aside { padding: 28px 24px; }
+@media (min-width: 1280px) { [data-analog] .lcd-session > aside { border-left: var(--px) solid var(--lcd-ink); } }
+@media (max-width: 1279px) { [data-analog] .lcd-session > aside { padding-bottom: 96px; } }
+
+.lcd-timer { flex: 1; min-height: 560px; }
+.lcd-timer .lcd-view { min-height: 300px; padding: 32px 32px 0; }
+.lcd-timer .lcd-anchor { width: min(100%, 460px); }
+.lcd-timer .lcd-hob { display: grid; gap: 24px; padding: 28px 32px 32px; }
+[data-analog] .lcd-timer header { padding: 0; border: 0; }
+/* The kettle and the clock already say what is running. */
+[data-analog] .lcd-timer header > div:first-child > :is(:first-child, .shrink-0:last-child) { display: none; }
+[data-analog] .lcd-timer header h1 { font-size: calc(var(--dot) * 2); line-height: 1; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+[data-analog] .lcd-timer header p { margin-top: 10px; font-size: 15px; white-space: normal; }
+.lcd-clock { display: grid; gap: 14px; }
+.lcd-clock .lcd-digits { margin-top: 12px; font-size: calc(var(--dot) * 5); }
+.lcd-clock-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 15px; }
+.lcd-clock-note strong { font-family: var(--pixel); font-size: var(--dot); font-weight: 500; line-height: 1; }
+.lcd-clock-note strong[data-flag] { padding: 3px 8px 4px; background: var(--lcd-ink); color: var(--lcd-screen); }
+.lcd-ruler { height: 20px; gap: 3px; }
+/* Pause and Finish stay on screen in a short window. */
+[data-analog] .lcd-timer[data-long] header h1 { font-size: calc(var(--dot) * 1.3333); line-height: 1.05; }
+@media (max-height: 760px) and (min-width: 768px) {
+  .lcd-timer { min-height: 480px; }
+  .lcd-timer .lcd-view { min-height: 200px; padding-top: 24px; }
+  .lcd-timer .lcd-anchor { width: min(100%, 300px); }
+  .lcd-timer .lcd-hob { gap: 18px; padding-block: 20px; }
+  .lcd-stage.lcd-timer .lcd-clock .lcd-digits { margin-top: 6px; font-size: calc(var(--dot) * 4); }
+}
+@container stage (min-width: 920px) {
+  .lcd-clock .lcd-digits { font-size: calc(var(--dot) * 6); }
+}
+@container stage (max-width: 730px) {
+  .lcd-clock .lcd-digits { font-size: calc(var(--dot) * 4); }
+}
+
+/* Before a session: the kettle waits, cold, above the time you are about to set. */
+.lcd-setup .lcd-view { grid-template-columns: minmax(0, 1fr); padding: 12px 20px 0; }
+.lcd-setup .lcd-anchor { justify-self: center; width: min(100%, 230px); margin-top: 0; }
+.lcd-setup .lcd-hob { display: grid; gap: 12px; justify-items: center; padding: 22px 16px 18px; }
+.lcd-setup .lcd-digits { font-size: calc(var(--dot) * 2); }
+.lcd-setup p { font-size: 13px; color: var(--text-secondary); }
+@container stage (max-width: 600px) {
+  .lcd-view { grid-template-columns: minmax(0, 1fr); }
+  .lcd-anchor { justify-self: center; margin-top: 20px; }
+  .lcd-timer { min-height: 0; }
+  [data-analog] .lcd-timer header h1 { font-size: calc(var(--dot) * 1.3333); line-height: 1.05; }
+  .lcd-timer .lcd-view { min-height: 0; padding: 12px 16px 0; }
+  .lcd-timer .lcd-anchor { width: min(100%, 270px); margin-top: 12px; }
+  /* The notes button floats over the last 64px. */
+  .lcd-timer .lcd-hob { gap: 18px; padding: 16px 16px 76px; }
+  .lcd-clock .lcd-digits { font-size: calc(var(--dot) * 2.3333); }
+  .lcd-ruler { gap: 2px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lcd-cat::before, .lcd-cat::after, .lcd-boil, .lcd-receipt .lcd-slip { animation: none; }
+}
+
+/* 7b. Home */
+.lcd-home { --inset: max(var(--content-padding-x), calc((100% - 1240px) / 2)); container: home / inline-size; display: grid; gap: 20px; }
+[data-analog] .page-pad:has(.lcd-home) { padding: 0 0 32px; }
+.lcd-home > :not(.lcd-home-stage) { margin-inline: var(--inset); }
+.lcd-home-stage .lcd-view { min-height: 248px; padding: 28px var(--inset) 0; }
+.lcd-home-stage .lcd-anchor { width: min(100%, 290px); }
+.lcd-home-copy { align-self: start; padding-bottom: 24px; }
+.lcd-home-copy h1 { font-size: calc(var(--dot) * 2); line-height: 1; }
+.lcd-figure { margin: 24px 0 0 -3px; font-family: var(--pixel); font-size: calc(var(--dot) * 3); line-height: 0.9; }
+.lcd-figure + p { margin-top: 8px; }
+.lcd-link { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.lcd-link:hover { background: var(--lcd-ink); color: var(--lcd-screen); text-decoration-color: transparent; }
+.lcd-home-stage .lcd-hob { display: grid; gap: 18px; padding: 18px var(--inset) 16px; }
+.lcd-hob-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.lcd-hob-title { font-size: 19px; font-weight: 700; line-height: 1.25; }
+.lcd-hob-row .lcd-digits { font-size: calc(var(--dot) * 1.3333); }
+@container stage (max-width: 600px) {
+  /* On a phone the kettle stands beside the figure, so the tasks stay close. */
+  .lcd-home-stage .lcd-view { grid-template-columns: minmax(0, 1fr) 148px; min-height: 0; padding-top: 16px; }
+  .lcd-home-stage .lcd-anchor { width: 148px; margin-top: 0; }
+  .lcd-home-copy { padding-bottom: 20px; }
+  .lcd-home-copy h1 { font-size: var(--dot); line-height: 1.05; }
+  .lcd-figure { margin-top: 16px; font-size: calc(var(--dot) * 2); }
+  .lcd-home-stage .lcd-hob { padding-block: 16px; }
+}
+
+/* The day. Six cells to the hour, with a wider gap on the hour. */
+.lcd-day { display: grid; gap: 6px; }
+.lcd-day-cells { position: relative; display: grid; column-gap: 2px; height: 36px; }
+.lcd-day-cells i { background: var(--lcd-ghost); }
+.lcd-day-cells i[data-hour] { margin-left: 2px; }
+.lcd-day i[data-kind="billable"], .lcd-day i[data-kind="live"] { background: var(--lcd-ink); }
+.lcd-day i[data-kind="internal"] { background: var(--lcd-check); }
+.lcd-day i[data-kind="draft"] { background: linear-gradient(var(--lcd-ink), var(--lcd-ink)) 0 100% / 100% 6px no-repeat, var(--lcd-ghost); }
+.lcd-day-now { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -2px; background: var(--lcd-ink); }
+.lcd-day-now::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 6px; background: var(--lcd-ink); clip-path: polygon(0 0, 100% 0, 100% 2px, 8px 2px, 8px 4px, 6px 4px, 6px 100%, 4px 100%, 4px 4px, 2px 4px, 2px 2px, 0 2px); }
+.lcd-day-hours { position: relative; height: 16px; font-family: var(--font-geist-mono), monospace; font-size: 11px; line-height: 16px; color: var(--text-muted); }
+.lcd-day-hours span { position: absolute; }
+.lcd-day-hours span:last-child { translate: -100% 0; }
+.lcd-day-hours span:not(:first-child):not(:last-child) { translate: 2px 0; }
+.lcd-day-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; margin-top: 4px; font-size: 14px; color: var(--text-secondary); }
+.lcd-day-note p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.lcd-day-note ul { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; font-size: 13px; list-style: none; }
+.lcd-day-note li { display: flex; align-items: center; gap: 6px; }
+.lcd-day-note i { width: 12px; height: 12px; }
+@container stage (max-width: 600px) {
+  .lcd-day-cells { column-gap: 1px; }
+  .lcd-day-cells i[data-hour] { margin-left: 1px; }
+  .lcd-day-hours span:nth-child(even) { display: none; }
+}
+
+/* The week, as stacks of half hours. */
+.lcd-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.lcd-week li { display: grid; gap: 8px; justify-items: center; list-style: none; }
+.lcd-week-bar { display: flex; flex-direction: column-reverse; gap: 2px; width: 100%; }
+.lcd-week-bar i { height: 8px; background: var(--lcd-ghost); }
+.lcd-week-bar i[data-kind="billable"] { background: var(--lcd-ink); }
+.lcd-week-bar i[data-kind="internal"] { background: var(--lcd-check); }
+.lcd-week b { min-width: 22px; padding: 1px 0; font-size: 13px; font-weight: 600; line-height: 18px; text-align: center; color: var(--text-muted); }
+.lcd-week [data-today] b { background: var(--lcd-ink); color: var(--lcd-screen); }
+
+/* Paper: open at the bottom, where it was torn off. */
+.lcd-slip { position: relative; display: grid; gap: 14px; margin-bottom: 8px; padding: 16px 16px 14px; border: var(--px) solid var(--lcd-ink); border-bottom: 0; }
+.lcd-slip::after {
+  content: "";
+  position: absolute;
+  inset: 100% -2px auto;
+  height: 8px;
+  background: var(--lcd-ink);
+  -webkit-mask: var(--lcd-tear) 0 0 / 16px 8px repeat-x;
+  mask: var(--lcd-tear) 0 0 / 16px 8px repeat-x;
+}
+.lcd-slip dl { display: grid; gap: 6px; font-size: 14px; }
+.lcd-slip dl > div { display: flex; align-items: baseline; gap: 8px; }
+.lcd-slip dl > div::before { content: ""; order: 1; flex: 1; height: 2px; min-width: 16px; background: repeating-linear-gradient(90deg, var(--border) 0 2px, transparent 2px 6px); }
+.lcd-slip dd { order: 2; font-weight: 500; }
+.lcd-slip-total { padding-top: 14px; border-top: var(--px) solid var(--lcd-ink); font-family: var(--pixel); font-size: calc(var(--dot) * 1.3333); line-height: 1; text-align: right; }
+.lcd-companion-finish { display: grid !important; place-items: center; width: 28px; height: 28px; }
+
+/* 7c. The receipt for a finished session */
+.lcd-receipt { display: grid; gap: 28px; width: min(100%, 460px); margin: 24px auto 40px; }
+.lcd-receipt-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; border-bottom: 8px solid var(--lcd-ink); }
+.lcd-receipt-top h1 { padding-bottom: 14px; font-size: calc(var(--dot) * 2); line-height: 1; }
+.lcd-receipt-top .lcd-cat { flex: none; margin: 0 12px -4px 0; }
+.lcd-receipt-top .lcd-cat::before, .lcd-receipt-top .lcd-cat::after { animation-iteration-count: 2; }
+.lcd-receipt-slot { overflow: hidden; margin-top: -28px; padding: 0 16px 10px; }
+.lcd-receipt .lcd-slip { gap: 18px; border-top: 0; padding: 22px 20px 18px; animation: lcd-print 900ms steps(18) both; }
+.lcd-receipt .lcd-slip-total { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.lcd-receipt .lcd-slip-total span { font: 600 14px/1.4 var(--font-urbanist); }
+@keyframes lcd-print { from { transform: translateY(-100%); } }
+
+/* 7d. The sample in Settings. It shows the look before Analog is on. */
+.lcd-preview { --pixel: var(--font-geist-pixel), var(--font-geist-mono), monospace; --lcd-ghost: color-mix(in srgb, var(--lcd-pale) 9%, var(--lcd-deep)); overflow: hidden; border: 2px solid var(--lcd-ink); background: var(--lcd-screen); color: var(--lcd-ink); }
+.lcd-preview-kettle { display: block; width: 144px; height: 144px; margin: 8px auto 0; background: var(--lcd-ink); -webkit-mask: url("/images/analog/kettle-heat.png") -288px 0 / 576px 288px no-repeat; mask: url("/images/analog/kettle-heat.png") -288px 0 / 576px 288px no-repeat; image-rendering: pixelated; }
+[data-theme="dark"] .lcd-preview-kettle { -webkit-mask-position: -288px -144px; mask-position: -288px -144px; }
+.lcd-preview figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 16px; background: var(--lcd-deep); color: var(--lcd-pale); font-size: 14px; font-weight: 600; }
+[data-theme="dark"] .lcd-preview figcaption { box-shadow: inset 0 2px 0 var(--lcd-pale); }
+.lcd-preview .lcd-digits { font-size: 35.0877px; }
+
+/* Budget alerts: a line each, not a slab. The figure carries the weight. */
+[data-analog] .lcd-alert { background: transparent; }
+[data-analog] .lcd-alert:hover { background: var(--surface-mid); }
+[data-analog] .lcd-alert[data-over] { border-color: var(--lcd-ink); }
+[data-analog] .lcd-alert[data-over] > :last-child { padding: 2px 8px; background: var(--lcd-ink); color: var(--lcd-screen); }

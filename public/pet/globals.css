@@ -1,12 +1,17 @@
+/* The two values of the display. The marketing site reads these too. */
+:root {
+  --lcd-pale: #D3DCE1;
+  --lcd-deep: #0B1B2C;
+}
 [data-analog],
 [data-analog-preview] {
-  --lcd-screen: #D3DCE1;
-  --lcd-ink: #0B1B2C;
+  --lcd-screen: var(--lcd-pale);
+  --lcd-ink: var(--lcd-deep);
 }
 [data-theme="dark"][data-analog],
 [data-theme="dark"] [data-analog-preview] {
-  --lcd-screen: #0B1B2C;
-  --lcd-ink: #D3DCE1;
+  --lcd-screen: var(--lcd-deep);
+  --lcd-ink: var(--lcd-pale);
 }
 
 [data-analog-preview] {
@@ -42,3 +47,11 @@
   background: var(--pet-ink, var(--lcd-ink));
   mask-image: var(--pet-ink-sheet, var(--pet-sheet));
 }
+
+/* Display digits: fixed cells with their unlit segments behind them. The app,
+   the marketing site and the pet each set --pixel and a ghost colour. */
+.lcd-digits { display: inline-flex; font-family: var(--pixel); font-weight: 500; line-height: 0.8; }
+.lcd-digits > [data-cell] { position: relative; width: 0.722em; }
+.lcd-digits > [data-cell][data-sep] { width: 0.342em; }
+.lcd-digits i { position: absolute; left: 0; top: 0; font-style: normal; color: var(--lcd-ghost, var(--ink-ghost)); }
+.lcd-digits b { position: relative; font-weight: 500; }

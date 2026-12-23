@@ -12,6 +12,7 @@ import {
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
 import { panelClass } from "@/components/ui/system";
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -355,7 +356,7 @@ function RemindersContent() {
 
               {sortedReminders.length === 0 ? (
                 <div className="flex flex-col items-center justify-center p-xl bg-surface rounded-lg text-center gap-md border border-dashed border-border">
-                  <Bell size={32} className="text-text-faint" />
+                  <AnalogSpot kind="reminders"><Bell size={32} className="text-text-faint" /></AnalogSpot>
                   <div className="flex flex-col gap-1">
                     <p className="text-[14px] font-semibold text-text-primary">No reminders scheduled</p>
                     <p className="text-[12px] text-text-muted max-w-[300px]">

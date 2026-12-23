@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FEATURE_PATHS } from "@/lib/marketing-offer";
-import { Cat, Wordmark } from "@/components/marketing/pieces";
+import { Cat } from "@/components/lcd/parts";
+import { Wordmark } from "@/components/marketing/pieces";
 import { DISPLAY_SCRIPT, setDisplay, useDisplay } from "@/components/marketing/use-display";
 import "./landing.css";
 

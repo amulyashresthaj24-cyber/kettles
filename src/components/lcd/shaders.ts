@@ -147,7 +147,7 @@ float steam(vec2 q, vec2 mouse, float roof) {
   float fade = 1.0 - smoothstep(reach * 0.25, reach, h);
   // Near the spout the jet is solid; it only breaks up once it slows.
   puff = mix(0.85, puff, smoothstep(0.0, 0.45, h));
-  return core * puff * fade * mix(0.62, 1.0, uHeat);
+  return core * puff * fade * mix(0.62, 1.0, uHeat) * smoothstep(0.0, 0.18, uHeat);
 }
 
 void main() {

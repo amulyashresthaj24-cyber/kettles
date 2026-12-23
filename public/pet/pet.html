@@ -10,8 +10,8 @@
       href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./globals.css" />
-    <link rel="stylesheet" href="./pet.css?v=4.8" />
+    <link rel="stylesheet" href="./globals.css?v=5.0" />
+    <link rel="stylesheet" href="./pet.css?v=5.0" />
   </head>
   <body>
     <main
@@ -25,7 +25,7 @@
       <!-- Timer card ΓÇö task name on top, completion message, time below. -->
       <section id="bubble" class="bubble">
         <!-- Chevron lives in the card's top-right; stays put when collapsed. -->
-        <button type="button" id="hideToggle" class="bubble-toggle" aria-label="Hide timer" aria-expanded="true">
+        <button type="button" id="hideToggle" class="bubble-toggle" aria-label="Hide timer" title="Hide" aria-expanded="true">
           <span class="chev" aria-hidden="true"></span>
         </button>
         <span id="label" class="label analog-phase">Focus</span>
@@ -36,6 +36,8 @@
         <!-- Transient event flash (~3s) ΓÇö never a permanent finished label. -->
         <p id="msg" class="msg" hidden></p>
         <p id="timer" class="timer" aria-live="polite">00:00:00</p>
+        <!-- Analog only: how much of the plan is used, as a thin line. -->
+        <span id="ruler" class="lcd-ruler" aria-hidden="true" hidden></span>
 
         <!-- Timer-complete actions: extend the session or wrap it up. -->
         <div id="completeActions" class="complete-actions" hidden>
@@ -57,10 +59,10 @@
             <span class="ico" aria-hidden="true"></span>
             <span id="toggleLabel">Play</span>
           </button>
-          <button type="button" id="complete" class="btn">Done</button>
+          <button type="button" id="complete" class="btn" aria-label="Finish" title="Finish">Finish</button>
           <button type="button" id="confirm" class="btn btn-primary">Save</button>
           <button type="button" id="discard" class="btn">Discard</button>
-          <button type="button" id="open" class="btn">Open</button>
+          <button type="button" id="open" class="btn" title="Open Kettles">Open</button>
         </div>
       </section>
 
@@ -143,6 +145,6 @@
         <span class="chev down" aria-hidden="true"></span>
       </button>
     </main>
-    <script type="module" src="./pet.js?v=4.8"></script>
+    <script type="module" src="./pet.js?v=5.0"></script>
   </body>
 </html>

@@ -62,6 +62,11 @@ export interface PetSignal {
   source?: string;
   /** Card timer line — e.g. the elapsed "HH:MM:SS" countup. */
   detail?: string;
+  /**
+   * Elapsed over planned time, for Analog's ruler and kettle. 1 is the plan used
+   * up. Omit when the session has no plan.
+   */
+  progress?: number;
   /** Quote/reminder text — renders the floating bubble + pointing pose (Row 4). */
   quote?: string;
   /** Kind of quote — styles the bubble + picks display duration/actions. */
