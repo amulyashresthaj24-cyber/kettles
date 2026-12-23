@@ -307,6 +307,79 @@ describe("useApp Game Mode character slice", () => {
     expect(useApp.getState().character).toEqual(serverProfile);
   });
 
+  it("retries a local award on the day the task was completed", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 23, 12, 0, 0));
+    const completedAt = new Date(2026, 11, 22, 18, 0, 0).getTime();
+    const task = makeTask({ status: "done", completedAt });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      character: localProfile,
+      characterAwardedKeys: [`task:${task.id}`],
+      characterLedger: [
+        {
+          id: "local_award",
+          idempotencyKey: `task:${task.id}`,
+          eventType: "task_complete",
+          sourceId: task.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: completedAt,
+          metadata: { activeDate: "2026-12-22" },
+        },
+      ],
+      characterLoaded: true,
+    });
+    characterAward.mockResolvedValue({
+      applied: true,
+      profile: localProfile,
+      entry: {
+        id: "srv-retry-day",
+        idempotencyKey: `task:${task.id}`,
+        eventType: "task_complete",
+        xpDelta: 40,
+        goldDelta: 22,
+        createdAt: Date.now(),
+      },
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).toHaveBeenCalledWith(
+      expect.objectContaining({ activeDate: "2026-12-22" })
+    );
+    expect(useApp.getState().characterLedger.some((entry) => entry.id === "local_award")).toBe(false);
+  });
+
+  it("keeps an unsynced local ledger row while the source task has no server id", async () => {
+    const localTask = makeTask({ id: "localtask1", status: "done", completedAt: Date.now() });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [localTask],
+      character: localProfile,
+      characterAwardedKeys: ["task:localtask1"],
+      characterLedger: [
+        {
+          id: "local_pending",
+          idempotencyKey: "task:localtask1",
+          eventType: "task_complete",
+          sourceId: localTask.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: Date.now(),
+        },
+      ],
+      characterLoaded: true,
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(useApp.getState().characterLedger.map((entry) => entry.id)).toContain("local_pending");
+  });
+
   it("loads the character profile when Game Mode is enabled", async () => {
     useApp.getState().setPreferences({ gameModeEnabled: true });
     await flushMicrotasks();

@@ -270,6 +270,7 @@ export type RemapSlice = Pick<
   | "selectedProjectId"
   | "selectedTaskId"
   | "characterAwardedKeys"
+  | "characterLedger"
 >;
 
 /** `set` as the slices receive it. */

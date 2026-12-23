@@ -10,6 +10,7 @@
 - Starting a timer, or adding a task, right after reconnecting waits until the offline parent has a server id instead of failing with an invalid id.
 - Reloading Game Mode no longer drops XP and gold that were awarded before the task or session reached the server.
 - A task, project, or client created offline stays on screen after a reload while its create is still queued.
+- A Game Mode award that reaches the server after midnight stays on the day the task or session finished.
 
 ## [1.1.13] - 2026-12-23
 

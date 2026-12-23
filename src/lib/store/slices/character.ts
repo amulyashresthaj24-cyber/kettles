@@ -179,11 +179,17 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
       );
       const pending = mergedKeys.filter((key) => !serverKeys.has(key));
       const localProfile = get().character;
+      const pendingKeys = new Set(pending);
+      // Keep unsynced local ledger rows. Replacing the ledger first makes the
+      // daily cap look empty, so another award can land before the retry sends.
+      const pendingLedger = get().characterLedger.filter(
+        (entry) => pendingKeys.has(entry.idempotencyKey)
+      );
       // A local award can land before its task or session has a server id.
       // Replacing the profile first drops that XP until the retry can send it.
       set({
         character: pending.length > 0 && localProfile ? localProfile : payload.profile,
-        characterLedger: payload.ledger.slice(0, MAX_LEDGER_ENTRIES),
+        characterLedger: [...pendingLedger, ...payload.ledger].slice(0, MAX_LEDGER_ENTRIES),
         customRewards: payload.customRewards,
         characterAwardedKeys: mergedKeys,
         characterLoaded: true,
@@ -514,7 +520,9 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         idempotencyKey,
         eventType: "task_complete",
         sourceId: task.id,
-        activeDate: localDateKeyFromMs(Date.now()),
+        // The retry can land after midnight. The award belongs to the day the
+        // task was completed, not the day the server id finally arrived.
+        activeDate: localDateKeyFromMs(task.completedAt ?? Date.now()),
         metadata: { label: `Completed: ${task.title}` },
         set,
         get,
@@ -532,7 +540,7 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         idempotencyKey,
         eventType: isManual ? "manual_session" : "session_confirm",
         sourceId: session.id,
-        activeDate: localDateKeyFromMs(Date.now()),
+        activeDate: localDateKeyFromMs(session.endedAt ?? Date.now()),
         metadata: { label: isManual ? "Logged manual session" : "Confirmed focus session" },
         set,
         get,

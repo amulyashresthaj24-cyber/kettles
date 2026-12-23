@@ -205,6 +205,20 @@ export function taskUpdatePayload(current: Task | undefined, patch: TaskPatch) {
  * If the server copy was already loaded under the remote id, it is dropped in
  * favour of the local row, which carries any edits made since the create.
  */
+function remapLedgerKeys(
+  ledger: RemapSlice["characterLedger"] | undefined,
+  localKey: string,
+  remoteKey: string,
+  remoteId: string
+) {
+  if (!ledger?.some((entry) => entry.idempotencyKey === localKey)) return ledger ?? [];
+  return ledger.map((entry) =>
+    entry.idempotencyKey === localKey
+      ? { ...entry, idempotencyKey: remoteKey, sourceId: remoteId }
+      : entry
+  );
+}
+
 export function remapStoreIds(state: RemapSlice, remap: IdRemap): Partial<RemapSlice> {
   const { entity, localId, remoteId } = remap;
   const swap = <T extends string | null | undefined>(value: T): T =>
@@ -226,6 +240,7 @@ export function remapStoreIds(state: RemapSlice, remap: IdRemap): Partial<RemapS
         characterAwardedKeys: (state.characterAwardedKeys ?? []).map((key) =>
           key === `session:${localId}` ? `session:${remoteId}` : key
         ),
+        characterLedger: remapLedgerKeys(state.characterLedger, `session:${localId}`, `session:${remoteId}`, remoteId),
       };
     case "tasks":
       return {
@@ -235,6 +250,7 @@ export function remapStoreIds(state: RemapSlice, remap: IdRemap): Partial<RemapS
         characterAwardedKeys: (state.characterAwardedKeys ?? []).map((key) =>
           key === `task:${localId}` ? `task:${remoteId}` : key
         ),
+        characterLedger: remapLedgerKeys(state.characterLedger, `task:${localId}`, `task:${remoteId}`, remoteId),
       };
     case "projects":
       return {

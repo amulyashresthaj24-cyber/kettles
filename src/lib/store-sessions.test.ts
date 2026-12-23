@@ -468,9 +468,9 @@ describe("remapStoreIds", () => {
 
   function slice() {
     const { clients, projects, tasks, sessions, activeSessionId, pendingIdleRecoverySessionId,
-      completionAlarmSessionId, selectedProjectId, selectedTaskId, characterAwardedKeys } = useApp.getState();
+      completionAlarmSessionId, selectedProjectId, selectedTaskId, characterAwardedKeys, characterLedger } = useApp.getState();
     return { clients, projects, tasks, sessions, activeSessionId, pendingIdleRecoverySessionId,
-      completionAlarmSessionId, selectedProjectId, selectedTaskId, characterAwardedKeys };
+      completionAlarmSessionId, selectedProjectId, selectedTaskId, characterAwardedKeys, characterLedger };
   }
 
   const session = (id: string, extra: Partial<Session> = {}): Session =>
@@ -514,6 +514,28 @@ describe("remapStoreIds", () => {
     });
     const next = remapStoreIds(slice(), { entity: "tasks", localId: LOCAL, remoteId: REMOTE });
     expect(next.characterAwardedKeys).toEqual([`task:${REMOTE}`]);
+  });
+
+  it("rewrites a Game Mode ledger row when a task id is remapped", () => {
+    useApp.setState({
+      tasks: [{ id: LOCAL, title: "Offline task", projectId: PROJECT_ID, status: "done" } as never],
+      characterAwardedKeys: [`task:${LOCAL}`],
+      characterLedger: [
+        {
+          id: "local_award",
+          idempotencyKey: `task:${LOCAL}`,
+          eventType: "task_complete",
+          sourceId: LOCAL,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: 1,
+        },
+      ],
+    });
+    const next = remapStoreIds(slice(), { entity: "tasks", localId: LOCAL, remoteId: REMOTE });
+    expect(next.characterLedger).toEqual([
+      expect.objectContaining({ idempotencyKey: `task:${REMOTE}`, sourceId: REMOTE }),
+    ]);
   });
 
   it("points tasks and sessions at a remapped project", () => {
