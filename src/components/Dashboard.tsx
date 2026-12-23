@@ -269,9 +269,14 @@ export default function Dashboard() {
     [sessions, projects, clients]
   );
 
-  const tasksDone = useMemo(
-    () => tasks.filter((t) => t.status === "done").length,
+  const liveTasks = useMemo(
+    () => tasks.filter((t) => !t.archived && !t.deletedAt),
     [tasks]
+  );
+
+  const tasksDone = useMemo(
+    () => liveTasks.filter((t) => t.status === "done").length,
+    [liveTasks]
   );
 
   const todayTasks = useMemo(
@@ -525,7 +530,7 @@ export default function Dashboard() {
           } : null}
           ledger={invoiceLedger}
           projects={activeProjects.map((project) => {
-            const projectTasks = tasksByProject.get(project.id) ?? [];
+            const projectTasks = (tasksByProject.get(project.id) ?? []).filter((t) => !t.archived && !t.deletedAt);
             return { project, done: projectTasks.filter((t) => t.status === "done").length, total: projectTasks.length };
           })}
           onNewTask={() => setOpenAdd(true)}
@@ -567,7 +572,7 @@ export default function Dashboard() {
           {[
             { icon: <Clock size={16} className="text-accent opacity-75" aria-hidden />, label: "Today Tracked", value: formatDuration(todayTracked), sub: `${todaySessions.length} session${todaySessions.length === 1 ? "" : "s"}` },
             { icon: <CalendarBlank size={16} className="text-accent opacity-75" aria-hidden />, label: "This Week", value: formatDuration(weekTracked), sub: `${weekSessions.length} session${weekSessions.length === 1 ? "" : "s"}` },
-            { icon: <CheckCircle size={16} className="text-accent opacity-75" aria-hidden />, label: "Tasks Done", value: String(tasksDone), sub: `${tasks.length} total` },
+            { icon: <CheckCircle size={16} className="text-accent opacity-75" aria-hidden />, label: "Tasks Done", value: String(tasksDone), sub: `${liveTasks.length} total` },
             { icon: <CurrencyDollar size={16} className="text-accent opacity-75" aria-hidden />, label: "Billable This Week", value: formatCurrency(weekEarnings), sub: "Across all clients" },
           ].map((card) => (
             <Stat
@@ -696,7 +701,7 @@ export default function Dashboard() {
               </div>
               <div className="flex flex-col gap-3">
                 {activeProjects.map((proj) => {
-                  const projTasks = tasksByProject.get(proj.id) ?? [];
+                  const projTasks = (tasksByProject.get(proj.id) ?? []).filter((t) => !t.archived && !t.deletedAt);
                   const done = projTasks.filter((t) => t.status === "done").length;
                   const pct = projTasks.length > 0 ? (done / projTasks.length) * 100 : 0;
                   const client = proj.clientId ? clientById.get(proj.clientId) : undefined;
