@@ -9,6 +9,7 @@
 - Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.
 - Starting a timer, or adding a task, right after reconnecting waits until the offline parent has a server id instead of failing with an invalid id.
 - Reloading Game Mode no longer drops XP and gold that were awarded before the task or session reached the server.
+- A task, project, or client created offline stays on screen after a reload while its create is still queued.
 
 ## [1.1.13] - 2026-12-23
 

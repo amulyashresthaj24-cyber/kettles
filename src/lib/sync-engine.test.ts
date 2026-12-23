@@ -671,6 +671,27 @@ describe("SyncEngine writes made while a create is on the wire", () => {
     expect(queueOf(engine)).toHaveLength(0);
   });
 
+  it("makes a second flush wait until the create already on the wire has landed", async () => {
+    engine.enqueue({ entity: "tasks", action: "create", entityId: "local-t", payload: { title: "A" } });
+    online = true;
+    const first = engine.flush();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+
+    let secondDone = false;
+    const second = engine.flush().then(() => {
+      secondDone = true;
+    });
+    await Promise.resolve();
+    expect(secondDone).toBe(false);
+    expect(queueOf(engine)).toHaveLength(1);
+
+    release();
+    await first;
+    await second;
+    expect(secondDone).toBe(true);
+    expect(queueOf(engine)).toHaveLength(0);
+  });
+
   it("deletes the created row when the delete arrives mid-create", async () => {
     engine.enqueue({ entity: "tasks", action: "create", entityId: "local-t", payload: { title: "A" } });
     online = true;

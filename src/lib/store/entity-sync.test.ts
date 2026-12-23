@@ -94,6 +94,25 @@ describe("mergeRemoteRows", () => {
     expect(merged).toEqual([]);
   });
 
+  it("restores a queued create that a reload dropped from memory", () => {
+    pendingCreates.add(LOCAL);
+    pendingUpdates.set(LOCAL, { title: "Created offline", projectId: null });
+    const merged = mergeRemoteRows("tasks", [{ id: REMOTE, title: "On server" }], []);
+    expect(merged).toEqual([
+      { id: REMOTE, title: "On server" },
+      { id: LOCAL, title: "Created offline", projectId: null },
+    ]);
+  });
+
+  it("does not restore a queued task whose project delete is still queued", () => {
+    const projectId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    deletesFor("projects").add(projectId);
+    pendingCreates.add(LOCAL);
+    pendingUpdates.set(LOCAL, { title: "Created offline", projectId });
+    const merged = mergeRemoteRows("tasks", [], []);
+    expect(merged).toEqual([]);
+  });
+
   it("clears a client link while that client delete is still queued", () => {
     const clientId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     deletesFor("clients").add(clientId);

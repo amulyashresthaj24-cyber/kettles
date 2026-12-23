@@ -56,7 +56,15 @@ vi.mock("./sync-engine", () => ({
       queued.some((q) => q.entity === entity && q.entityId === entityId),
     resolveId: (entity: string, entityId: string) => remapped.get(`${entity}:${entityId}`) ?? entityId,
     getDeadLetters: () => [],
-    getPendingUpdates: () => new Map(),
+    getPendingUpdates: (entity: string) => {
+      const map = new Map<string, Record<string, unknown>>();
+      for (const op of queued) {
+        if (op.entity !== entity || (op.action !== "create" && op.action !== "update")) continue;
+        const previous = map.get(op.entityId);
+        map.set(op.entityId, previous ? { ...previous, ...op.payload } : { ...op.payload });
+      }
+      return map;
+    },
     getPendingCreates: () => new Map(),
     getPendingDeletes: (entity: string) =>
       new Set(queued.filter((q) => q.entity === entity && q.action === "delete").map((q) => q.entityId)),
@@ -1475,6 +1483,27 @@ describe("manual sessions are marked as manual", () => {
 });
 
 describe("loadAll keeps offline creates", () => {
+  it("restores a queued task create after a reload dropped it from memory", async () => {
+    const localId = "offlinetask";
+    useApp.setState({ tasks: [] });
+    queued.push({
+      entity: "tasks",
+      action: "create",
+      entityId: localId,
+      payload: { title: "Created offline", projectId: PROJECT_ID, status: "todo" },
+    });
+    remoteTasks = [];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().tasks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: localId, title: "Created offline", projectId: PROJECT_ID }),
+      ])
+    );
+  });
+
   it("does not drop a local project the server list does not include yet", async () => {
     const localId = "offlineproj";
     useApp.setState({

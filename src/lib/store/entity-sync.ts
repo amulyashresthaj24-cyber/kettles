@@ -76,5 +76,20 @@ export function mergeRemoteRows<T extends { id: string }>(
     if (keepLocal) merged.push(unlinkPendingClient(entity, row, pendingClients));
   }
 
+  // Tasks, projects and clients are not cached across a reload. A create still
+  // in the queue has to come back from that queue, or the row vanishes until
+  // the next successful load even though the write is still waiting to send.
+  const mergedIds = new Set(merged.map((row) => row.id));
+  pending.forEach((payload, id) => {
+    if (mergedIds.has(id) || deleted.has(id) || !engine.hasPendingCreate(entity, id)) return;
+    const row = { ...payload, id } as T;
+    if (entity === "tasks") {
+      const projectId = projectIdOf(row);
+      if (projectId && pendingProjects.has(projectId)) return;
+    }
+    merged.push(unlinkPendingClient(entity, row, pendingClients));
+    mergedIds.add(id);
+  });
+
   return merged;
 }

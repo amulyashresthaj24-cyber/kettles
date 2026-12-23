@@ -151,6 +151,8 @@ class SyncEngine {
   private remapListeners: IdRemapListener[] = [];
   private syncTimer: ReturnType<typeof setInterval> | null = null;
   private isSyncing = false;
+  /** Shared by every caller that arrives while a flush is already sending. */
+  private flushChain: Promise<void> | null = null;
   /** Operation currently on the wire. Its payload is already sent, so nothing may fold into it. */
   private inFlight: string | null = null;
   /**
@@ -472,11 +474,36 @@ class SyncEngine {
     };
   }
 
-  /** Manually trigger a sync flush. */
+  /** Manually trigger a sync flush. Callers that arrive mid-flush wait for it. */
   async flush(): Promise<void> {
-    if (this.isSyncing || !isOnline() || this.queue.length === 0) return;
+    if (this.flushChain) return this.flushChain;
+    if (!this.canFlush()) return;
+    this.flushChain = this.drainQueue().finally(() => {
+      this.flushChain = null;
+    });
+    return this.flushChain;
+  }
+
+  private canFlush(): boolean {
     // Nothing goes out until auth has said who holds the token.
-    if (!this.signedIn) return;
+    return isOnline() && this.queue.length > 0 && !!this.signedIn;
+  }
+
+  /**
+   * Send the queue, then anything enqueued while that send was on the wire.
+   * A load that only waited for the first batch used to read the server before
+   * a create made offline had landed, and the reloaded screen dropped it.
+   */
+  private async drainQueue(): Promise<void> {
+    do {
+      const attempted = new Set(this.queue.map((op) => op.id));
+      await this.runFlushBatch();
+      if (!this.queue.some((op) => !attempted.has(op.id))) return;
+    } while (this.canFlush());
+  }
+
+  private async runFlushBatch(): Promise<void> {
+    if (!this.canFlush() || this.isSyncing) return;
 
     this.isSyncing = true;
     this.status = "syncing";
@@ -565,11 +592,7 @@ class SyncEngine {
       this.remapListeners.forEach((l) => l(remap));
     }
 
-    // Writes enqueued mid-flush hit the `isSyncing` guard. Send them now rather
-    // than at the next 3-minute tick.
-    if (this.queue.some((q) => !batch.some((b) => b.id === q.id))) {
-      void this.flush();
-    }
+    // Writes enqueued mid-flush are sent by drainQueue before flush resolves.
   }
 
   /**
