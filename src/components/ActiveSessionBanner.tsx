@@ -30,15 +30,16 @@ export function ActiveSessionBanner() {
   if (!session) return null;
 
   const elapsed = elapsedSecondsFor(session, now);
-  const isDraft = session.isDraft || !task;
+  const isDraft = session.isDraft === true || session.state === "draft";
   const isPaused = session.state === "paused" || session.state === "finishing";
+  const taskTitle = task?.title ?? "Untitled task";
   const label = isDraft
     ? session.state === "finishing"
       ? "Draft session · Paused for review"
       : "Draft session · Not counted yet"
     : session.state === "finishing"
-      ? `${task.title} · Paused for review`
-      : `${task.title} · ${project?.name ?? "No project"} · ${session.billable ? "Billable" : "Internal"}`;
+      ? `${taskTitle} · Paused for review`
+      : `${taskTitle} · ${project?.name ?? "No project"} · ${session.billable ? "Billable" : "Internal"}`;
 
   return (
     <div

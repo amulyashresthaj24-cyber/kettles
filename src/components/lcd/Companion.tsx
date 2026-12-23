@@ -20,6 +20,7 @@ export function Companion() {
   const clockOnPage = pathname === "/timer" || pathname === "/dashboard";
   const session = useApp((s) => (s.activeSessionId ? s.sessions.find((x) => x.id === s.activeSessionId) : undefined));
   const title = useApp((s) => (session ? s.tasks.find((t) => t.id === session.taskId)?.title : undefined));
+  const sessionLabel = session?.isDraft || session?.state === "draft" ? "Draft session" : (title ?? "Untitled task");
   const hasCat = useApp((s) => resolvePetMascot(true, s.preferences) === "cat");
   const pause = useApp((s) => s.pauseSession);
   const resume = useApp((s) => s.resumeSession);
@@ -49,8 +50,8 @@ export function Companion() {
     <div className="lcd-companion">
       {cat}
       <div className="lcd-hob lcd-companion-body">
-        <Link href="/timer" aria-label={`${title ?? "Draft session"}, open timer`}>
-          <p>{title ?? "Draft session"}</p>
+        <Link href="/timer" aria-label={`${sessionLabel}, open timer`}>
+          <p>{sessionLabel}</p>
           <Digits value={formatHMS(elapsedSecondsFor(session, now))} />
         </Link>
         <div>

@@ -518,7 +518,9 @@ export default function Dashboard() {
           weekEarningsCents={weekEarnings}
           active={activeSession ? {
             session: activeSession,
-            title: activeTask?.title ?? "Draft session",
+            title: activeSession.isDraft || activeSession.state === "draft"
+              ? "Draft session"
+              : (activeTask?.title ?? "Untitled task"),
             detail: activeProject?.name ?? "No project",
           } : null}
           ledger={invoiceLedger}
@@ -597,7 +599,7 @@ export default function Dashboard() {
         <BudgetAlerts />
 
         {/* Active session banner */}
-        {activeSession && activeTask && (
+        {activeSession && (
           <div
             className={cn(ui.banner, "flex flex-col items-start gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5")}
           >
@@ -608,7 +610,9 @@ export default function Dashboard() {
               </span>
               <div className="flex flex-col gap-0.5">
                 <span className="max-w-full truncate text-[13px] font-semibold text-text-primary sm:max-w-[320px]">
-                  {activeTask.title}
+                  {activeSession.isDraft || activeSession.state === "draft"
+                    ? "Draft session"
+                    : (activeTask?.title ?? "Untitled task")}
                 </span>
                 {activeProject && (
                   <span className="text-[12px] text-text-muted">

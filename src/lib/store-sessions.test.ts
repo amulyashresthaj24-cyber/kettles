@@ -693,6 +693,20 @@ describe("writeEntity", () => {
     );
   });
 
+  it("keeps a running timer classified after its task is deleted", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().deleteTask(TASK_ID);
+    const session = useApp.getState().sessions.find((row) => row.id === REMOTE_ID);
+    expect(session).toEqual(expect.objectContaining({ taskId: "", isDraft: false, state: "running" }));
+
+    apiCalls = [];
+    await useApp.getState().finishSession();
+    await useApp.getState().confirmSession();
+    expect(apiCalls.some((call) => call.method === "update")).toBe(true);
+    expect(useApp.getState().sessions.find((row) => row.id === REMOTE_ID)?.state).toBe("confirmed");
+  });
+
   it("cancels the queued create when an offline task is deleted online", async () => {
     online = false;
     const task = await useApp.getState().addTask({ title: "Draft", projectId: PROJECT_ID } as never);

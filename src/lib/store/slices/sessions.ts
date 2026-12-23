@@ -553,9 +553,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       activeSessionId: null,
       error: null,
     });
-    // Unclassified drafts stay on this device until they have a task. A task
-    // with no project is still real work and has to reach the server.
-    if (!normalized.taskId) {
+    // Unclassified drafts stay on this device until they have a task. A
+    // classified session whose task was deleted still has to close on the server.
+    if (normalized.isDraft || normalized.state === "draft") {
       if (get().preferences?.gameModeEnabled) {
         void get().awardSessionConfirmation(updated, false);
       }

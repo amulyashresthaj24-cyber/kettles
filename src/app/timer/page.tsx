@@ -284,7 +284,9 @@ export default function TimerPage() {
     : Number(estimateMin || activeTask?.estimateMinutes || 0) * 60;
   const isFinishing = session?.state === "finishing";
   const isPaused = session?.state === "paused";
-  const isDraft = !!session?.isDraft || !session?.taskId;
+  // A deleted task clears `taskId` on a session that was already classified.
+  // Those hours stay a normal log; only an unclassified draft has no task yet.
+  const isDraft = !!session && (session.isDraft === true || session.state === "draft");
   const noteCount = session?.notes?.length ?? 0;
   const draftSessions = useMemo(
     () => sessions.filter((item) => item.state === "draft"),

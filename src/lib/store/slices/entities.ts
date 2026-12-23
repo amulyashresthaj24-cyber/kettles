@@ -191,7 +191,9 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
         };
         if (taskGone) {
           next.taskId = "";
-          if ((next.state ?? "confirmed") === "confirmed") next.isDraft = false;
+          // Confirmed hours, and a timer that was already running on this task,
+          // stay classified. Only a draft is still waiting for a task.
+          if ((next.state ?? "confirmed") !== "draft") next.isDraft = false;
         }
         // The billed-through cutoff lived on the project. Copy it onto hours
         // that were already closed, or deleting the project puts them back
@@ -307,7 +309,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
       sessions: get().sessions.map((session) => {
         if (session.taskId !== id) return session;
         const next = { ...session, taskId: "", updatedAt: Date.now() };
-        if ((next.state ?? "confirmed") === "confirmed") next.isDraft = false;
+        if ((next.state ?? "confirmed") !== "draft") next.isDraft = false;
         return next;
       }),
       selectedTaskId: get().selectedTaskId === id ? null : get().selectedTaskId,
