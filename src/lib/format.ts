@@ -1,3 +1,15 @@
+/**
+ * Note timestamps are elapsed seconds from the session start.
+ * Manual time entries used to store the wall-clock start instead, which
+ * `formatHMS` then printed as a multi-day clock. Epoch milliseconds are
+ * larger than any plausible elapsed second count, so those rows still
+ * render as the offset from `startedAt`.
+ */
+export function noteElapsedSeconds(timestamp: number, startedAt: number): number {
+  if (timestamp >= 1e11) return Math.max(0, Math.round((timestamp - startedAt) / 1000));
+  return timestamp;
+}
+
 export function formatHMS(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
   const h = Math.floor(s / 3600);

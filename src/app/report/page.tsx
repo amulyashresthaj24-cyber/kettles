@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   CheckCircle,
@@ -22,7 +23,7 @@ import { useNotification } from "@/components/ui/notification";
 import { cn } from "@/lib/utils";
 import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
-import { getMonthRange, getWeekRange, getYearRange } from "@/lib/report-dates";
+import { getMonthRange, getWeekRange, getYearRange, rangeDayCount } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
 import { buildReportData, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
@@ -40,10 +41,6 @@ import { AddTimeLogDialog } from "@/components/report/AddTimeLogDialog";
 import { getProjectColor } from "@/lib/constants";
 import { HATCH, INK, PatternSwatch } from "@/components/report/charts/chart-theme";
 import { useAnalog } from "@/lib/use-analog";
-import { TimeSeriesChart } from "@/components/report/charts/TimeSeriesChart";
-import { DistributionDonut } from "@/components/report/charts/DistributionDonut";
-import { HourOfDayChart } from "@/components/report/charts/HourOfDayChart";
-import { WeekdayChart } from "@/components/report/charts/WeekdayChart";
 import { AppUsageCard } from "@/components/report/AppUsageCard";
 import { isDesktop, getAppUsageSummary } from "@/lib/desktop";
 import {
@@ -54,6 +51,23 @@ import {
 import { getPublicShareOrigin } from "@/lib/supabase";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 
+const TimeSeriesChart = dynamic(
+  () => import("@/components/report/charts/TimeSeriesChart").then((mod) => mod.TimeSeriesChart),
+  { ssr: false }
+);
+const DistributionDonut = dynamic(
+  () => import("@/components/report/charts/DistributionDonut").then((mod) => mod.DistributionDonut),
+  { ssr: false }
+);
+const HourOfDayChart = dynamic(
+  () => import("@/components/report/charts/HourOfDayChart").then((mod) => mod.HourOfDayChart),
+  { ssr: false }
+);
+const WeekdayChart = dynamic(
+  () => import("@/components/report/charts/WeekdayChart").then((mod) => mod.WeekdayChart),
+  { ssr: false }
+);
+
 type ReportTab = "overview" | "projects" | "tags" | "logs";
 
 const TABS: { id: ReportTab; label: string }[] = [
@@ -62,8 +76,6 @@ const TABS: { id: ReportTab; label: string }[] = [
   { id: "tags", label: "Tags & Productivity" },
   { id: "logs", label: "Time Logs" },
 ];
-
-const DAY_MS = 86_400_000;
 
 export default function ReportPage() {
   const analog = useAnalog();
@@ -76,7 +88,6 @@ export default function ReportPage() {
     (s) => s.preferences?.weeklyTargetHours ?? DEFAULT_WEEKLY_TARGET_HOURS
   );
   const appUsageTrackingEnabled = useApp((s) => s.preferences?.appUsageTrackingEnabled === true);
-  const activeSessionId = useApp((s) => s.activeSessionId);
   const { notify } = useNotification();
 
   const [activeTab, setActiveTab] = useState<ReportTab>("overview");
@@ -196,14 +207,17 @@ export default function ReportPage() {
     };
   }, [desktopAvailable, range, activeTab]);
 
+  const liveSessionId = useApp((s) => {
+    if (!s.activeSessionId) return null;
+    const live = s.sessions.find((session) => session.id === s.activeSessionId);
+    return live && live.state === "running" && !live.paused ? live.id : null;
+  });
+
   const appUsageSlices = useMemo(() => {
     const allowed = new Set(data.rows.map((r) => r.session.id));
-    const live = sessions.find((s) => s.id === activeSessionId);
-    if (live && live.state === "running" && !live.paused) {
-      allowed.add(live.id);
-    }
+    if (liveSessionId) allowed.add(liveSessionId);
     return aggregateAppUsage(filterSpansBySessionIds(appSpans, allowed));
-  }, [appSpans, data.rows, sessions, activeSessionId]);
+  }, [appSpans, data.rows, liveSessionId]);
 
   const tagOptions = useMemo(
     () => Array.from(new Set(tasks.flatMap((t) => t.tags ?? []))).sort(),
@@ -213,10 +227,7 @@ export default function ReportPage() {
   const totals = data.totals;
 
   // Utilization: tracked time vs the weekly target scaled to the period length.
-  const weeksInRange = Math.max(
-    1 / 7,
-    (range.end.getTime() - range.start.getTime()) / (7 * DAY_MS)
-  );
+  const weeksInRange = Math.max(1 / 7, rangeDayCount(range) / 7);
   const targetSeconds = weeklyTargetHours * 3600 * weeksInRange;
   const utilizationPct = targetSeconds > 0 ? (totals.totalSeconds / targetSeconds) * 100 : 0;
 

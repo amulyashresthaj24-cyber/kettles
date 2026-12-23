@@ -4,11 +4,18 @@
 
 import type { Client, Project, Session, Task, TaskStatus } from "@/lib/types";
 import type { DateRange } from "@/lib/report-dates";
-import { eachDayOf } from "@/lib/report-dates";
+import {
+  calendarDayKey,
+  calendarDayLabel,
+  calendarParts,
+  eachDayOf,
+  eachZonedDay,
+  rangeDayCount,
+} from "@/lib/report-dates";
 import { earningsCents, resolveHourlyRate, type RateSource } from "@/lib/rates";
 import { hasTruthfulTimeline } from "@/lib/session-timeline";
 import { agentNamesIn, agentSecondsIn } from "@/lib/agent-runs";
-import { isTimestampBilled, type BilledFilter } from "@/lib/billed";
+import { sessionInvoiceBilled, type BilledFilter } from "@/lib/billed";
 import { isDisplayableLogoUrl } from "@/lib/project-logo";
 
 // ─── Inputs ──────────────────────────────────────────────────────────────────
@@ -31,6 +38,8 @@ export interface ReportFilters {
   billable: BillableFilter;
   /** Owner-only. Absent or `"all"` leaves billed and unbilled rows in. */
   billed?: BilledFilter;
+  /** Shared reports bucket days in the owner's zone, not the viewer's. */
+  timeZone?: string;
 }
 
 export function isReportableSession(s: Session): boolean {
@@ -152,7 +161,7 @@ export function selectSessions(src: ReportSource, filters: ReportFilters): Enric
     if (filters.billable === "billable" && !billable) continue;
     if (filters.billable === "non-billable" && billable) continue;
 
-    const billed = isTimestampBilled(endedAt, project?.billedThrough);
+    const billed = sessionInvoiceBilled(s, project?.billedThrough);
     if (filters.billed === "billed" && !billed) continue;
     if (filters.billed === "unbilled" && billed) continue;
 
@@ -215,7 +224,7 @@ export interface ReportTotals {
   missingRateProjects: { id: string; name: string }[];
 }
 
-export function computeTotals(rows: EnrichedSession[]): ReportTotals {
+export function computeTotals(rows: EnrichedSession[], timeZone?: string): ReportTotals {
   let totalSeconds = 0;
   let billableSeconds = 0;
   let earningsCents = 0;
@@ -234,7 +243,7 @@ export function computeTotals(rows: EnrichedSession[]): ReportTotals {
     earningsCents += r.earningsCents;
     agentSeconds += r.agentSeconds;
     if (r.agentSeconds > 0) agentSessionCount += 1;
-    days.add(new Date(r.endedAt).toDateString());
+    days.add(calendarDayKey(r.endedAt, timeZone));
     if (r.task?.status === "done") doneTasks.add(r.task.id);
     if (!r.billed) {
       unbilledSeconds += r.seconds;
@@ -536,17 +545,15 @@ function addToBucket(b: TimeBucket, r: EnrichedSession): void {
 }
 
 /** Zero-filled bucket per day in the range; sessions land on their endedAt day. */
-export function bucketByDay(rows: EnrichedSession[], range: DateRange): TimeBucket[] {
-  const days = eachDayOf(range);
-  const buckets = days.map((d) =>
-    emptyBucket(
-      d.toDateString(),
-      d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
-    )
-  );
+export function bucketByDay(rows: EnrichedSession[], range: DateRange, timeZone?: string): TimeBucket[] {
+  const buckets = timeZone
+    ? eachZonedDay(range, timeZone).map((noon) =>
+        emptyBucket(calendarDayKey(noon, "UTC"), calendarDayLabel(noon, "UTC"))
+      )
+    : eachDayOf(range).map((d) => emptyBucket(d.toDateString(), calendarDayLabel(d.getTime())));
   const byKey = new Map(buckets.map((b) => [b.key, b]));
   for (const r of rows) {
-    const b = byKey.get(new Date(r.endedAt).toDateString());
+    const b = byKey.get(calendarDayKey(r.endedAt, timeZone));
     if (b) addToBucket(b, r);
   }
   return buckets;
@@ -555,20 +562,38 @@ export function bucketByDay(rows: EnrichedSession[], range: DateRange): TimeBuck
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Zero-filled bucket per calendar month intersecting the range. */
-export function bucketByMonth(rows: EnrichedSession[], range: DateRange): TimeBucket[] {
+export function bucketByMonth(rows: EnrichedSession[], range: DateRange, timeZone?: string): TimeBucket[] {
   const buckets: TimeBucket[] = [];
   const byKey = new Map<string, TimeBucket>();
-  const cursor = new Date(range.start.getFullYear(), range.start.getMonth(), 1);
-  while (cursor.getTime() <= range.end.getTime()) {
-    const key = `${cursor.getFullYear()}-${cursor.getMonth()}`;
-    const b = emptyBucket(key, MONTH_LABELS[cursor.getMonth()]);
-    buckets.push(b);
-    byKey.set(key, b);
-    cursor.setMonth(cursor.getMonth() + 1);
+  if (timeZone) {
+    const start = calendarParts(range.start.getTime(), timeZone);
+    const end = calendarParts(range.end.getTime(), timeZone);
+    let year = start.year;
+    let month = start.month;
+    while (year < end.year || (year === end.year && month <= end.month)) {
+      const key = `${year}-${month - 1}`;
+      const bucket = emptyBucket(key, MONTH_LABELS[month - 1]);
+      buckets.push(bucket);
+      byKey.set(key, bucket);
+      month += 1;
+      if (month > 12) {
+        month = 1;
+        year += 1;
+      }
+    }
+  } else {
+    const cursor = new Date(range.start.getFullYear(), range.start.getMonth(), 1);
+    while (cursor.getTime() <= range.end.getTime()) {
+      const key = `${cursor.getFullYear()}-${cursor.getMonth()}`;
+      const b = emptyBucket(key, MONTH_LABELS[cursor.getMonth()]);
+      buckets.push(b);
+      byKey.set(key, b);
+      cursor.setMonth(cursor.getMonth() + 1);
+    }
   }
   for (const r of rows) {
-    const d = new Date(r.endedAt);
-    const b = byKey.get(`${d.getFullYear()}-${d.getMonth()}`);
+    const parts = calendarParts(r.endedAt, timeZone);
+    const b = byKey.get(`${parts.year}-${parts.month - 1}`);
     if (b) addToBucket(b, r);
   }
   return buckets;
@@ -577,24 +602,24 @@ export function bucketByMonth(rows: EnrichedSession[], range: DateRange): TimeBu
 export const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** Monday-first weekday buckets. Weekend = indices 5 (Sat) and 6 (Sun). */
-export function bucketByWeekday(rows: EnrichedSession[]): TimeBucket[] {
+export function bucketByWeekday(rows: EnrichedSession[], timeZone?: string): TimeBucket[] {
   const buckets = WEEKDAY_LABELS.map((l, i) => emptyBucket(String(i), l));
   for (const r of rows) {
-    const idx = (new Date(r.endedAt).getDay() + 6) % 7; // Sun(0)→6, Mon(1)→0
+    const idx = (calendarParts(r.endedAt, timeZone).weekday + 6) % 7; // Sun(0)→6, Mon(1)→0
     addToBucket(buckets[idx], r);
   }
   return buckets;
 }
 
 /** 24 hour-of-day buckets; a session's full duration is attributed to its start hour. */
-export function bucketByHourOfDay(rows: EnrichedSession[]): TimeBucket[] {
+export function bucketByHourOfDay(rows: EnrichedSession[], timeZone?: string): TimeBucket[] {
   const buckets = Array.from({ length: 24 }, (_, h) => {
     const hour12 = h % 12 === 0 ? 12 : h % 12;
     const suffix = h < 12 ? "am" : "pm";
     return emptyBucket(String(h), `${hour12}${suffix}`);
   });
   for (const r of rows) {
-    addToBucket(buckets[new Date(r.startedAt).getHours()], r);
+    addToBucket(buckets[calendarParts(r.startedAt, timeZone).hour], r);
   }
   return buckets;
 }
@@ -682,25 +707,23 @@ export function buildReportData(
   timeLogSort: TimeLogSort = "date_desc"
 ): ReportData {
   const rows = selectSessions(src, filters);
-  const spanDays = Math.round(
-    (filters.range.end.getTime() - filters.range.start.getTime()) / 86_400_000
-  );
+  const spanDays = rangeDayCount(filters.range, filters.timeZone);
   const seriesUnit: "day" | "month" = spanDays > MAX_DAY_BUCKETS ? "month" : "day";
 
   return {
     filters,
     rows,
-    totals: computeTotals(rows),
+    totals: computeTotals(rows, filters.timeZone),
     projects: rollupByProject(rows),
     clients: rollupByClient(rows),
     tags: rollupByTag(rows),
     series:
       seriesUnit === "month"
-        ? bucketByMonth(rows, filters.range)
-        : bucketByDay(rows, filters.range),
+        ? bucketByMonth(rows, filters.range, filters.timeZone)
+        : bucketByDay(rows, filters.range, filters.timeZone),
     seriesUnit,
-    weekday: bucketByWeekday(rows),
-    hourOfDay: bucketByHourOfDay(rows),
+    weekday: bucketByWeekday(rows, filters.timeZone),
+    hourOfDay: bucketByHourOfDay(rows, filters.timeZone),
     timeLog: buildTimeLog(rows, timeLogSort),
   };
 }

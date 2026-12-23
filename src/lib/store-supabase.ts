@@ -20,7 +20,7 @@ import { createDeferredStorage } from "./persist-storage";
 import { getSyncEngine } from "./sync-engine";
 import { onConnectionChange } from "./desktop";
 import { DEFAULT_PREFERENCES } from "./store/defaults";
-import { freezeStaleRunning, normalizeSession, remapStoreIds, repairStaleResumedAt } from "./store/model";
+import { freezeStaleRunning, normalizeSession, remapStoreIds, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt } from "./store/model";
 import type { PersistedState, State } from "./store/types";
 import { createCalendarSlice } from "./store/slices/calendar";
 import { createCharacterSlice } from "./store/slices/character";
@@ -29,6 +29,7 @@ import { createLoadingSlice } from "./store/slices/loading";
 import { createPreferencesSlice } from "./store/slices/preferences";
 import { createSessionsSlice } from "./store/slices/sessions";
 import { createSharesSlice } from "./store/slices/shares";
+import { bindSessionAckStore } from "./store/writes";
 
 export { DEFAULT_PREFERENCES } from "./store/defaults";
 export { remapStoreIds, repairStaleResumedAt } from "./store/model";
@@ -109,10 +110,13 @@ persist((set, get) => ({
     character: state.character,
     customRewards: state.customRewards,
     characterAwardedKeys: state.characterAwardedKeys,
+    // Daily caps count this ledger. Without it a reload looks like a fresh day
+    // until the character read returns.
+    characterLedger: state.characterLedger,
   }),
   onRehydrateStorage: () => (state) => {
     if (!state) return;
-    const sessions = freezeStaleRunning(repairStaleResumedAt(state.sessions));
+    const sessions = freezeStaleRunning(repairClassifiedTimers(reopenEndedTimers(repairStaleResumedAt(state.sessions))));
     state.sessions = sessions;
     const active = sessions.find((s) => s.id === state.activeSessionId);
     if (!active || normalizeSession(active).state === "confirmed") {
@@ -127,12 +131,22 @@ persist((set, get) => ({
 })
 );
 
+bindSessionAckStore(
+  (patch) => useApp.setState(patch),
+  () => useApp.getState()
+);
+
 // The sync engine rewrites its own queue when a replayed create gets a server
 // id; the store's copies have to follow. Browser only: the static export
 // prerenders this module in Node, where there is no queue.
 if (typeof window !== "undefined") {
   getSyncEngine().subscribeIdRemaps((remap) => {
     useApp.setState((state) => remapStoreIds(state, remap));
+    if (remap.entity === "tasks" || remap.entity === "sessions") {
+      void useApp.getState().retryCharacterAward(
+        remap.entity === "tasks" ? `task:${remap.remoteId}` : `session:${remap.remoteId}`
+      );
+    }
   });
 
   // A workspace that never loaded (started offline, or the server was down)

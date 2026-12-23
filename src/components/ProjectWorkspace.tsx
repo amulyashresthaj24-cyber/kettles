@@ -78,7 +78,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
   const [isDeleting, setIsDeleting] = useState(false);
   const menuAnchorRef = useRef<HTMLButtonElement>(null);
 
-  const projectTasks = useMemo(() => tasks.filter((t) => !t.archived), [tasks]);
+  const projectTasks = useMemo(() => tasks.filter((t) => !t.archived && !t.deletedAt), [tasks]);
   const client = useMemo(
     () => clients.find((c) => !!project.clientId && c.id === project.clientId),
     [clients, project.clientId]
@@ -358,8 +358,12 @@ function ProjectOverview({
   onUpdateProject: (id: string, patch: Partial<Omit<Project, "id">>) => Promise<void>;
 }) {
   const sessions = useApp((s) => s.sessions);
-  const confirmedSessions = sessions.filter(
-    (session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed"
+  const confirmedSessions = useMemo(
+    () =>
+      sessions.filter(
+        (session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed"
+      ),
+    [sessions, project.id]
   );
   const summary = summarizeProjectBilled(confirmedSessions, project, client);
   const trackedSeconds = summary.billedSeconds + summary.unbilledSeconds;
@@ -527,8 +531,12 @@ function ProjectSettings({
   onUpdateProject: (id: string, patch: Partial<Omit<Project, "id">>) => Promise<void>;
 }) {
   const sessions = useApp((s) => s.sessions);
-  const confirmedSessions = sessions.filter(
-    (session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed"
+  const confirmedSessions = useMemo(
+    () =>
+      sessions.filter(
+        (session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed"
+      ),
+    [sessions, project.id]
   );
   const [newTag, setNewTag] = useState("");
   const visibleTags = (project.tags ?? []).filter((tag) => tag !== "public");

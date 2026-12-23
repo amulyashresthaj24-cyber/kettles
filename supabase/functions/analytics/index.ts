@@ -1,7 +1,21 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { getSupabaseClient } from '../_shared/supabase.ts';
 import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
-import { rateDollars, publicErrorMessage } from '../_shared/validators.ts';
+import { formatEntityResponse, rateDollars, publicErrorMessage } from '../_shared/validators.ts';
+import { fetchAllPages } from '../_shared/paging.ts';
+import { sessionEndedSinceOr } from '../_shared/session-end-window.ts';
+
+/** Column `ended_at` can drift from JSONB. Fetch a padded window, then refilter. */
+const SESSION_END_PAD_MS = 14 * 24 * 60 * 60 * 1000;
+
+type SessionRow = {
+  duration_seconds: number | null;
+  billable: boolean | null;
+  project_id: string | null;
+  started_at: string;
+  ended_at: string | null;
+  data?: { state?: string; endedAt?: number | string } | null;
+};
 
 /**
  * Project ID -> effective hourly rate in dollars. Mirrors the client pipeline
@@ -11,14 +25,14 @@ async function loadProjectRates(
   supabase: any,
   userId: string
 ): Promise<Map<string, number>> {
-  const [{ data: projects, error: projectsError }, { data: clients, error: clientsError }] =
-    await Promise.all([
-      supabase.from('projects').select('*').eq('user_id', userId),
-      supabase.from('clients').select('*').eq('user_id', userId),
-    ]);
-
-  if (projectsError) throw projectsError;
-  if (clientsError) throw clientsError;
+  const [projects, clients] = await Promise.all([
+    fetchAllPages((from, to) =>
+      supabase.from('projects').select('*').eq('user_id', userId).order('id', { ascending: true }).range(from, to)
+    ),
+    fetchAllPages((from, to) =>
+      supabase.from('clients').select('*').eq('user_id', userId).order('id', { ascending: true }).range(from, to)
+    ),
+  ]);
 
   const clientRates = new Map<string, number>();
   (clients || []).forEach((c: any) => {
@@ -38,6 +52,75 @@ async function loadProjectRates(
 function earningsCents(seconds: number, dollarsPerHour: number): number {
   if (!(dollarsPerHour > 0) || !(seconds > 0)) return 0;
   return Math.round(dollarsPerHour * 100 * (seconds / 3600));
+}
+
+function sessionSeconds(row: SessionRow): number {
+  const repaired = formatEntityResponse(row)?.durationSeconds;
+  if (typeof repaired === 'number' && Number.isFinite(repaired)) return Math.max(0, repaired);
+  return row.duration_seconds || 0;
+}
+
+function endedAtIso(row: SessionRow): string | null {
+  const repaired = formatEntityResponse(row)?.endedAt;
+  if (typeof repaired === 'number' && Number.isFinite(repaired)) {
+    return new Date(repaired).toISOString();
+  }
+  if (row.ended_at) return row.ended_at;
+  const ended = row.data && typeof row.data === 'object' ? (row.data as { endedAt?: unknown }).endedAt : undefined;
+  if (typeof ended === 'number' && Number.isFinite(ended)) return new Date(ended).toISOString();
+  if (typeof ended === 'string' && ended) {
+    const ms = Date.parse(ended);
+    if (!Number.isNaN(ms)) return new Date(ms).toISOString();
+  }
+  return null;
+}
+
+/** Confirmed, finished sessions only — same rule as the report and invoices. */
+function isConfirmedRow(row: SessionRow): boolean {
+  if (!endedAtIso(row)) return false;
+  const state = row.data && typeof row.data === 'object' ? row.data.state : undefined;
+  return state == null || state === 'confirmed';
+}
+
+function utcDayStart(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
+/** Monday 00:00 UTC of the ISO week containing `day`. */
+function utcMondayStart(day: Date): Date {
+  const start = new Date(day);
+  const dow = start.getUTCDay();
+  const offset = dow === 0 ? -6 : 1 - dow;
+  start.setUTCDate(start.getUTCDate() + offset);
+  return start;
+}
+
+async function loadSessions(
+  supabase: any,
+  userId: string,
+  columns: string,
+  endedSince?: string
+): Promise<SessionRow[]> {
+  return fetchAllPages((from, to) => {
+    let query = supabase
+      .from('sessions')
+      .select(columns)
+      .eq('user_id', userId);
+    // Include rows whose ended_at column is empty: older writes kept the end
+    // only in JSONB, and a column filter would drop those hours. Pad the
+    // window so a stale column can still be repaired from JSONB afterwards.
+    // Also match the JSONB end itself: a later JSONB edit can leave the
+    // column more than the pad behind the hours the owner report shows.
+    if (endedSince) {
+      const paddedMs = new Date(endedSince).getTime() - SESSION_END_PAD_MS;
+      const padded = new Date(paddedMs).toISOString();
+      query = query.or(sessionEndedSinceOr(padded, paddedMs));
+    }
+    return query
+      .order('ended_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to);
+  });
 }
 
 serve(withCors(async (req) => {
@@ -60,82 +143,81 @@ serve(withCors(async (req) => {
   try {
     switch (type) {
       case 'dashboard': {
-        // Get today's stats
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        const today = utcDayStart();
         const todayISO = today.toISOString();
-        
-        const { data: todaySessions, error: todayError } = await supabase
-          .from('sessions')
-          .select('duration_seconds, billable')
-          .eq('user_id', user.id)
-          .gte('started_at', todayISO);
-        
-        if (todayError) throw todayError;
+        const weekStartISO = utcMondayStart(today).toISOString();
 
-        // Get week stats
-        const weekStart = new Date(today);
-        weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-        const weekStartISO = weekStart.toISOString();
-        
-        const { data: weekSessions, error: weekError } = await supabase
-          .from('sessions')
-          .select('duration_seconds, billable, project_id')
-          .eq('user_id', user.id)
-          .gte('started_at', weekStartISO);
-        
-        if (weekError) throw weekError;
+        const [todaySessionsRaw, weekSessionsRaw, tasks] = await Promise.all([
+          loadSessions(
+            supabase,
+            user.id,
+            'started_at, duration_seconds, billable, ended_at, data',
+            todayISO
+          ),
+          loadSessions(
+            supabase,
+            user.id,
+            'started_at, duration_seconds, billable, project_id, ended_at, data',
+            weekStartISO
+          ),
+          fetchAllPages((from, to) =>
+            supabase
+              .from('tasks')
+              .select('data')
+              .eq('user_id', user.id)
+              .order('id', { ascending: true })
+              .range(from, to)
+          ),
+        ]);
 
-        // Get task stats
-        const { data: tasks, error: tasksError } = await supabase
-          .from('tasks')
-          .select('data')
-          .eq('user_id', user.id);
-        
-        if (tasksError) throw tasksError;
+        const todaySessions = todaySessionsRaw.filter(
+          (row) => isConfirmedRow(row) && (endedAtIso(row) ?? '') >= todayISO
+        );
+        const weekSessions = weekSessionsRaw.filter(
+          (row) => isConfirmedRow(row) && (endedAtIso(row) ?? '') >= weekStartISO
+        );
 
-        // Calculate stats
-        const todayTracked = todaySessions?.reduce((acc, s) => acc + (s.duration_seconds || 0), 0) || 0;
-        const weekTracked = weekSessions?.reduce((acc, s) => acc + (s.duration_seconds || 0), 0) || 0;
+        const todayTracked = todaySessions.reduce((acc, s) => acc + sessionSeconds(s), 0);
+        const weekTracked = weekSessions.reduce((acc, s) => acc + sessionSeconds(s), 0);
         
         const weekBillableSeconds = weekSessions
-          ?.filter(s => s.billable)
-          .reduce((acc, s) => acc + (s.duration_seconds || 0), 0) || 0;
+          .filter(s => s.billable)
+          .reduce((acc, s) => acc + sessionSeconds(s), 0);
 
         const taskStats = {
           total: tasks?.length || 0,
-          completed: tasks?.filter(t => t.data?.status === 'done').length || 0,
-          inProgress: tasks?.filter(t => t.data?.status === 'doing' || t.data?.status === 'in_progress').length || 0,
-          todo: tasks?.filter(t => t.data?.status === 'todo').length || 0,
+          completed: tasks?.filter((t: any) => t.data?.status === 'done').length || 0,
+          inProgress: tasks?.filter((t: any) => t.data?.status === 'doing' || t.data?.status === 'in_progress').length || 0,
+          todo: tasks?.filter((t: any) => t.data?.status === 'todo').length || 0,
         };
 
         const projectRates = await loadProjectRates(supabase, user.id);
 
         const weekBillableCents = weekSessions
-          ?.filter(s => s.billable)
+          .filter(s => s.billable)
           .reduce((acc, s) => {
             const rate = s.project_id ? projectRates.get(s.project_id) ?? 0 : 0;
-            return acc + earningsCents(s.duration_seconds || 0, rate);
-          }, 0) || 0;
+            return acc + earningsCents(sessionSeconds(s), rate);
+          }, 0);
 
         return new Response(JSON.stringify({
           todayTracked: {
             seconds: todayTracked,
             minutes: Math.floor(todayTracked / 60),
             hours: (todayTracked / 3600).toFixed(1),
-            sessions: todaySessions?.length || 0,
+            sessions: todaySessions.length,
           },
           weekTracked: {
             seconds: weekTracked,
             minutes: Math.floor(weekTracked / 60),
             hours: (weekTracked / 3600).toFixed(1),
-            sessions: weekSessions?.length || 0,
+            sessions: weekSessions.length,
           },
           weekBillable: {
             seconds: weekBillableSeconds,
             minutes: Math.floor(weekBillableSeconds / 60),
             hours: (weekBillableSeconds / 3600).toFixed(1),
-            sessions: weekSessions?.filter(s => s.billable).length || 0,
+            sessions: weekSessions.filter(s => s.billable).length,
             cents: weekBillableCents,
             dollars: (weekBillableCents / 100).toFixed(2),
           },
@@ -151,18 +233,15 @@ serve(withCors(async (req) => {
       }
 
       case 'projects': {
-        const { data: sessions, error } = await supabase
-          .from('sessions')
-          .select('project_id, duration_seconds, billable, started_at')
-          .eq('user_id', user.id)
-          .order('started_at', { ascending: false });
-        
-        if (error) throw error;
+        const sessions = (await loadSessions(
+          supabase,
+          user.id,
+          'project_id, duration_seconds, billable, started_at, ended_at, data'
+        )).filter(isConfirmedRow);
 
         const rates = await loadProjectRates(supabase, user.id);
 
-        // Group by project
-        const projectStats = sessions?.reduce((acc, s) => {
+        const projectStats = sessions.reduce((acc, s) => {
           const pid = s.project_id || 'unassigned';
           if (!acc[pid]) {
             acc[pid] = { 
@@ -174,10 +253,10 @@ serve(withCors(async (req) => {
               lastSession: s.started_at 
             };
           }
-          acc[pid].totalSeconds += s.duration_seconds || 0;
+          acc[pid].totalSeconds += sessionSeconds(s);
           if (s.billable) {
-            acc[pid].billableSeconds += s.duration_seconds || 0;
-            acc[pid].earningsCents += earningsCents(s.duration_seconds || 0, acc[pid].hourlyRate);
+            acc[pid].billableSeconds += sessionSeconds(s);
+            acc[pid].earningsCents += earningsCents(sessionSeconds(s), acc[pid].hourlyRate);
           }
           acc[pid].sessions++;
           if (s.started_at > acc[pid].lastSession) {
@@ -192,27 +271,33 @@ serve(withCors(async (req) => {
       }
 
       case 'time-distribution': {
-        const days = parseInt(url.searchParams.get('days') || '30');
+        const days = Number(url.searchParams.get('days') || '30');
+        if (!Number.isInteger(days) || days < 1 || days > 366) {
+          return new Response(JSON.stringify({ error: 'days must be an integer from 1 to 366' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
         const startDate = new Date();
-        startDate.setDate(startDate.getDate() - days);
+        startDate.setUTCDate(startDate.getUTCDate() - days);
         
-        const { data: sessions, error } = await supabase
-          .from('sessions')
-          .select('started_at, duration_seconds, billable')
-          .eq('user_id', user.id)
-          .gte('started_at', startDate.toISOString())
-          .order('started_at', { ascending: true });
-        
-        if (error) throw error;
+        const sessions = (await loadSessions(
+          supabase,
+          user.id,
+          'started_at, ended_at, duration_seconds, billable, data',
+          startDate.toISOString()
+        )).filter(
+          (row) => isConfirmedRow(row) && (endedAtIso(row) ?? '') >= startDate.toISOString()
+        );
 
-        // Group by date
-        const dailyStats = sessions?.reduce((acc, s) => {
-          const date = s.started_at.split('T')[0];
+        const dailyStats = sessions.reduce((acc, s) => {
+          const stamp = endedAtIso(s) || s.started_at;
+          const date = stamp.split('T')[0];
           if (!acc[date]) {
             acc[date] = { total: 0, billable: 0, sessions: 0 };
           }
-          acc[date].total += s.duration_seconds || 0;
-          if (s.billable) acc[date].billable += s.duration_seconds || 0;
+          acc[date].total += sessionSeconds(s);
+          if (s.billable) acc[date].billable += sessionSeconds(s);
           acc[date].sessions++;
           return acc;
         }, {} as Record<string, any>);

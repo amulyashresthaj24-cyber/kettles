@@ -151,8 +151,16 @@ class SyncEngine {
   private remapListeners: IdRemapListener[] = [];
   private syncTimer: ReturnType<typeof setInterval> | null = null;
   private isSyncing = false;
+  /** Shared by every caller that arrives while a flush is already sending. */
+  private flushChain: Promise<void> | null = null;
   /** Operation currently on the wire. Its payload is already sent, so nothing may fold into it. */
   private inFlight: string | null = null;
+  /**
+   * Update or delete sent directly by the store, already recorded in the queue
+   * so a reload can replay it. Flush must not send it a second time.
+   */
+  private directFlight: string | null = null;
+  private directPayload: string | null = null;
   /**
    * Server ids minted this run, keyed `entity:localId`. The store learns about a
    * remap only when the flush ends; until then it still holds the local id, and
@@ -207,17 +215,21 @@ class SyncEngine {
    * - `update` over a pending `create` → fold the patch into the create. The
    *   row does not exist remotely yet, so replaying it as an update would 404,
    *   burn five retries and get dropped, losing the entity entirely.
-   * - `update` over a pending `update` → keep only the newest.
+   * - `update` over a pending `update` → merge the patches. Session writes are
+   *   partial (`{ notes }`, then `{ billable }`); keeping only the newest
+   *   payload would drop the earlier fields on the next flush.
    * - `create` over anything → replace; a fresh create supersedes.
    * - `delete` over a pending `create` → cancel both; the server never saw it.
    */
-  enqueue(op: Omit<SyncOperation, "id" | "timestamp" | "retries">): void {
+  enqueue(op: Omit<SyncOperation, "id" | "timestamp" | "retries">, options?: { flush?: boolean }): void {
+    const flush = options?.flush !== false;
+    const held = (id: string) => id === this.inFlight || id === this.directFlight;
     const isSameEntity = (q: SyncOperation) =>
       q.entity === op.entity && q.entityId === op.entityId;
     const queuedCreate = this.queue.find((q) => isSameEntity(q) && q.action === "create");
     // A create already on the wire cannot absorb anything. The edit goes out as
     // its own operation, and the remap rewrites its id once the create lands.
-    const pendingCreate = queuedCreate && queuedCreate.id !== this.inFlight ? queuedCreate : undefined;
+    const pendingCreate = queuedCreate && !held(queuedCreate.id) ? queuedCreate : undefined;
 
     if (op.action === "update" && pendingCreate) {
       // Fold the patch in so the row lands complete in a single round trip.
@@ -226,7 +238,7 @@ class SyncEngine {
       this.queue = this.queue.filter((q) => !(isSameEntity(q) && q.action === "update"));
       this.saveQueue();
       this.notify();
-      if (isOnline()) this.flush();
+      if (flush && isOnline()) this.flush();
       return;
     }
 
@@ -238,13 +250,27 @@ class SyncEngine {
       return;
     }
 
+    if (op.action === "update") {
+      const pendingUpdate = this.queue.find(
+        (q) => isSameEntity(q) && q.action === "update" && !held(q.id)
+      );
+      if (pendingUpdate) {
+        pendingUpdate.payload = { ...pendingUpdate.payload, ...op.payload };
+        pendingUpdate.timestamp = Date.now();
+        this.saveQueue();
+        this.notify();
+        if (flush && isOnline()) this.flush();
+        return;
+      }
+    }
+
     // Keep only the latest create/update per entity so older queued edits
     // cannot overwrite a newer one after restart. The in-flight op stays: the
     // flush still owns it. A delete supersedes queued updates too; deletes run
     // first in a batch, so a leftover update would 404 against the gone row.
     const superseded = (q: SyncOperation) =>
       isSameEntity(q) &&
-      q.id !== this.inFlight &&
+      !held(q.id) &&
       (op.action === "delete"
         ? q.action === "update"
         : q.action === "create" || q.action === "update");
@@ -261,9 +287,51 @@ class SyncEngine {
     this.notify();
 
     // Attempt immediate flush if online
-    if (isOnline()) {
+    if (flush && isOnline()) {
       this.flush();
     }
+  }
+
+  /**
+   * Record an update or delete before the store sends it directly. Tasks,
+   * projects and clients are not cached, so a reload during that request used
+   * to drop the edit unless it was already in this queue.
+   */
+  beginDirectWrite(
+    entity: SyncEntity,
+    action: "update" | "delete",
+    entityId: string,
+    payload: Record<string, unknown>
+  ): void {
+    this.enqueue({ entity, action, entityId, payload }, { flush: false });
+    const op = [...this.queue].reverse().find(
+      (row) => row.entity === entity && row.entityId === entityId && row.action === action
+    );
+    this.directFlight = op?.id ?? null;
+    this.directPayload = op ? JSON.stringify(op.payload) : null;
+  }
+
+  /**
+   * The direct send finished. Drop the queued copy when it still matches what
+   * went out. Leave it when the request never reached the server, or when a
+   * later edit changed the queued payload.
+   */
+  finishDirectWrite(outcome: "sent" | "unreachable" | "refused"): void {
+    const id = this.directFlight;
+    const snapshot = this.directPayload;
+    this.directFlight = null;
+    this.directPayload = null;
+    if (!id) return;
+    const op = this.queue.find((row) => row.id === id);
+    if (!op) return;
+    const unchanged = snapshot !== null && JSON.stringify(op.payload) === snapshot;
+    if (outcome === "unreachable" || !unchanged) {
+      if (outcome !== "unreachable" && isOnline()) void this.flush();
+      return;
+    }
+    this.queue = this.queue.filter((row) => row.id !== id);
+    this.saveQueue();
+    this.notify();
   }
 
   /** Get current sync status. */
@@ -295,7 +363,8 @@ class SyncEngine {
     const map = new Map<string, Record<string, unknown>>();
     for (const op of this.queue) {
       if (op.entity === entity && (op.action === "create" || op.action === "update")) {
-        map.set(op.entityId, op.payload);
+        const previous = map.get(op.entityId);
+        map.set(op.entityId, previous ? { ...previous, ...op.payload } : { ...op.payload });
       }
     }
     return map;
@@ -455,11 +524,36 @@ class SyncEngine {
     };
   }
 
-  /** Manually trigger a sync flush. */
+  /** Manually trigger a sync flush. Callers that arrive mid-flush wait for it. */
   async flush(): Promise<void> {
-    if (this.isSyncing || !isOnline() || this.queue.length === 0) return;
+    if (this.flushChain) return this.flushChain;
+    if (!this.canFlush()) return;
+    this.flushChain = this.drainQueue().finally(() => {
+      this.flushChain = null;
+    });
+    return this.flushChain;
+  }
+
+  private canFlush(): boolean {
     // Nothing goes out until auth has said who holds the token.
-    if (!this.signedIn) return;
+    return isOnline() && this.queue.length > 0 && !!this.signedIn;
+  }
+
+  /**
+   * Send the queue, then anything enqueued while that send was on the wire.
+   * A load that only waited for the first batch used to read the server before
+   * a create made offline had landed, and the reloaded screen dropped it.
+   */
+  private async drainQueue(): Promise<void> {
+    do {
+      const attempted = new Set(this.queue.map((op) => op.id));
+      await this.runFlushBatch();
+      if (!this.queue.some((op) => !attempted.has(op.id))) return;
+    } while (this.canFlush());
+  }
+
+  private async runFlushBatch(): Promise<void> {
+    if (!this.canFlush() || this.isSyncing) return;
 
     this.isSyncing = true;
     this.status = "syncing";
@@ -478,7 +572,7 @@ class SyncEngine {
     for (const op of batch) {
       // Holding a child back is not a failure: it keeps its retry count and its
       // place in the queue, and goes out once the parent has a real id.
-      if (this.dependsOnUnresolved(op, unresolved)) {
+      if (this.dependsOnUnresolved(op, unresolved) || op.id === this.directFlight) {
         failed.push(op);
         continue;
       }
@@ -548,11 +642,7 @@ class SyncEngine {
       this.remapListeners.forEach((l) => l(remap));
     }
 
-    // Writes enqueued mid-flush hit the `isSyncing` guard. Send them now rather
-    // than at the next 3-minute tick.
-    if (this.queue.some((q) => !batch.some((b) => b.id === q.id))) {
-      void this.flush();
-    }
+    // Writes enqueued mid-flush are sent by drainQueue before flush resolves.
   }
 
   /**

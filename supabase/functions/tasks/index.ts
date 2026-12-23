@@ -9,8 +9,10 @@ import {
   assertOwnedRow,
   readJsonBody,
   publicErrorMessage,
+  mergeEntityData,
 } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
+import { findByClientKey, isUniqueViolation, readClientKey } from '../_shared/client-key.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
@@ -59,6 +61,12 @@ serve(withCors(async (req) => {
         
         const projectId = url.searchParams.get('projectId');
         const status = url.searchParams.get('status');
+        if (projectId && !validateUUID(projectId)) {
+          return new Response(JSON.stringify({ error: 'Invalid project ID' }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
 
         // Paged: a single request stops at max_rows (1000).
         const data = await fetchAllPages((from, to) => {
@@ -66,9 +74,15 @@ serve(withCors(async (req) => {
             .from('tasks')
             .select('*')
             .eq('user_id', user.id);
-          if (projectId && validateUUID(projectId)) query = query.eq('project_id', projectId);
+          if (projectId) query = query.eq('project_id', projectId);
           if (status && ['todo', 'doing', 'done'].includes(status)) {
-            query = query.filter('data->>status', 'eq', status);
+            // Legacy rows still store `in_progress`. The list response already
+            // maps that to `doing`, so a doing filter has to include both.
+            if (status === 'doing') {
+              query = query.or('data->>status.eq.doing,data->>status.eq.in_progress');
+            } else {
+              query = query.filter('data->>status', 'eq', status);
+            }
           }
           return query
             .order('created_at', { ascending: false })
@@ -116,6 +130,33 @@ serve(withCors(async (req) => {
           ...sanitizeData(body),
           status: body.status === 'in_progress' ? 'doing' : (body.status || 'todo'),
         };
+        const clientKey = readClientKey(body.clientKey);
+        if (clientKey) taskData.clientKey = clientKey;
+
+        const replayTask = async (existing: Record<string, any>) => {
+          const { data, error } = await supabase
+            .from('tasks')
+            .update({
+              project_id: body.projectId || null,
+              data: mergeEntityData(existing.data, taskData),
+            })
+            .eq('id', existing.id)
+            .eq('user_id', user.id)
+            .select()
+            .single();
+          if (error) throw error;
+          return data;
+        };
+
+        if (clientKey) {
+          const existing = await findByClientKey(supabase, 'tasks', user.id, clientKey);
+          if (existing) {
+            return new Response(JSON.stringify(formatEntityResponse(await replayTask(existing))), {
+              status: 200,
+              headers: jsonHeaders,
+            });
+          }
+        }
 
         const { data, error } = await supabase
           .from('tasks')
@@ -127,7 +168,18 @@ serve(withCors(async (req) => {
           .select()
           .single();
         
-        if (error) throw error;
+        if (error) {
+          if (clientKey && isUniqueViolation(error)) {
+            const existing = await findByClientKey(supabase, 'tasks', user.id, clientKey);
+            if (existing) {
+              return new Response(JSON.stringify(formatEntityResponse(await replayTask(existing))), {
+                status: 200,
+                headers: jsonHeaders,
+              });
+            }
+          }
+          throw error;
+        }
         
         return new Response(JSON.stringify(formatEntityResponse(data)), {
           status: 201,

@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  bucketByDay,
   buildReportData,
+  buildTimeLog,
   computeTotals,
+  isReportableSession,
   rollupByClient,
   rollupByProject,
+  rollupByTag,
   selectSessions,
   summarizeOlderUnbilled,
 } from "./data";
@@ -278,5 +282,105 @@ describe("buildReportData", () => {
     expect(data.totals.unbilledEarningsCents).toBe(20000);
     expect(data.timeLog[0].description).toBe("Hero copy");
     expect(data.clients[0].unbilledSeconds).toBe(2 * HOUR);
+  });
+});
+
+describe("report helpers", () => {
+  it("treats only confirmed ended sessions as reportable", () => {
+    expect(isReportableSession(session())).toBe(true);
+    expect(isReportableSession(session({ endedAt: undefined, state: "running" }))).toBe(false);
+    expect(isReportableSession(session({ state: "draft" }))).toBe(false);
+  });
+
+  it("puts untagged time in its own tag bucket", () => {
+    const rows = selectSessions(
+      {
+        sessions: [session({ id: "plain" }), session({ id: "tagged" })],
+        projects: [project()],
+        tasks: [task({ tags: ["design"] }), task({ id: "t2", tags: [] })],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    // selectSessions attaches tags from the task; rebuild with explicit tags.
+    const tagged = rows.map((row) =>
+      row.session.id === "tagged" ? { ...row, tags: ["design"] } : { ...row, tags: [] }
+    );
+    const rollup = rollupByTag(tagged);
+    expect(rollup.map((entry) => entry.tag).sort()).toEqual(["Untagged", "design"]);
+  });
+
+  it("lands a session on its endedAt day", () => {
+    const rows = selectSessions(
+      {
+        sessions: [session()],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    const buckets = bucketByDay(rows, september);
+    const day = buckets.find((bucket) => bucket.seconds > 0);
+    expect(day?.seconds).toBe(2 * HOUR);
+  });
+
+  it("sorts the time log by duration", () => {
+    const rows = selectSessions(
+      {
+        sessions: [
+          session({ id: "short", durationSeconds: HOUR, endedAt: atLocal(2026, 9, 10, 10) }),
+          session({ id: "long", durationSeconds: 3 * HOUR, endedAt: atLocal(2026, 9, 11, 12) }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    expect(buildTimeLog(rows, "dur_desc").map((row) => row.id)).toEqual(["long", "short"]);
+  });
+
+  it("buckets a shared week on the owner's calendar, not the viewer's", () => {
+    // 2026-W51 in America/New_York. Sunday 23:00 there is already Monday in UTC+5:45 and in UTC.
+    const startMs = Date.parse("2026-12-14T05:00:00.000Z");
+    const endMs = Date.parse("2026-12-21T04:59:59.999Z");
+    const endedAt = Date.parse("2026-12-21T04:00:00.000Z");
+    const range = { start: new Date(startMs), end: new Date(endMs), label: "week", key: "2026-W51" };
+    const rows = selectSessions(
+      {
+        sessions: [
+          session({
+            startedAt: endedAt - HOUR * 1000,
+            endedAt,
+            durationSeconds: HOUR,
+          }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      { range, projectId: null, clientId: null, tag: null, billable: "all", timeZone: "America/New_York" }
+    );
+    const data = buildReportData(
+      {
+        sessions: [
+          session({
+            startedAt: endedAt - HOUR * 1000,
+            endedAt,
+            durationSeconds: HOUR,
+          }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      { range, projectId: null, clientId: null, tag: null, billable: "all", timeZone: "America/New_York" }
+    );
+    expect(rows).toHaveLength(1);
+    expect(data.series).toHaveLength(7);
+    expect(data.series.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["Dec 20"]);
+    expect(data.weekday.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["Sun"]);
+    expect(data.hourOfDay.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["10pm"]);
   });
 });

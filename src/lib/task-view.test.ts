@@ -3,6 +3,7 @@ import {
   DEFAULT_TASK_VIEW,
   describeDue,
   groupTasks,
+  isOverdueBefore,
   moveFocus,
   parseTaskView,
   rangeBetween,
@@ -49,6 +50,20 @@ describe("describeDue", () => {
   });
 });
 
+describe("isOverdueBefore", () => {
+  const windowStart = new Date(2026, 11, 22);
+
+  it("marks only open work with a due day before the window", () => {
+    expect(isOverdueBefore(task("a", { dateRange: "2026-12-21" }), windowStart)).toBe(true);
+    expect(isOverdueBefore(task("a", { dateRange: "2026-12-22" }), windowStart)).toBe(false);
+    expect(isOverdueBefore(task("a", { dateRange: "2026-12-21", status: "done" }), windowStart)).toBe(false);
+  });
+
+  it("does not treat an undated task as overdue", () => {
+    expect(isOverdueBefore(task("a", { createdAt: new Date(2026, 10, 1).getTime() }), windowStart)).toBe(false);
+  });
+});
+
 describe("groupTasks", () => {
   const tasks = [
     task("low", { urgency: "low", projectId: "p1" }),
@@ -90,6 +105,31 @@ describe("moveFocus", () => {
     expect(moveFocus(board, "c", "right")).toBe("d");
     expect(moveFocus(board, "d", "left")).toBe("a");
     expect(moveFocus(board, "d", "right")).toBe("d");
+  });
+});
+
+describe("sortTasks", () => {
+  it("orders by due date, then priority, and leaves the input untouched", () => {
+    const input = [
+      task("later", { dateRange: "2026-12-24", urgency: "urgent" }),
+      task("sooner-low", { dateRange: "2026-12-22", urgency: "low" }),
+      task("sooner-high", { dateRange: "2026-12-22", urgency: "high" }),
+    ];
+    expect(sortTasks(input, "due").map((row) => row.id)).toEqual([
+      "sooner-high",
+      "sooner-low",
+      "later",
+    ]);
+    expect(input.map((row) => row.id)).toEqual(["later", "sooner-low", "sooner-high"]);
+  });
+
+  it("orders by created time and title", () => {
+    const input = [
+      task("b", { title: "Beta", createdAt: 2 }),
+      task("a", { title: "Alpha", createdAt: 1 }),
+    ];
+    expect(sortTasks(input, "created").map((row) => row.id)).toEqual(["b", "a"]);
+    expect(sortTasks(input, "title").map((row) => row.id)).toEqual(["a", "b"]);
   });
 });
 

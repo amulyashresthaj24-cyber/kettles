@@ -4,11 +4,65 @@ import { appendSegment, closeSegment, draftFromRun, openSegment } from "../../ag
 import { isAgentTrackingEnabled, isExpiredDraft } from "../../draft-sessions";
 import { uid } from "../../format";
 import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdleRecoveryPatch } from "../../idle-recovery";
+import { parseBilledThrough, shouldAdvanceBilledThrough } from "../../billed";
 import { TIMELINE_VERSION, durationAtIdleStart, idleStartedAt } from "../../session-timeline";
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
-import { elapsedFor, isRemoteId, normalizeSession } from "../model";
+import { elapsedFor, isClassifiedSession, isRemoteId, normalizeSession } from "../model";
 import type { GetState, SetState, State } from "../types";
-import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, queueMutation, queueSessionPatch, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
+import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, queueMutation, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
+import { getSyncEngine } from "../../sync-engine";
+
+function idleBlocksTimer(session: Session): boolean {
+  return isResolvable(normalizeSession(session).pendingIdleRecovery);
+}
+
+/**
+ * A manual log can create its task and then fail to store the hours. Retrying
+ * used to create the task again. Remember the task until the hours land.
+ */
+const pendingManualTasks = new Map<string, string>();
+
+function manualTaskKey(projectId: string, title: string) {
+  return `${projectId}\0${title}`;
+}
+
+function reusedManualTask(get: GetState, projectId: string, title: string): string | null {
+  const key = manualTaskKey(projectId, title);
+  const remembered = pendingManualTasks.get(key);
+  if (!remembered) return null;
+  const resolved = getSyncEngine().resolveId("tasks", remembered);
+  const task = get().tasks.find((row) => row.id === remembered || row.id === resolved);
+  if (!task) {
+    pendingManualTasks.delete(key);
+    return null;
+  }
+  return task.id;
+}
+
+async function taskForManualLog(
+  get: GetState,
+  projectId: string,
+  title: string
+): Promise<string> {
+  const reused = reusedManualTask(get, projectId, title);
+  if (reused) return reused;
+  const task = await get().addTask({
+    title,
+    projectId: projectId || null,
+    urgency: "normal",
+  });
+  pendingManualTasks.set(manualTaskKey(projectId, title), task.id);
+  return task.id;
+}
+
+function forgetManualTask(projectId: string, title: string) {
+  pendingManualTasks.delete(manualTaskKey(projectId, title));
+}
+
+/** Drop remembered manual-log tasks. Sign-out must not reuse them. */
+export function clearPendingManualTasks() {
+  pendingManualTasks.clear();
+}
 
 export type SessionsSlice = Pick<
   State,
@@ -40,6 +94,7 @@ export type SessionsSlice = Pick<
   | "adjustSessionDuration"
   | "addManualSession"
   | "updateManualSession"
+  | "markSessionsBilledThrough"
 >;
 
 async function deleteSessionRecord(
@@ -201,6 +256,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const patch: Partial<Session> = {
         agentSegments,
         updatedAt: now,
+        unacked: true,
       };
       set({
         sessions: get().sessions.map((s) =>
@@ -211,6 +267,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         try {
           await persistSessionPatch(activeId, { agentSegments });
         } catch (error) {
+          rollbackSessionPatch(activeId, { agentSegments }, active, set, get);
           handleSessionApiError(
             activeId,
             error,
@@ -231,11 +288,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     void (async () => {
       try {
-        const created = await writeEntity<Session>(
-          "sessions",
-          "create",
-          draft.id,
-          draft as unknown as Record<string, unknown>
+        const created = await serialWrite("sessions", () =>
+          writeEntity<Session>(
+            "sessions",
+            "create",
+            draft.id,
+            draft as unknown as Record<string, unknown>
+          )
         );
         if (created) {
           set({
@@ -246,6 +305,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         }
       } catch (error) {
         set({
+          sessions: get().sessions.filter((s) => s.id !== draft.id),
           error:
             error instanceof Error
               ? error.message
@@ -280,8 +340,11 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       durationSeconds,
       frozenAt: startedIdleAt,
       pendingIdleRecovery: recovery,
+      updatedAt: now,
+      unacked: true,
     };
 
+    const previousPending = get().pendingIdleRecoverySessionId;
     set({
       sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
       pendingIdleRecoverySessionId: id,
@@ -289,6 +352,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     try {
       await persistSessionPatch(id, patch);
     } catch (error) {
+      rollbackSessionPatch(id, patch, session, set, get);
+      if (get().pendingIdleRecoverySessionId === id) {
+        set({ pendingIdleRecoverySessionId: previousPending });
+      }
       handleSessionApiError(id, error, "Failed to pause for idle", set, get);
     }
   },
@@ -304,14 +371,19 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const byReading = recovery.idleStartedAt + Math.max(0, awaySeconds) * 1000;
     const returnedAt = Math.max(now, byReading);
     const pendingIdleRecovery = { ...recovery, returnedAt };
+    const updatedAt = Date.now();
 
     set({
       sessions: get().sessions.map((s) =>
-        s.id === id ? { ...s, pendingIdleRecovery } : s
+        s.id === id ? { ...s, pendingIdleRecovery, updatedAt, unacked: true } : s
       ),
       pendingIdleRecoverySessionId: id,
     });
-    queueSessionPatch(id, { pendingIdleRecovery });
+    // Persist through the session lane so a timer whose create is still on the
+    // wire writes `returnedAt` under the server id once that create lands.
+    void persistSessionPatch(id, { pendingIdleRecovery, updatedAt }).catch((error) => {
+      handleSessionApiError(id, error, "Failed to mark idle return", set, get);
+    });
   },
 
   resolveIdleRecovery: async (action: IdleRecoveryAction) => {
@@ -331,7 +403,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     const now = Date.now();
     const resolution = resolveIdleRecoveryPatch(normalized, recovery, action, now);
-    const { patch, clearsActiveSession: clearActive } = resolution;
+    const patch = { ...resolution.patch, updatedAt: now, unacked: true as const };
+    const clearActive = resolution.clearsActiveSession;
     const draft: Session | null = resolution.draft
       ? { ...resolution.draft, id: uid() }
       : null;
@@ -349,11 +422,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       await persistSessionPatch(id, patch);
 
       if (draft) {
-        const created = await writeEntity<Session>(
-          "sessions",
-          "create",
-          draft.id,
-          draft as unknown as Record<string, unknown>
+        const created = await serialWrite("sessions", () =>
+          writeEntity<Session>(
+            "sessions",
+            "create",
+            draft.id,
+            draft as unknown as Record<string, unknown>
+          )
         );
         if (created) {
           set({
@@ -362,7 +437,15 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         }
       }
     } catch (error) {
+      set({
+        sessions: get()
+          .sessions.filter((s) => !draft || s.id !== draft.id)
+          .map((s) => (s.id === id ? session : s)),
+        pendingIdleRecoverySessionId: id,
+        ...(clearActive ? { activeSessionId: id } : {}),
+      });
       handleSessionApiError(id, error, "Failed to resolve idle time", set, get);
+      return null;
     }
 
     return describeIdleResolution(resolution, normalized, recovery, now);
@@ -420,7 +503,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       completionAlarmSessionId: null,
     });
 
-    if (normalized.state === "paused") await get().resumeSession();
+    if (normalized.state === "paused" && !idleBlocksTimer(normalized)) {
+      await get().resumeSession();
+    }
   },
 
   resumeSession: async () => {
@@ -431,6 +516,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const normalized = normalizeSession(session);
     if (normalized.state !== "paused") return;
+    if (idleBlocksTimer(normalized)) return;
     // `startedAt` is the immutable first start (session-timeline.ts). The new
     // running stretch goes in `resumedAt`, or elapsed re-counts the pause.
     const patch = {
@@ -438,6 +524,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       state: "running" as const,
       resumedAt: Date.now(),
       frozenAt: undefined,
+      // Review already clears the local end. The server row can still hold it,
+      // and a later load would treat that row as finished.
+      endedAt: null,
+      // Saving a classified timer as a draft used to leave `isDraft` on the
+      // server. Resume has to write the local flag back or a reload asks for
+      // a new task name.
+      isDraft: normalized.isDraft === true,
     };
     await applySessionPatch(id, patch, "Failed to resume session", set, get);
   },
@@ -449,6 +542,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const normalized = normalizeSession(session);
     if (normalized.state !== "running" && normalized.state !== "paused") return;
+    if (idleBlocksTimer(normalized)) return;
     // If already paused, keep the pause timestamp — don't stretch endedAt to "now".
     const durationSeconds =
       normalized.state === "paused" ? normalized.durationSeconds : elapsedFor(normalized);
@@ -474,11 +568,14 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const normalized = normalizeSession(session);
     if (normalized.state !== "finishing") return;
-    const patch: Partial<Session> = {
-      state: "running",
+    if (idleBlocksTimer(normalized)) return;
+    const patch = {
+      state: "running" as const,
       paused: false,
       resumedAt: Date.now(),
       frozenAt: undefined,
+      endedAt: null,
+      isDraft: normalized.isDraft === true,
     };
 
     await applySessionPatch(id, patch, "Failed to resume session", set, get);
@@ -490,6 +587,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return null;
     const normalized = normalizeSession(session);
+    if (idleBlocksTimer(normalized)) return null;
     const durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
     // Prefer freeze/pause time; never keep an endedAt that stretches past active work.
     const rawEndedAt = normalized.frozenAt ?? Date.now();
@@ -505,6 +603,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       durationSeconds,
       isDraft: false,
       frozenAt: undefined,
+      updatedAt: Date.now(),
+      unacked: true,
     };
 
     // Banked on screen at once; the write follows in the session lane.
@@ -514,7 +614,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       activeSessionId: null,
       error: null,
     });
-    if (!normalized.taskId || !normalized.projectId) {
+    // Unclassified drafts stay on this device until they have a task. A
+    // classified session whose task was deleted still has to close on the server.
+    if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
       if (get().preferences?.gameModeEnabled) {
         void get().awardSessionConfirmation(updated, false);
       }
@@ -547,6 +649,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         isDraft: false,
         notes: normalized.notes,
       });
+      delete banked.unacked;
       const targetId = resolveSessionId(id);
       set({
         sessions: get()
@@ -562,7 +665,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const targetId = resolveSessionId(id);
       set({
         sessions: get().sessions.map((s) =>
-          (s.id === id || s.id === targetId) && s === updated ? session : s
+          (s.id === id || s.id === targetId) && s.state === "confirmed" && s.endedAt === updated.endedAt
+            ? session
+            : s
         ),
         ...(get().activeSessionId === null ? { activeSessionId: session.id } : {}),
       });
@@ -579,10 +684,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const normalized = normalizeSession(session);
     const patch: Partial<Session> = {
       state: "draft",
-      isDraft: true,
+      // A timer that already has a task, or that stayed classified after the
+      // task was deleted, is parked. It is not waiting for a new name.
+      isDraft: !isClassifiedSession(normalized),
       paused: true,
       durationSeconds: elapsedFor(normalized),
       frozenAt: normalized.frozenAt ?? Date.now(),
+      updatedAt: Date.now(),
     };
     await applySessionPatch(id, patch, "Failed to save session as draft", set, get, {
       clearActive: true,
@@ -592,13 +700,22 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   reviewDraftSession: (id) => {
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
-    set({
-      sessions: get().sessions.map((s) =>
-        s.id === id
-          ? { ...s, state: "finishing", paused: true, isDraft: true, frozenAt: s.frozenAt ?? Date.now() }
-          : s
-      ),
-      activeSessionId: id,
+    // A timer saved as a draft still has its task, or stayed classified after
+    // that task was deleted. Asking for a new task name would log the hours
+    // on a second task and leave the original one empty.
+    const wasActive = get().activeSessionId;
+    const patch = {
+      state: "finishing" as const,
+      paused: true,
+      isDraft: !isClassifiedSession(session),
+      frozenAt: session.frozenAt ?? Date.now(),
+      endedAt: null,
+    };
+    set({ activeSessionId: id });
+    void applySessionPatch(id, patch, "Failed to review draft", set, get).then((saved) => {
+      if (!saved && get().activeSessionId === id && wasActive !== id) {
+        set({ activeSessionId: wasActive });
+      }
     });
   },
 
@@ -625,10 +742,15 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   classifyDraftSession: (taskId, projectId, billable) => {
     const id = get().activeSessionId;
     if (!id) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    const patch = { taskId, projectId, billable, isDraft: false, updatedAt: Date.now(), unacked: true as const };
     set({
-      sessions: get().sessions.map((s) =>
-        s.id === id ? { ...s, taskId, projectId, billable, isDraft: false } : s
-      ),
+      sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    });
+    persistSessionPatch(id, patch).catch((error) => {
+      rollbackSessionPatch(id, patch, session, set, get);
+      handleSessionApiError(id, error, "Failed to classify draft", set, get);
     });
   },
 
@@ -640,8 +762,12 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const note = { id: uid(), timestamp: elapsedFor(session), text: trimmed };
     const notes = [...(session.notes ?? []), note];
-    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    persistSessionPatch(id, { notes }).catch(() => undefined);
+    const patch = { notes, updatedAt: Date.now(), unacked: true as const };
+    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+    persistSessionPatch(id, patch).catch((error) => {
+      rollbackSessionPatch(id, patch, session, set, get);
+      handleSessionApiError(id, error, "Failed to save note", set, get);
+    });
   },
 
   updateSessionNote: (noteId, text) => {
@@ -651,8 +777,12 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
     const notes = (session.notes ?? []).map((note) => (note.id === noteId ? { ...note, text: trimmed } : note));
-    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    persistSessionPatch(id, { notes }).catch(() => undefined);
+    const patch = { notes, updatedAt: Date.now(), unacked: true as const };
+    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+    persistSessionPatch(id, patch).catch((error) => {
+      rollbackSessionPatch(id, patch, session, set, get);
+      handleSessionApiError(id, error, "Failed to save note", set, get);
+    });
   },
 
   deleteSessionNote: (noteId) => {
@@ -661,8 +791,12 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
     const notes = (session.notes ?? []).filter((note) => note.id !== noteId);
-    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    persistSessionPatch(id, { notes }).catch(() => undefined);
+    const patch = { notes, updatedAt: Date.now(), unacked: true as const };
+    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+    persistSessionPatch(id, patch).catch((error) => {
+      rollbackSessionPatch(id, patch, session, set, get);
+      handleSessionApiError(id, error, "Failed to delete note", set, get);
+    });
   },
 
   stopSession: async () => {
@@ -672,6 +806,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return null;
 
     const normalized = normalizeSession(session);
+    if (idleBlocksTimer(normalized)) return null;
     const final = elapsedFor(normalized);
 
     const patch: Partial<Session> = {
@@ -680,6 +815,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       paused: true,
       state: "confirmed",
       isDraft: false,
+      updatedAt: Date.now(),
+      unacked: true,
     };
 
     // Local-only and offline rows still have to be closed locally, or the row
@@ -693,9 +830,20 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     });
 
     try {
-      const remote = await serialWrite("sessions", () =>
-        writeEntity<Session>("sessions", "update", resolveSessionId(id), patch as Record<string, unknown>)
-      );
+      // Same create-on-close path as confirmSession: a local draft has no
+      // server row yet, and an update against that id is skipped.
+      const remote = await serialWrite("sessions", () => {
+        const target = resolveSessionId(id);
+        if (isRemoteId(target)) {
+          return writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>);
+        }
+        // Unclassified drafts stay on this device. A classified session whose
+        // task was deleted still has to be created on the server.
+        if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
+          return Promise.resolve(null);
+        }
+        return writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
+      });
       if (!remote) {
         if (get().preferences?.gameModeEnabled) {
           void get().awardSessionConfirmation(updated, false);
@@ -703,6 +851,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         return updated;
       }
       const stopped = normalizeSession({ ...remote });
+      delete stopped.unacked;
       const targetId = resolveSessionId(id);
       set({
         sessions: get().sessions.map((s) => (s.id === id || s.id === targetId ? stopped : s)),
@@ -716,7 +865,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const targetId = resolveSessionId(id);
       set({
         sessions: get().sessions.map((s) =>
-          (s.id === id || s.id === targetId) && s === updated ? session : s
+          (s.id === id || s.id === targetId) && s.state === "confirmed" && s.endedAt === updated.endedAt
+            ? session
+            : s
         ),
         ...(get().activeSessionId === null ? { activeSessionId: session.id } : {}),
         error: error instanceof Error ? error.message : "Failed to stop session",
@@ -727,7 +878,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
   adjustSessionDuration: async (id, seconds) => {
     const previous = get().sessions.find((s) => s.id === id);
-    const patch = { durationSeconds: seconds };
+    const patch = { durationSeconds: seconds, updatedAt: Date.now(), unacked: true as const };
     set({
       error: null,
       sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
@@ -736,7 +887,11 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const updated = await serialWrite("sessions", () =>
         writeEntity<Session>("sessions", "update", resolveSessionId(id), patch)
       );
-      if (updated) set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
+      if (updated) {
+        const next = normalizeSession({ ...updated });
+        delete next.unacked;
+        set({ sessions: get().sessions.map((s) => (s.id === id ? next : s)) });
+      }
     } catch (error) {
       if (previous) rollbackSessionPatch(id, patch, previous, set, get);
       set({ error: error instanceof Error ? error.message : 'Failed to adjust session' });
@@ -745,8 +900,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   },
 
   addManualSession: async (input) => {
-    const project = get().projects.find((p) => p.id === input.projectId);
-    if (!project) {
+    const projectId = input.projectId?.trim() || "";
+    const project = projectId ? get().projects.find((p) => p.id === projectId) : undefined;
+    if (projectId && !project) {
       set({ error: "Project not found" });
       return null;
     }
@@ -758,18 +914,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     set({ isLoading: true, error: null });
     try {
       let taskId = input.taskId ?? "";
+      const createdTitle = !taskId ? (input.taskTitle ?? "").trim() : "";
       if (!taskId) {
-        const title = (input.taskTitle ?? "").trim();
-        if (!title) {
+        if (!createdTitle) {
           set({ error: "Task is required" });
           return null;
         }
-        const task = await get().addTask({
-          title,
-          projectId: input.projectId,
-          urgency: "normal",
-        });
-        taskId = task.id;
+        taskId = await taskForManualLog(get, projectId, createdTitle);
       } else {
         const existing = get().tasks.find((t) => t.id === taskId);
         if (!existing) {
@@ -785,12 +936,12 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const durationSeconds = Math.max(1, Math.round((input.endedAt - input.startedAt) / 1000));
       const notes =
         input.description?.trim()
-          ? [{ id: uid(), timestamp: input.startedAt, text: input.description.trim() }]
+          ? [{ id: uid(), timestamp: 0, text: input.description.trim() }]
           : [];
       const payload = {
         taskId,
-        projectId: input.projectId,
-        billable: input.billable ?? project.billable ?? false,
+        projectId,
+        billable: input.billable ?? project?.billable ?? false,
         startedAt: input.startedAt,
         endedAt: input.endedAt,
         durationSeconds,
@@ -798,13 +949,17 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         state: "confirmed" as const,
         isDraft: false,
         notes,
+        source: "manual" as const,
         updatedAt: Date.now(),
       };
 
       const local = normalizeSession({ ...payload, id: uid() });
-      const created = await writeEntity<Session>("sessions", "create", local.id, { ...payload });
+      const created = await serialWrite("sessions", () =>
+        writeEntity<Session>("sessions", "create", local.id, { ...payload })
+      );
       if (!created) {
         set({ sessions: [...get().sessions, local] });
+        if (createdTitle) forgetManualTask(projectId, createdTitle);
         if (get().preferences?.gameModeEnabled) {
           void get().awardSessionConfirmation(local, true);
         }
@@ -821,6 +976,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         durationSeconds: created.durationSeconds || durationSeconds,
       });
       set({ sessions: [...get().sessions, session] });
+      if (createdTitle) forgetManualTask(projectId, createdTitle);
       if (get().preferences?.gameModeEnabled) {
         void get().awardSessionConfirmation(session, true);
       }
@@ -839,8 +995,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       set({ error: "Session not found" });
       return null;
     }
-    const project = get().projects.find((p) => p.id === input.projectId);
-    if (!project) {
+    const projectId = input.projectId?.trim() || "";
+    if (projectId && !get().projects.some((p) => p.id === projectId)) {
       set({ error: "Project not found" });
       return null;
     }
@@ -852,13 +1008,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     set({ isLoading: true, error: null });
     try {
       let taskId = input.taskId ?? existing.taskId ?? "";
-      if (input.taskTitle?.trim() && !input.taskId) {
-        const task = await get().addTask({
-          title: input.taskTitle.trim(),
-          projectId: input.projectId,
-          urgency: "normal",
-        });
-        taskId = task.id;
+      const createdTitle = input.taskTitle?.trim() && !input.taskId ? input.taskTitle.trim() : "";
+      if (createdTitle) {
+        taskId = await taskForManualLog(get, projectId, createdTitle);
       } else if (taskId) {
         const t = get().tasks.find((x) => x.id === taskId);
         if (!t) {
@@ -866,10 +1018,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
           return null;
         }
         const nextTitle = input.taskTitle?.trim();
-        const taskPatch: { title?: string; projectId?: string } = {};
+        const taskPatch: { title?: string; projectId?: string | null } = {};
         if (nextTitle && nextTitle !== t.title) taskPatch.title = nextTitle;
         // Keep task ↔ project consistent when the entry moves projects.
-        if (t.projectId !== input.projectId) taskPatch.projectId = input.projectId;
+        if ((t.projectId || "") !== projectId) taskPatch.projectId = projectId || null;
         if (Object.keys(taskPatch).length > 0) {
           await get().updateTask(taskId, taskPatch);
         }
@@ -882,13 +1034,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const notes =
         input.description !== undefined
           ? input.description.trim()
-            ? [{ id: uid(), timestamp: input.startedAt, text: input.description.trim() }]
+            ? [{ id: uid(), timestamp: 0, text: input.description.trim() }]
             : []
           : existing.notes ?? [];
 
       const patch = {
         taskId,
-        projectId: input.projectId,
+        projectId,
         billable: input.billable ?? existing.billable,
         startedAt: input.startedAt,
         endedAt: input.endedAt,
@@ -898,6 +1050,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         isDraft: false,
         notes,
         updatedAt: Date.now(),
+        unacked: true as const,
       };
 
       // Local-only ids must be created on the server (same as confirmSession),
@@ -905,7 +1058,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       if (!isRemoteId(id)) {
         // With a create already queued, writeEntity replaces it rather than
         // creating the row a second time.
-        const created = await writeEntity<Session>("sessions", "create", id, { ...patch });
+        const created = await serialWrite("sessions", () =>
+          writeEntity<Session>("sessions", "create", id, { ...patch })
+        );
         if (created) {
           const session = normalizeSession({
             ...created,
@@ -913,17 +1068,22 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
             notes: created.notes?.length ? created.notes : notes,
           });
           set({ sessions: get().sessions.map((s) => (s.id === id ? session : s)) });
+          if (createdTitle) forgetManualTask(projectId, createdTitle);
           return session;
         }
-        const updated = normalizeSession({ ...existing, ...patch, id });
+        const updated = normalizeSession({ ...existing, ...patch, id, unacked: true });
         set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
+        if (createdTitle) forgetManualTask(projectId, createdTitle);
         return updated;
       }
 
-      const remote = await writeEntity<Session>("sessions", "update", id, { ...patch });
+      const remote = await serialWrite("sessions", () =>
+        writeEntity<Session>("sessions", "update", id, { ...patch })
+      );
       if (!remote) {
-        const updated = normalizeSession({ ...existing, ...patch, id });
+        const updated = normalizeSession({ ...existing, ...patch, id, unacked: true });
         set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
+        if (createdTitle) forgetManualTask(projectId, createdTitle);
         return updated;
       }
       // Trust what the server actually stored — overlaying `patch` last hid
@@ -939,6 +1099,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         paused: true,
         isDraft: false,
       });
+      delete session.unacked;
 
       const startedDrift =
         typeof session.startedAt === "number" &&
@@ -955,12 +1116,33 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       }
 
       set({ sessions: get().sessions.map((s) => (s.id === id ? session : s)) });
+      if (createdTitle) forgetManualTask(projectId, createdTitle);
       return session;
     } catch (error) {
       set({ error: error instanceof Error ? error.message : "Failed to update time entry" });
       return null;
     } finally {
       set({ isLoading: false });
+    }
+  },
+
+  markSessionsBilledThrough: async (sessionIds, billedThrough) => {
+    const cutoff = parseBilledThrough(billedThrough);
+    if (!cutoff || sessionIds.length === 0) return;
+    for (const id of sessionIds) {
+      const session = get().sessions.find((row) => row.id === id);
+      if (!session) continue;
+      if (!shouldAdvanceBilledThrough(session.billedThrough, cutoff) && parseBilledThrough(session.billedThrough)) {
+        continue;
+      }
+      const saved = await applySessionPatch(
+        id,
+        { billedThrough: cutoff },
+        "Failed to mark time billed",
+        set,
+        get
+      );
+      if (!saved) throw new Error("Failed to mark time billed");
     }
   },
 });

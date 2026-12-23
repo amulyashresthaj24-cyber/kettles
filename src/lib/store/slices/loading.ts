@@ -3,12 +3,153 @@
 import { api } from "../../supabase";
 import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
-import { freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
+import { freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
-import { applyPendingTaskUpdates, dropDeletedElsewhere, fetchRemoteSessions, mergeSessionLists, sessionSyncMarks } from "../session-sync";
+import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, sessionSyncMarks } from "../session-sync";
+import { mergeRemoteRows } from "../entity-sync";
 import type { GetState, SetState, State } from "../types";
-import { clearSessionAliases, serialWrite, writeEntity } from "../writes";
+import { adoptServerSessionId, clearSessionAliases, persistSessionPatch, queueMutation, serialWrite, settleWrites, writeEntity } from "../writes";
+import { clearPendingManualTasks } from "./sessions";
 import { DEFAULT_PREFERENCES } from "../defaults";
+import { toLocalDateString } from "../../billed";
+
+function pendingIdleId(sessions: Session[]): string | null {
+  return sessions.find((session) => session.pendingIdleRecovery?.status === "pending")?.id ?? null;
+}
+
+/**
+ * A timer is on screen before its create returns. If the tab reloads in that
+ * window, the local row comes back from the cache with no queued create.
+ * Adopt the server row when the create landed; otherwise queue the create so
+ * later pauses are not skipped.
+ */
+async function recoverOrphanLocalSessions(get: GetState, set: SetState, remoteSessions: Session[]) {
+  const engine = getSyncEngine();
+  const pendingDeletes = engine.getPendingDeletes("sessions");
+  const orphans = get().sessions.filter((session) => {
+    if (isRemoteId(session.id) || pendingDeletes.has(session.id)) return false;
+    if (engine.hasPending("sessions", session.id) || engine.hasPendingCreate("sessions", session.id)) return false;
+    const normalized = normalizeSession(session);
+    // An open unclassified timer stays on this device until it is stopped.
+    // A banked draft that was already meant for the server is recovered.
+    return normalized.state === "draft" || !normalized.isDraft;
+  });
+
+  for (const local of orphans) {
+    const match = matchOrphanLocalSession(local, remoteSessions);
+    if (match) {
+      adoptServerSessionId(local.id, match, set, get);
+      const kept = get().sessions.find((session) => session.id === match.id);
+      if (
+        kept &&
+        (kept.state !== match.state ||
+          kept.paused !== match.paused ||
+          kept.durationSeconds !== match.durationSeconds ||
+          JSON.stringify(kept.notes ?? []) !== JSON.stringify(match.notes ?? []) ||
+          kept.unacked)
+      ) {
+        const { id: _id, unacked: _flag, ...payload } = kept;
+        try {
+          await persistSessionPatch(match.id, payload);
+        } catch (error) {
+          console.warn("Could not save a timer recovered after reload:", error);
+        }
+      }
+      continue;
+    }
+    // A second create would duplicate a row the server already stored.
+    if (remoteSessions.some((row) => row.startedAt === local.startedAt)) continue;
+    const { id: _id, unacked: _flag, ...payload } = local;
+    queueMutation("sessions", "create", local.id, payload);
+  }
+
+  if (orphans.length > 0) {
+    try {
+      await engine.flush();
+    } catch (error) {
+      console.warn("Sync flush after recovering a local timer failed:", error);
+    }
+  }
+}
+
+/**
+ * A timer left running past the stale cap is paused on this device. Persist
+ * that pause so the server and other devices stop counting the forgotten stretch.
+ */
+/** Persist a cleared draft flag so a classified timer stays classified on the server. */
+async function persistClassifiedTimers(before: Session[], after: Session[]) {
+  const previous = new Map(before.map((session) => [session.id, session]));
+  for (const session of after) {
+    const prior = previous.get(session.id);
+    if (!prior || prior.isDraft !== true || session.isDraft !== false || !isRemoteId(session.id)) continue;
+    try {
+      await persistSessionPatch(session.id, { isDraft: false });
+    } catch (error) {
+      console.warn("Could not clear a stale draft flag on a classified timer:", error);
+    }
+  }
+}
+
+/** Persist a cleared end time so a reopened timer stays open on the server. */
+async function persistReopenedTimers(before: Session[], after: Session[]) {
+  const previous = new Map(before.map((session) => [session.id, session]));
+  for (const session of after) {
+    const prior = previous.get(session.id);
+    if (!prior?.endedAt || session.endedAt || !isRemoteId(session.id)) continue;
+    try {
+      await persistSessionPatch(session.id, { endedAt: null });
+    } catch (error) {
+      console.warn("Could not reopen a timer the server still marked ended:", error);
+    }
+  }
+}
+
+async function persistFrozenSessions(before: Session[], after: Session[]) {
+  const previous = new Map(before.map((session) => [session.id, session]));
+  for (const session of after) {
+    const prior = previous.get(session.id);
+    if (!prior || prior.state !== "running" || session.state !== "paused" || !isRemoteId(session.id)) continue;
+    try {
+      await persistSessionPatch(session.id, {
+        state: "paused",
+        paused: true,
+        durationSeconds: session.durationSeconds,
+        frozenAt: session.frozenAt,
+      });
+    } catch (error) {
+      console.warn("Could not save a timer paused after it ran too long:", error);
+    }
+  }
+}
+
+/** Resend edits that survived a reload before the server acknowledged them. */
+async function replayUnackedSessions(get: GetState) {
+  const pendingDeletes = getSyncEngine().getPendingDeletes("sessions");
+  const unacked = get().sessions.filter(
+    (session) => session.unacked && isRemoteId(session.id) && !pendingDeletes.has(session.id)
+  );
+  for (const session of unacked) {
+    const { unacked: _flag, id, ...payload } = session;
+    try {
+      await persistSessionPatch(id, payload);
+    } catch (error) {
+      console.warn("Could not resend an unacked session edit:", error);
+    }
+  }
+}
+
+/** Cold start can ask for the workspace twice: getSession and INITIAL_SESSION. */
+let loadAllInFlight: Promise<void> | null = null;
+
+/** Direct writes are not in the queue. Reading before they land puts the stale server row back. */
+async function settleWorkspaceWrites() {
+  await Promise.all([
+    settleWrites("clients"),
+    settleWrites("projects"),
+    settleWrites("tasks"),
+    settleWrites("sessions"),
+  ]);
+}
 
 export type LoadingSlice = Pick<
   State,
@@ -24,9 +165,9 @@ export type LoadingSlice = Pick<
 export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice => ({
   loadClients: async () => {
     try {
+      await settleWrites("clients");
       const { clients } = await api.clients.list();
-      const deletedClients = getSyncEngine().getPendingDeletes("clients");
-      set({ clients: (clients || []).filter((c) => !deletedClients.has(c.id)) });
+      set({ clients: mergeRemoteRows("clients", clients || [], get().clients) });
     } catch (error) {
       console.error('Failed to load clients:', error);
     }
@@ -34,9 +175,13 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
 
   loadProjects: async () => {
     try {
+      await settleWrites("projects");
       const { projects } = await api.projects.list();
-      const deletedProjects = getSyncEngine().getPendingDeletes("projects");
-      set({ projects: withProjectDisplayFallbacks(projects || []).filter((p) => !deletedProjects.has(p.id)) });
+      set({
+        projects: withProjectDisplayFallbacks(
+          mergeRemoteRows("projects", projects || [], get().projects)
+        ),
+      });
     } catch (error) {
       console.error('Failed to load projects:', error);
     }
@@ -44,9 +189,11 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
 
   loadTasks: async () => {
     try {
+      await settleWrites("tasks");
       const { tasks } = await api.tasks.list();
-      const deletedTasks = getSyncEngine().getPendingDeletes("tasks");
-      set({ tasks: withTaskDisplayFallbacks(tasks || []).filter((t) => !deletedTasks.has(t.id)) });
+      set({
+        tasks: withTaskDisplayFallbacks(mergeRemoteRows("tasks", tasks || [], get().tasks)),
+      });
     } catch (error) {
       console.error('Failed to load tasks:', error);
     }
@@ -60,6 +207,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       } catch (error) {
         console.warn("Sync flush before loadSessions failed:", error);
       }
+      await settleWorkspaceWrites();
 
       const remote = await fetchRemoteSessions(get());
       const deletedSessions = getSyncEngine().getPendingDeletes("sessions");
@@ -69,18 +217,29 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         remote,
         get().activeSessionId
       );
-      const mergedSessions = freezeStaleRunning(repairStaleResumedAt(merged));
+      const repaired = repairClassifiedTimers(reopenEndedTimers(repairStaleResumedAt(merged)));
+      const mergedSessions = freezeStaleRunning(repaired);
       set({ sessions: mergedSessions, ...sessionSyncMarks(remote) });
+      await persistReopenedTimers(merged, repaired);
+      await persistClassifiedTimers(merged, repaired);
+      await persistFrozenSessions(repaired, mergedSessions);
+      await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
+      await replayUnackedSessions(get);
 
       // Check for active session (not ended)
-      const activeSession = mergedSessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state));
-      set({ activeSessionId: activeSession?.id ?? null });
+      const activeSession = get().sessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state));
+      set({
+        activeSessionId: activeSession?.id ?? null,
+        pendingIdleRecoverySessionId: pendingIdleId(get().sessions),
+      });
     } catch (error) {
       console.error('Failed to load sessions:', error);
     }
   },
 
   loadAll: async () => {
+    if (loadAllInFlight) return loadAllInFlight;
+    loadAllInFlight = (async () => {
     set({ isLoading: true, error: null, initialLoadError: null });
     try {
       // Flush offline edits first — otherwise loadAll overwrites them with
@@ -90,6 +249,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       } catch (error) {
         console.warn("Sync flush before loadAll failed:", error);
       }
+      await settleWorkspaceWrites();
 
       // Profile carries preferences, which must reconcile on every sign-in so
       // settings follow the user across devices. Kept off the destructured
@@ -105,37 +265,32 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
 
       const syncEngine = getSyncEngine();
       const deletedSessions = syncEngine.getPendingDeletes("sessions");
-      const deletedTasks = syncEngine.getPendingDeletes("tasks");
-      const deletedProjects = syncEngine.getPendingDeletes("projects");
-      const deletedClients = syncEngine.getPendingDeletes("clients");
 
       const remoteSessionsFiltered = remoteSessions.sessions.filter((s) => !deletedSessions.has(s.id));
 
-      const sessions = freezeStaleRunning(
-        repairStaleResumedAt(
-          dropDeletedElsewhere(
-            mergeSessionLists(remoteSessionsFiltered, get().sessions.filter((s) => !deletedSessions.has(s.id))),
-            remoteSessions,
-            get().activeSessionId
-          )
-        )
+      const mergedSessions = dropDeletedElsewhere(
+        mergeSessionLists(remoteSessionsFiltered, get().sessions.filter((s) => !deletedSessions.has(s.id))),
+        remoteSessions,
+        get().activeSessionId
       );
-
-      const remoteTasksFiltered = applyPendingTaskUpdates(
-        (tasksResult.tasks || []).filter((t) => !deletedTasks.has(t.id))
-      );
+      const repairedSessions = repairClassifiedTimers(reopenEndedTimers(repairStaleResumedAt(mergedSessions)));
+      const sessions = freezeStaleRunning(repairedSessions);
 
       const tasks = reconcileSessionTasks(
-        withTaskDisplayFallbacks(remoteTasksFiltered),
+        withTaskDisplayFallbacks(mergeRemoteRows("tasks", tasksResult.tasks || [], get().tasks)),
         sessions,
         (taskId) => !isRemoteId(taskId) || syncEngine.hasPendingCreate("tasks", taskId)
       );
 
-      const remoteProjectsFiltered = withProjectDisplayFallbacks(projectsResult.projects || [])
-        .filter((p) => !deletedProjects.has(p.id));
+      const remoteProjectsFiltered = withProjectDisplayFallbacks(
+        mergeRemoteRows("projects", projectsResult.projects || [], get().projects)
+      );
 
-      const remoteClientsFiltered = (clientsResult.clients || [])
-        .filter((c) => !deletedClients.has(c.id));
+      const remoteClientsFiltered = mergeRemoteRows(
+        "clients",
+        clientsResult.clients || [],
+        get().clients
+      );
 
       set({
         clients: remoteClientsFiltered,
@@ -143,9 +298,20 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         tasks,
         sessions,
         activeSessionId: sessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state))?.id ?? null,
+        pendingIdleRecoverySessionId: pendingIdleId(sessions),
         initialLoadComplete: true,
         initialLoadError: null,
         ...sessionSyncMarks(remoteSessions),
+      });
+      await persistReopenedTimers(mergedSessions, repairedSessions);
+      await persistClassifiedTimers(mergedSessions, repairedSessions);
+      await persistFrozenSessions(repairedSessions, sessions);
+      await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
+      await replayUnackedSessions(get);
+      const recoveredActive = get().sessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state));
+      set({
+        activeSessionId: recoveredActive?.id ?? null,
+        pendingIdleRecoverySessionId: pendingIdleId(get().sessions),
       });
 
       // Housekeeping. It used to hold the loading state open while it wrote
@@ -162,23 +328,32 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
     } finally {
       set({ isLoading: false });
     }
+    })();
+    try {
+      await loadAllInFlight;
+    } finally {
+      loadAllInFlight = null;
+    }
   },
 
   performDailyArchive: async () => {
-    const today = new Date().toISOString().split('T')[0];
+    // Local calendar day, not UTC: a Nepal morning is still "yesterday" in ISO.
+    const today = toLocalDateString(new Date());
     const lastArchiveDate = get().lastDailyArchiveDate;
-    
+
     if (lastArchiveDate === today) {
       return;
     }
 
-    const todayStart = new Date(today).getTime();
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todayStartMs = todayStart.getTime();
     const tasksToArchive = get().tasks.filter(
-      (t) => t.status === "done" && t.completedAt && t.completedAt < todayStart && !t.archived
+      (t) => t.status === "done" && t.completedAt && t.completedAt < todayStartMs && !t.archived
     );
 
     const projectsToArchive = get().projects.filter(
-      (p) => p.status === "completed" && p.completedAt && p.completedAt < todayStart && !p.archived && !p.archivedAt
+      (p) => p.status === "completed" && p.completedAt && p.completedAt < todayStartMs && !p.archived && !p.archivedAt
     );
 
     if (tasksToArchive.length === 0 && projectsToArchive.length === 0) {
@@ -189,20 +364,24 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
     const now = Date.now();
     const taskIds = new Set(tasksToArchive.map((t) => t.id));
     const projectIds = new Set(projectsToArchive.map((p) => p.id));
+    const previousTasks = get().tasks;
+    const previousProjects = get().projects;
     // Archive on screen first; the writes follow, each in its entity's lane.
     set({
       tasks: get().tasks.map((t) => (taskIds.has(t.id) ? { ...t, archived: true, archivedAt: now } : t)),
       projects: get().projects.map((p) =>
         projectIds.has(p.id) ? { ...p, archived: true, archivedAt: now, status: "archived" } : p
       ),
-      lastDailyArchiveDate: today,
     });
 
+    const failedTaskIds = new Set<string>();
+    const failedProjectIds = new Set<string>();
     await Promise.all([
       ...tasksToArchive.map((task) =>
         serialWrite("tasks", () =>
           writeEntity("tasks", "update", task.id, taskUpdatePayload(task, { archived: true, archivedAt: now }))
         ).catch((error) => {
+          failedTaskIds.add(task.id);
           console.error(`Failed to archive task ${task.id}:`, error);
         })
       ),
@@ -210,10 +389,27 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         serialWrite("projects", () =>
           writeEntity("projects", "update", project.id, { archived: true, archivedAt: now, status: "archived" })
         ).catch((error) => {
+          failedProjectIds.add(project.id);
           console.error(`Failed to archive project ${project.id}:`, error);
         })
       ),
     ]);
+
+    if (failedTaskIds.size > 0 || failedProjectIds.size > 0) {
+      set({
+        tasks: get().tasks.map((t) => {
+          if (!failedTaskIds.has(t.id)) return t;
+          return previousTasks.find((row) => row.id === t.id) ?? t;
+        }),
+        projects: get().projects.map((p) => {
+          if (!failedProjectIds.has(p.id)) return p;
+          return previousProjects.find((row) => row.id === p.id) ?? p;
+        }),
+      });
+      return;
+    }
+
+    set({ lastDailyArchiveDate: today });
   },
 
   clearAll: () => {
@@ -221,6 +417,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
     // is current by then. AuthProvider.signOut flushes before signing out.
     cancelPreferencesPush();
     clearSessionAliases();
+    clearPendingManualTasks();
     set({
       clients: [],
       projects: [],

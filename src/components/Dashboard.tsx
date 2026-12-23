@@ -22,7 +22,8 @@ import {
 import { useApp } from "@/lib/store-supabase";
 import { formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
-import { isTaskOnDay } from "@/lib/task-dates";
+import { localDayBounds } from "@/lib/local-day";
+import { isTaskCompletedOnDay, isTaskOnDay } from "@/lib/task-dates";
 import { TASK_COMPLETE_MS, useTaskUi } from "@/lib/task-ui";
 import { PriorityIcon } from "@/components/TaskGlyphs";
 import { AddTaskModal } from "./AddTaskModal";
@@ -61,10 +62,7 @@ const URGENCY_ORDER: Record<Urgency, number> = {
 };
 
 function todayBounds() {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const end = start + 86_400_000;
-  return { start, end };
+  return localDayBounds(Date.now());
 }
 
 function weekBounds() {
@@ -153,13 +151,26 @@ export default function Dashboard() {
 
   const handleReopenTask = (taskId: string) => {
     setReopeningTasks((prev) => ({ ...prev, [taskId]: true }));
-    setTimeout(() => {
-      setTaskStatus(taskId, "todo");
-      setReopeningTasks((prev) => {
-        const next = { ...prev };
-        delete next[taskId];
-        return next;
-      });
+    setTimeout(async () => {
+      try {
+        await setTaskStatus(taskId, "todo");
+      } catch (err) {
+        const task = tasks.find((t) => t.id === taskId);
+        notify({
+          title: "Couldn't reopen task",
+          description:
+            err instanceof Error && err.message
+              ? err.message
+              : `"${task?.title ?? "This task"}" is still done.`,
+          tone: "error",
+        });
+      } finally {
+        setReopeningTasks((prev) => {
+          const next = { ...prev };
+          delete next[taskId];
+          return next;
+        });
+      }
     }, TASK_COMPLETE_MS);
   };
 
@@ -215,10 +226,15 @@ export default function Dashboard() {
     [todaySessions]
   );
 
+  const projectById = useMemo(() => indexById(projects), [projects]);
+  const clientById = useMemo(() => indexById(clients), [clients]);
+  const tasksByProject = useMemo(
+    () => groupBy(tasks, (task) => task.projectId ?? ""),
+    [tasks]
+  );
+
   /** Same project-rate-then-client-rate cascade the report uses. */
   const sessionEarnings = useMemo(() => {
-    const projectById = new Map(projects.map((p) => [p.id, p]));
-    const clientById = new Map(clients.map((c) => [c.id, c]));
     return (sessionList: typeof sessions) =>
       sessionList.reduce((cents, s) => {
         if (!s.billable) return cents;
@@ -227,7 +243,7 @@ export default function Dashboard() {
         const rate = resolveHourlyRate(proj, client);
         return cents + earningsCents(s.durationSeconds, rate.dollarsPerHour, true);
       }, 0);
-  }, [projects, clients]);
+  }, [projectById, clientById]);
 
   const todayBillableCents = useMemo(
     () => sessionEarnings(todaySessions),
@@ -244,12 +260,6 @@ export default function Dashboard() {
     [sessionEarnings, weekSessions]
   );
 
-  const projectById = useMemo(() => indexById(projects), [projects]);
-  const clientById = useMemo(() => indexById(clients), [clients]);
-  const tasksByProject = useMemo(
-    () => groupBy(tasks, (task) => task.projectId ?? ""),
-    [tasks]
-  );
   const activeProjects = useMemo(
     () => projects.filter((proj) => !(proj.archived || proj.status === "archived")),
     [projects]
@@ -259,9 +269,14 @@ export default function Dashboard() {
     [sessions, projects, clients]
   );
 
-  const tasksDone = useMemo(
-    () => tasks.filter((t) => t.status === "done").length,
+  const liveTasks = useMemo(
+    () => tasks.filter((t) => !t.archived && !t.deletedAt),
     [tasks]
+  );
+
+  const tasksDone = useMemo(
+    () => liveTasks.filter((t) => t.status === "done").length,
+    [liveTasks]
   );
 
   const todayTasks = useMemo(
@@ -273,7 +288,7 @@ export default function Dashboard() {
   );
 
   const doneTasks = useMemo(
-    () => tasks.filter((t) => !t.archived && !t.deletedAt && t.status === "done" && isTaskOnDay(t, todayStart, todayEnd)),
+    () => tasks.filter((t) => !t.archived && !t.deletedAt && isTaskCompletedOnDay(t, todayStart, todayEnd)),
     [tasks, todayStart, todayEnd]
   );
 
@@ -508,12 +523,14 @@ export default function Dashboard() {
           weekEarningsCents={weekEarnings}
           active={activeSession ? {
             session: activeSession,
-            title: activeTask?.title ?? "Draft session",
+            title: activeSession.isDraft || activeSession.state === "draft"
+              ? "Draft session"
+              : (activeTask?.title ?? "Untitled task"),
             detail: activeProject?.name ?? "No project",
           } : null}
           ledger={invoiceLedger}
           projects={activeProjects.map((project) => {
-            const projectTasks = tasksByProject.get(project.id) ?? [];
+            const projectTasks = (tasksByProject.get(project.id) ?? []).filter((t) => !t.archived && !t.deletedAt);
             return { project, done: projectTasks.filter((t) => t.status === "done").length, total: projectTasks.length };
           })}
           onNewTask={() => setOpenAdd(true)}
@@ -555,7 +572,7 @@ export default function Dashboard() {
           {[
             { icon: <Clock size={16} className="text-accent opacity-75" aria-hidden />, label: "Today Tracked", value: formatDuration(todayTracked), sub: `${todaySessions.length} session${todaySessions.length === 1 ? "" : "s"}` },
             { icon: <CalendarBlank size={16} className="text-accent opacity-75" aria-hidden />, label: "This Week", value: formatDuration(weekTracked), sub: `${weekSessions.length} session${weekSessions.length === 1 ? "" : "s"}` },
-            { icon: <CheckCircle size={16} className="text-accent opacity-75" aria-hidden />, label: "Tasks Done", value: String(tasksDone), sub: `${tasks.length} total` },
+            { icon: <CheckCircle size={16} className="text-accent opacity-75" aria-hidden />, label: "Tasks Done", value: String(tasksDone), sub: `${liveTasks.length} total` },
             { icon: <CurrencyDollar size={16} className="text-accent opacity-75" aria-hidden />, label: "Billable This Week", value: formatCurrency(weekEarnings), sub: "Across all clients" },
           ].map((card) => (
             <Stat
@@ -587,7 +604,7 @@ export default function Dashboard() {
         <BudgetAlerts />
 
         {/* Active session banner */}
-        {activeSession && activeTask && (
+        {activeSession && (
           <div
             className={cn(ui.banner, "flex flex-col items-start gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5")}
           >
@@ -598,7 +615,9 @@ export default function Dashboard() {
               </span>
               <div className="flex flex-col gap-0.5">
                 <span className="max-w-full truncate text-[13px] font-semibold text-text-primary sm:max-w-[320px]">
-                  {activeTask.title}
+                  {activeSession.isDraft || activeSession.state === "draft"
+                    ? "Draft session"
+                    : (activeTask?.title ?? "Untitled task")}
                 </span>
                 {activeProject && (
                   <span className="text-[12px] text-text-muted">
@@ -682,7 +701,7 @@ export default function Dashboard() {
               </div>
               <div className="flex flex-col gap-3">
                 {activeProjects.map((proj) => {
-                  const projTasks = tasksByProject.get(proj.id) ?? [];
+                  const projTasks = (tasksByProject.get(proj.id) ?? []).filter((t) => !t.archived && !t.deletedAt);
                   const done = projTasks.filter((t) => t.status === "done").length;
                   const pct = projTasks.length > 0 ? (done / projTasks.length) * 100 : 0;
                   const client = proj.clientId ? clientById.get(proj.clientId) : undefined;

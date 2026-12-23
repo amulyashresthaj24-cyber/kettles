@@ -8,7 +8,11 @@ import {
   budgetDollars as resolveBudgetDollars,
   canonicalLogoPath,
   PROJECT_LOGO_BUCKET,
+  formatEntityResponse,
+  publicErrorMessage,
 } from '../_shared/validators.ts';
+import { currentPeriodKey } from '../_shared/current-period-key.ts';
+import { sessionEndedInWindowOr } from '../_shared/session-end-window.ts';
 
 // ─── Constants (keep in sync with src/lib/report/share-types.ts) ─────────────
 
@@ -325,22 +329,27 @@ function firstDefined(...values: any[]) {
   return values.find((v) => v !== undefined && v !== null);
 }
 
-function isConfirmedSession(row: any): boolean {
-  if (!row.ended_at) return false;
-  const d = getData(row);
-  const state = d.state;
-  // Exclude in-progress / draft / discarded. Everything else with ended_at is reportable
-  // (matches owner report: state defaults to "confirmed" when ended).
-  if (
-    state === 'draft' ||
-    state === 'discarded' ||
-    state === 'running' ||
-    state === 'paused' ||
-    state === 'finishing'
-  ) {
-    return false;
+function endedAtIso(row: any): string | null {
+  const repaired = formatEntityResponse(row)?.endedAt;
+  if (typeof repaired === 'number' && Number.isFinite(repaired)) {
+    return new Date(repaired).toISOString();
   }
-  return true;
+  if (row?.ended_at) return row.ended_at;
+  const ended = getData(row).endedAt;
+  if (typeof ended === 'number' && Number.isFinite(ended)) return new Date(ended).toISOString();
+  if (typeof ended === 'string' && ended) {
+    const ms = Date.parse(ended);
+    if (!Number.isNaN(ms)) return new Date(ms).toISOString();
+  }
+  return null;
+}
+
+function isConfirmedSession(row: any): boolean {
+  if (!endedAtIso(row)) return false;
+  const d = getData(row);
+  // Same rule as the owner report: missing state counts as confirmed, anything
+  // else (including "") stays out.
+  return (d.state ?? 'confirmed') === 'confirmed';
 }
 
 function billableLabel(billable: string) {
@@ -475,6 +484,8 @@ async function fetchSessionsPaginated(
   userId: string,
   startIso: string,
   endIso: string,
+  startMs: number,
+  endMs: number,
   filters: ReturnType<typeof parseShareData>['filters']
 ) {
   const rows: any[] = [];
@@ -484,9 +495,10 @@ async function fetchSessionsPaginated(
       .from('sessions')
       .select('*')
       .eq('user_id', userId)
-      .not('ended_at', 'is', null)
-      .gte('ended_at', startIso)
-      .lte('ended_at', endIso)
+      // Older writes kept the end only in JSONB, and a later JSONB edit can
+      // leave the column far outside this window. Match either copy, then
+      // drop anything whose repaired end is outside the padded window.
+      .or(sessionEndedInWindowOr(startIso, endIso, startMs, endMs))
       .order('ended_at', { ascending: true })
       .order('id', { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
@@ -505,7 +517,13 @@ async function fetchSessionsPaginated(
       throw new Error('SESSION_LIMIT');
     }
   }
-  return rows.filter(isConfirmedSession);
+  return rows.filter((row) => {
+    if (!isConfirmedSession(row)) return false;
+    const ended = endedAtIso(row);
+    if (!ended) return false;
+    if (!row.ended_at) return true;
+    return ended >= startIso && ended <= endIso;
+  });
 }
 
 async function chunkById<T extends { id: string }>(
@@ -529,9 +547,37 @@ async function buildPublicSource(
   startMs: number,
   endMs: number
 ) {
-  const startIso = new Date(startMs).toISOString();
-  const endIso = new Date(endMs).toISOString();
-  let sessions = await fetchSessionsPaginated(service, userId, startIso, endIso, filters);
+  // Column ended_at can drift from JSONB on legacy rows. Fetch a padded window,
+  // repair bounds the same way the owner session list does, then keep only
+  // sessions whose reconciled endedAt falls in the requested period.
+  const PAD_MS = 14 * 24 * 60 * 60 * 1000;
+  const paddedStartMs = startMs - PAD_MS;
+  const paddedEndMs = endMs + PAD_MS;
+  const startIso = new Date(paddedStartMs).toISOString();
+  const endIso = new Date(paddedEndMs).toISOString();
+  let sessions = await fetchSessionsPaginated(service, userId, startIso, endIso, paddedStartMs, paddedEndMs, filters);
+  sessions = sessions
+    .map((row) => {
+      const formatted = formatEntityResponse(row);
+      return {
+        ...row,
+        started_at: formatted?.startedAt != null ? new Date(formatted.startedAt).toISOString() : row.started_at,
+        ended_at: formatted?.endedAt != null ? new Date(formatted.endedAt).toISOString() : endedAtIso(row),
+        duration_seconds: formatted?.durationSeconds ?? row.duration_seconds,
+        data: {
+          ...getData(row),
+          ...(formatted?.startedAt != null ? { startedAt: formatted.startedAt } : {}),
+          ...(formatted?.endedAt != null ? { endedAt: formatted.endedAt } : {}),
+          ...(formatted?.durationSeconds != null ? { durationSeconds: formatted.durationSeconds } : {}),
+          ...(Array.isArray(formatted?.notes) ? { notes: formatted.notes } : {}),
+        },
+      };
+    })
+    .filter((row) => {
+      if (!row.ended_at) return false;
+      const ended = new Date(row.ended_at).getTime();
+      return ended >= startMs && ended <= endMs;
+    });
 
   // Client filter via project.client_id
   let projects = await chunkById(
@@ -761,6 +807,12 @@ async function handleView(req: Request) {
   }
   if (!periodKey) {
     periodKey = parsedEarly.options.defaultPeriodKey || '';
+  }
+  if (!['week', 'month', 'year'].includes(periodMode)) {
+    periodMode = 'month';
+  }
+  if (!periodKey) {
+    periodKey = currentPeriodKey(periodMode, share.timezone || 'UTC');
   }
   if (!['week', 'month', 'year'].includes(periodMode) || !periodKey) {
     return err(400, 'invalid_period', 'Invalid period');
@@ -1046,10 +1098,12 @@ serve(withCors(async (req) => {
               ? body.displayName.trim().slice(0, 80) || undefined
               : parsed.displayName,
         filters: parsed.filters,
-        options: {
-          ...parsed.options,
-          ...(body.options && typeof body.options === 'object' ? body.options : {}),
-        },
+        options: parseShareData({
+          options: {
+            ...parsed.options,
+            ...(body.options && typeof body.options === 'object' ? body.options : {}),
+          },
+        }).options,
       };
       const oErr = validateOptions(nextData.options);
       if (oErr) return err(400, 'validation_error', oErr);
@@ -1099,6 +1153,6 @@ serve(withCors(async (req) => {
     return err(405, 'validation_error', 'Method not allowed');
   } catch (e: any) {
     console.error('report-shares error', e);
-    return err(500, 'validation_error', e?.message || 'Internal error');
+    return err(500, 'validation_error', publicErrorMessage(e, 'Internal error'));
   }
 }));

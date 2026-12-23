@@ -3,7 +3,9 @@ import {
   budgetDollars,
   canonicalLogoPath,
   formatEntityResponse,
+  formatSessionWriteResponse,
   mergeEntityData,
+  normalizeBilledThrough,
   normalizeLogoPath,
   normalizeMoneyFields,
   publicErrorMessage,
@@ -47,6 +49,7 @@ describe("sanitizeData", () => {
       projectId: "p",
       task_id: "t",
       createdAt: 1,
+      unacked: true,
       title: "Keep me",
     });
     expect(clean).toEqual({ title: "Keep me" });
@@ -173,5 +176,104 @@ describe("formatEntityResponse", () => {
     expect(row.urgency).toBe("high");
     expect(row.createdAt).toBe(Date.UTC(2026, 0, 1));
     expect(row.updatedAt).toBe(Date.UTC(2026, 0, 2));
+  });
+
+  it("keeps a legacy date-only due day instead of shifting it through Date", () => {
+    const row = formatEntityResponse({
+      id: FILE,
+      data: { dateRange: { dueDate: "2026-09-15" } },
+    });
+    expect(row.dateRange).toBe("2026-09-15");
+  });
+
+  it("keeps a legacy epoch due date as an instant for the client to localize", () => {
+    const due = Date.UTC(2026, 8, 15, 20, 30);
+    const row = formatEntityResponse({
+      id: FILE,
+      data: { dateRange: { dueDate: due } },
+    });
+    expect(row.dateRange).toBe(new Date(due).toISOString());
+  });
+
+  it("clears a JSONB project or task id when the column was unlinked", () => {
+    const session = formatEntityResponse({
+      id: FILE,
+      started_at: "2026-01-01T10:00:00.000Z",
+      ended_at: "2026-01-01T11:00:00.000Z",
+      duration_seconds: 3600,
+      project_id: null,
+      task_id: null,
+      data: { projectId: "gone-project", taskId: "gone-task", state: "confirmed" },
+    });
+    expect(session.projectId).toBeNull();
+    expect(session.taskId).toBeNull();
+  });
+
+  it("prefers a JSONB duration the column did not store", () => {
+    const row = formatEntityResponse({
+      id: FILE,
+      started_at: "2026-01-01T10:00:00.000Z",
+      ended_at: "2026-01-01T12:00:00.000Z",
+      duration_seconds: 1800,
+      data: { durationSeconds: 7200, state: "confirmed" },
+    });
+    expect(row.durationSeconds).toBe(7200);
+  });
+
+  it("keeps the repaired duration on a create or update response", () => {
+    const row = formatSessionWriteResponse({
+      id: FILE,
+      started_at: "2026-01-01T10:00:00.000Z",
+      ended_at: "2026-01-01T12:00:00.000Z",
+      duration_seconds: 1800,
+      billable: true,
+      task_id: null,
+      project_id: null,
+      data: { durationSeconds: 7200, state: "confirmed" },
+    });
+    expect(row.durationSeconds).toBe(7200);
+    expect(row.billable).toBe(true);
+    expect(row.taskId).toBeNull();
+  });
+
+  it("keeps a column duration when JSONB still says zero", () => {
+    const row = formatEntityResponse({
+      id: FILE,
+      started_at: "2026-01-01T10:00:00.000Z",
+      ended_at: "2026-01-01T11:00:00.000Z",
+      duration_seconds: 3600,
+      data: { durationSeconds: 0, state: "confirmed" },
+    });
+    expect(row.durationSeconds).toBe(3600);
+  });
+
+  it("repairs session bounds when the column and JSONB disagree", () => {
+    const started = Date.UTC(2026, 0, 1, 10);
+    const ended = started + 2 * 60 * 60 * 1000;
+    const row = formatEntityResponse({
+      id: FILE,
+      started_at: new Date(started).toISOString(),
+      ended_at: new Date(started + 30 * 60 * 1000).toISOString(),
+      duration_seconds: 7200,
+      data: { startedAt: started, endedAt: ended, durationSeconds: 7200 },
+    });
+    expect(row.startedAt).toBe(started);
+    expect(row.endedAt).toBe(ended);
+  });
+});
+
+describe("normalizeBilledThrough", () => {
+  it("accepts a real calendar day and clears blanks", () => {
+    expect(normalizeBilledThrough({ billedThrough: "2026-09-10" })).toEqual({
+      data: { billedThrough: "2026-09-10" },
+    });
+    expect(normalizeBilledThrough({ billedThrough: "" })).toEqual({
+      data: { billedThrough: null },
+    });
+  });
+
+  it("rejects garbage and impossible dates", () => {
+    expect(normalizeBilledThrough({ billedThrough: "zzzz-invalid" }).error).toBe("Invalid billedThrough");
+    expect(normalizeBilledThrough({ billedThrough: "2026-02-31" }).error).toBe("Invalid billedThrough");
   });
 });

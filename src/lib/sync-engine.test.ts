@@ -173,6 +173,32 @@ describe("SyncEngine.enqueue collapsing", () => {
     expect(queue[0].payload).toEqual({ name: "B" });
   });
 
+  it("keeps earlier fields when a later partial update is queued", () => {
+    engine.enqueue({
+      entity: "sessions",
+      action: "update",
+      entityId: "remote-session",
+      payload: { notes: [{ id: "n1", text: "Keep this" }] },
+    });
+    engine.enqueue({
+      entity: "sessions",
+      action: "update",
+      entityId: "remote-session",
+      payload: { billable: false },
+    });
+
+    const queue = queueOf(engine);
+    expect(queue).toHaveLength(1);
+    expect(queue[0].payload).toEqual({
+      notes: [{ id: "n1", text: "Keep this" }],
+      billable: false,
+    });
+    expect(engine.getPendingUpdates("sessions").get("remote-session")).toEqual({
+      notes: [{ id: "n1", text: "Keep this" }],
+      billable: false,
+    });
+  });
+
   it("keeps a delete for a remote entity and drops its queued update", () => {
     engine.enqueue({
       entity: "clients",
@@ -645,6 +671,27 @@ describe("SyncEngine writes made while a create is on the wire", () => {
     expect(queueOf(engine)).toHaveLength(0);
   });
 
+  it("makes a second flush wait until the create already on the wire has landed", async () => {
+    engine.enqueue({ entity: "tasks", action: "create", entityId: "local-t", payload: { title: "A" } });
+    online = true;
+    const first = engine.flush();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+
+    let secondDone = false;
+    const second = engine.flush().then(() => {
+      secondDone = true;
+    });
+    await Promise.resolve();
+    expect(secondDone).toBe(false);
+    expect(queueOf(engine)).toHaveLength(1);
+
+    release();
+    await first;
+    await second;
+    expect(secondDone).toBe(true);
+    expect(queueOf(engine)).toHaveLength(0);
+  });
+
   it("deletes the created row when the delete arrives mid-create", async () => {
     engine.enqueue({ entity: "tasks", action: "create", entityId: "local-t", payload: { title: "A" } });
     online = true;
@@ -657,5 +704,40 @@ describe("SyncEngine writes made while a create is on the wire", () => {
     await vi.waitFor(() => expect(calls).toHaveLength(2));
 
     expect(calls[1]).toMatchObject({ action: "delete", id: "remote-tasks" });
+  });
+});
+
+describe("SyncEngine direct writes", () => {
+  let engine: ReturnType<typeof getSyncEngine>;
+
+  beforeEach(() => {
+    online = true;
+    calls.length = 0;
+    failEntities = new Set();
+    engine = getSyncEngine();
+    engine.clear();
+    engine.setOwner(TEST_ACCOUNT);
+  });
+
+  it("keeps a direct update queued until the store reports it sent", async () => {
+    engine.beginDirectWrite("tasks", "update", "remote-task", { title: "Edited" });
+    expect(queueOf(engine)).toHaveLength(1);
+    await engine.flush();
+    expect(calls).toHaveLength(0);
+    expect(queueOf(engine)).toHaveLength(1);
+
+    engine.finishDirectWrite("sent");
+    expect(queueOf(engine)).toHaveLength(0);
+  });
+
+  it("replays a direct update that never reached the server", async () => {
+    engine.beginDirectWrite("tasks", "update", "remote-task", { title: "Edited" });
+    engine.finishDirectWrite("unreachable");
+    expect(queueOf(engine)).toHaveLength(1);
+    await engine.flush();
+    expect(calls).toEqual([
+      expect.objectContaining({ entity: "tasks", action: "update", id: "remote-task" }),
+    ]);
+    expect(queueOf(engine)).toHaveLength(0);
   });
 });

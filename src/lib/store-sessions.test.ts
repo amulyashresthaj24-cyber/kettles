@@ -50,15 +50,33 @@ const queued: Queued[] = [];
 vi.mock("./sync-engine", () => ({
   getSyncEngine: () => ({
     enqueue: (op: Queued) => queued.push(op),
+    beginDirectWrite: (entity: string, action: string, entityId: string, payload: Record<string, unknown>) => {
+      queued.push({ entity, action, entityId, payload });
+    },
+    finishDirectWrite: (outcome: "sent" | "unreachable" | "refused") => {
+      if (outcome === "unreachable") return;
+      const index = [...queued].reverse().findIndex((op) => op.action === "update" || op.action === "delete");
+      if (index === -1) return;
+      queued.splice(queued.length - 1 - index, 1);
+    },
     hasPendingCreate: (entity: string, entityId: string) =>
       queued.some((q) => q.entity === entity && q.entityId === entityId && q.action === "create"),
     hasPending: (entity: string, entityId: string) =>
       queued.some((q) => q.entity === entity && q.entityId === entityId),
-    resolveId: (_entity: string, entityId: string) => entityId,
+    resolveId: (entity: string, entityId: string) => remapped.get(`${entity}:${entityId}`) ?? entityId,
     getDeadLetters: () => [],
-    getPendingUpdates: () => new Map(),
+    getPendingUpdates: (entity: string) => {
+      const map = new Map<string, Record<string, unknown>>();
+      for (const op of queued) {
+        if (op.entity !== entity || (op.action !== "create" && op.action !== "update")) continue;
+        const previous = map.get(op.entityId);
+        map.set(op.entityId, previous ? { ...previous, ...op.payload } : { ...op.payload });
+      }
+      return map;
+    },
     getPendingCreates: () => new Map(),
-    getPendingDeletes: () => new Set(),
+    getPendingDeletes: (entity: string) =>
+      new Set(queued.filter((q) => q.entity === entity && q.action === "delete").map((q) => q.entityId)),
     getStatus: () => ({ pending: 0, deadLetters: 0, syncing: false }),
     subscribe: () => () => {},
     flush: async () => {},
@@ -79,11 +97,21 @@ let apiNetworkDown = false;
 let serverSupportsDelta = true;
 /** Session updates are refused by the server (a 4xx, not an outage). */
 let apiRefusesUpdates = false;
+/** Only session updates are refused, so a project delete can still land. */
+let apiRefusesSessionUpdates = false;
+/** Session creates are refused by the server (a 4xx, not an outage). */
+let apiRefusesSessionCreates = false;
+let remoteTasks: Array<Record<string, unknown>> = [];
+let remoteProjects: Array<Record<string, unknown>> = [];
+let remoteClients: Array<Record<string, unknown>> = [];
 /**
  * When set, every session create/update/delete waits on this before answering,
  * so a test can act while a request is still on the wire.
  */
 let holdSessionWrites: Promise<void> | null = null;
+let holdTaskWrites: Promise<void> | null = null;
+/** Server ids the sync engine has already minted for local rows. */
+const remapped = new Map<string, string>();
 
 function holdWrites() {
   let release!: () => void;
@@ -111,13 +139,14 @@ vi.mock("./supabase", () => ({
       create: async (payload: Record<string, unknown>) => {
         apiCalls.push({ method: "create", payload });
         if (holdSessionWrites) await holdSessionWrites;
+        if (apiRefusesSessionCreates) throw new Error("400: refused");
         return { ...payload, id: REMOTE_ID };
       },
       update: async (id: string, payload: Record<string, unknown>) => {
         apiCalls.push({ method: "update", id, payload });
         if (holdSessionWrites) await holdSessionWrites;
         if (apiNetworkDown) throw networkError();
-        if (apiRefusesUpdates) throw new Error("400: refused");
+        if (apiRefusesUpdates || apiRefusesSessionUpdates) throw new Error("400: refused");
         return { id, ...payload };
       },
       delete: async (id: string) => {
@@ -133,16 +162,19 @@ vi.mock("./supabase", () => ({
         return {
           sessions: remoteSessions.filter((s) => (s.updatedAt ?? 0) >= since),
           total: remoteSessions.length,
+          ids: remoteSessions.map((s) => s.id),
         };
       },
     },
     tasks: {
+      list: async () => ({ tasks: remoteTasks }),
       create: async (payload: Record<string, unknown>) => {
         apiCalls.push({ method: "tasks.create", payload });
         return { ...payload, id: REMOTE_ID };
       },
       update: async (id: string, payload: Record<string, unknown>) => {
         apiCalls.push({ method: "tasks.update", id, payload });
+        if (holdTaskWrites) await holdTaskWrites;
         if (apiRefusesUpdates) throw new Error("400: refused");
         return { id, ...payload };
       },
@@ -151,8 +183,22 @@ vi.mock("./supabase", () => ({
         return { success: true };
       },
     },
-    projects: { create: async () => ({}), update: async (id: string) => ({ id }), delete: async () => ({}) },
-    clients: { create: async () => ({}), update: async (id: string) => ({ id }), delete: async () => ({}) },
+    projects: {
+      list: async () => ({ projects: remoteProjects }),
+      create: async () => ({}),
+      update: async (id: string) => ({ id }),
+      delete: async (id: string) => {
+        apiCalls.push({ method: "projects.delete", id });
+        if (apiRefusesUpdates) throw new Error("400: refused");
+        return { success: true };
+      },
+    },
+    clients: {
+      list: async () => ({ clients: remoteClients }),
+      create: async () => ({}),
+      update: async (id: string) => ({ id }),
+      delete: async () => ({}),
+    },
     profile: { get: async () => null, upsert: async () => ({}) },
   },
 }));
@@ -202,11 +248,25 @@ beforeEach(() => {
   remoteSessions = [];
   apiNetworkDown = false;
   apiRefusesUpdates = false;
+  apiRefusesSessionUpdates = false;
+  apiRefusesSessionCreates = false;
+  remoteTasks = [];
+  remoteProjects = [];
+  remoteClients = [];
   holdSessionWrites = null;
+  holdTaskWrites = null;
+  remapped.clear();
   serverSupportsDelta = true;
   useApp.setState({ sessionsCursor: undefined, sessionsFullSyncAt: undefined });
   vi.useRealTimers();
-  useApp.setState({ sessions: [], activeSessionId: null, tasks: [], projects: [], error: null });
+  useApp.setState({
+    sessions: [],
+    activeSessionId: null,
+    pendingIdleRecoverySessionId: null,
+    tasks: [],
+    projects: [],
+    error: null,
+  });
   seedTask();
 });
 
@@ -383,9 +443,9 @@ describe("timer started offline", () => {
     const id = await startOffline();
     await useApp.getState().stopSession();
 
-    expect(writesFor(id)).toContainEqual(
-      expect.objectContaining({ action: "update", payload: expect.objectContaining({ state: "confirmed" }) })
-    );
+    const last = writesFor(id).at(-1);
+    expect(last?.action).toBe("create");
+    expect(last?.payload).toEqual(expect.objectContaining({ state: "confirmed" }));
   });
 
   it("cancels the queued create when the timer is discarded", async () => {
@@ -425,9 +485,9 @@ describe("remapStoreIds", () => {
 
   function slice() {
     const { clients, projects, tasks, sessions, activeSessionId, pendingIdleRecoverySessionId,
-      completionAlarmSessionId, selectedProjectId, selectedTaskId } = useApp.getState();
+      completionAlarmSessionId, selectedProjectId, selectedTaskId, characterAwardedKeys, characterLedger } = useApp.getState();
     return { clients, projects, tasks, sessions, activeSessionId, pendingIdleRecoverySessionId,
-      completionAlarmSessionId, selectedProjectId, selectedTaskId };
+      completionAlarmSessionId, selectedProjectId, selectedTaskId, characterAwardedKeys, characterLedger };
   }
 
   const session = (id: string, extra: Partial<Session> = {}): Session =>
@@ -462,6 +522,37 @@ describe("remapStoreIds", () => {
     expect(next.tasks?.[0].id).toBe(REMOTE);
     expect(next.sessions?.[0].taskId).toBe(REMOTE);
     expect(next.selectedTaskId).toBe(REMOTE);
+  });
+
+  it("rewrites a Game Mode award key when a task id is remapped", () => {
+    useApp.setState({
+      tasks: [{ id: LOCAL, title: "Offline task", projectId: PROJECT_ID, status: "done" } as never],
+      characterAwardedKeys: [`task:${LOCAL}`],
+    });
+    const next = remapStoreIds(slice(), { entity: "tasks", localId: LOCAL, remoteId: REMOTE });
+    expect(next.characterAwardedKeys).toEqual([`task:${REMOTE}`]);
+  });
+
+  it("rewrites a Game Mode ledger row when a task id is remapped", () => {
+    useApp.setState({
+      tasks: [{ id: LOCAL, title: "Offline task", projectId: PROJECT_ID, status: "done" } as never],
+      characterAwardedKeys: [`task:${LOCAL}`],
+      characterLedger: [
+        {
+          id: "local_award",
+          idempotencyKey: `task:${LOCAL}`,
+          eventType: "task_complete",
+          sourceId: LOCAL,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: 1,
+        },
+      ],
+    });
+    const next = remapStoreIds(slice(), { entity: "tasks", localId: LOCAL, remoteId: REMOTE });
+    expect(next.characterLedger).toEqual([
+      expect.objectContaining({ idempotencyKey: `task:${REMOTE}`, sourceId: REMOTE }),
+    ]);
   });
 
   it("points tasks and sessions at a remapped project", () => {
@@ -508,8 +599,8 @@ describe("loadSessions duplicate repair", () => {
     expect(useApp.getState().sessions.map((s) => s.id)).toEqual([REMOTE_ID]);
   });
 
-  it("keeps a local row that differs from the server row", async () => {
-    // Same start, different duration: not a copy, and its hours are real.
+  it("adopts the server row and keeps the local hours when duration differs", async () => {
+    // Same start: the create landed, then the local timer kept running.
     const startedAt = Date.UTC(2026, 10, 2, 9, 0, 0, 123);
     const localId = uid();
     useApp.setState({
@@ -519,7 +610,10 @@ describe("loadSessions duplicate repair", () => {
 
     await useApp.getState().loadSessions();
 
-    expect(useApp.getState().sessions.map((s) => s.id).sort()).toEqual([REMOTE_ID, localId].sort());
+    expect(useApp.getState().sessions).toHaveLength(1);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, durationSeconds: 3600, state: "confirmed" })
+    );
   });
 });
 
@@ -608,6 +702,60 @@ describe("local id invariant", () => {
 describe("writeEntity", () => {
   const taskWrites = (id: string) => queued.filter((q) => q.entity === "tasks" && q.entityId === id);
 
+  it("holds a timer until an offline task has a server id", async () => {
+    online = false;
+    const task = await useApp.getState().addTask({ title: "Draft", projectId: PROJECT_ID } as never);
+    online = true;
+
+    const session = await useApp.getState().startSession(task.id);
+
+    expect(session).not.toBeNull();
+    expect(active().state).toBe("running");
+    expect(apiCalls.filter((call) => call.method === "create")).toHaveLength(0);
+    expect(queued).toContainEqual(
+      expect.objectContaining({
+        entity: "sessions",
+        action: "create",
+        payload: expect.objectContaining({ taskId: task.id }),
+      })
+    );
+  });
+
+  it("starts a timer with the remapped task id once the offline create has landed", async () => {
+    online = false;
+    const task = await useApp.getState().addTask({ title: "Draft", projectId: PROJECT_ID } as never);
+    remapped.set(`tasks:${task.id}`, REMOTE_ID);
+    queued.length = 0;
+    online = true;
+
+    await useApp.getState().startSession(task.id);
+
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "create",
+        payload: expect.objectContaining({ taskId: REMOTE_ID, clientKey: expect.any(String) }),
+      })
+    );
+  });
+
+  it("holds a task create until an offline project has a server id", async () => {
+    online = false;
+    const project = await useApp.getState().addProject({ name: "Offline", color: "#111", billable: false });
+    online = true;
+
+    const task = await useApp.getState().addTask({ title: "Draft", projectId: project.id } as never);
+
+    expect(task.projectId).toBe(project.id);
+    expect(apiCalls.filter((call) => call.method === "tasks.create")).toHaveLength(0);
+    expect(queued).toContainEqual(
+      expect.objectContaining({
+        entity: "tasks",
+        action: "create",
+        payload: expect.objectContaining({ projectId: project.id }),
+      })
+    );
+  });
+
   it("folds an edit into the queued create of a task made offline", async () => {
     // The reported bug: edited right after reconnecting, before the create was
     // sent, the update went out with the local id and the server rejected it
@@ -623,6 +771,67 @@ describe("writeEntity", () => {
       expect.objectContaining({ action: "update", payload: expect.objectContaining({ title: "Renamed" }) })
     );
     expect(useApp.getState().tasks.find((t) => t.id === task.id)?.title).toBe("Renamed");
+  });
+
+  it("unlinks logged time when a task is deleted", async () => {
+    useApp.setState({
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt: Date.now() - 3_600_000,
+          endedAt: Date.now(),
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+
+    await useApp.getState().deleteTask(TASK_ID);
+
+    expect(useApp.getState().tasks.some((task) => task.id === TASK_ID)).toBe(false);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ taskId: "", isDraft: false, state: "confirmed" })
+    );
+  });
+
+  it("keeps a running timer classified after its task is deleted", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().deleteTask(TASK_ID);
+    const session = useApp.getState().sessions.find((row) => row.id === REMOTE_ID);
+    expect(session).toEqual(expect.objectContaining({ taskId: "", isDraft: false, state: "running" }));
+
+    apiCalls = [];
+    await useApp.getState().finishSession();
+    await useApp.getState().confirmSession();
+    expect(apiCalls.some((call) => call.method === "update")).toBe(true);
+    expect(useApp.getState().sessions.find((row) => row.id === REMOTE_ID)?.state).toBe("confirmed");
+  });
+
+  it("creates a stopped session after its task was deleted before the create landed", async () => {
+    const release = holdWrites();
+    const starting = useApp.getState().startSession(TASK_ID);
+    await tick();
+    useApp.setState({
+      tasks: [],
+      sessions: useApp.getState().sessions.map((session) => ({
+        ...session,
+        taskId: "",
+        isDraft: false,
+      })),
+    });
+    const stopping = useApp.getState().stopSession();
+    release();
+    await starting;
+    await stopping;
+    expect(apiCalls.some((call) => call.method === "create" || call.method === "update")).toBe(true);
+    expect(useApp.getState().sessions[0]?.state).toBe("confirmed");
   });
 
   it("cancels the queued create when an offline task is deleted online", async () => {
@@ -925,6 +1134,183 @@ describe("incremental session sync", () => {
   });
 });
 
+describe("reopened drafts stay timers", () => {
+  it("clears the draft end when review goes back to the timer", async () => {
+    const startedAt = Date.now() - 120_000;
+    const endedAt = startedAt + 60_000;
+    const draft: Session = {
+      id: REMOTE_ID,
+      taskId: "",
+      projectId: PROJECT_ID,
+      billable: false,
+      startedAt,
+      endedAt,
+      durationSeconds: 60,
+      paused: true,
+      state: "draft",
+      isDraft: true,
+      notes: [],
+    };
+    useApp.setState({ sessions: [draft], activeSessionId: null });
+
+    useApp.getState().reviewDraftSession(draft.id);
+    expect(useApp.getState().sessions[0]?.endedAt).toBeUndefined();
+
+    await useApp.getState().resumeFromFinishing();
+    const resumed = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(resumed?.state).toBe("running");
+    expect(resumed?.endedAt).toBeUndefined();
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({ state: "running", endedAt: null }),
+      })
+    );
+  });
+
+  it("reopens a running timer the server still marks as ended", async () => {
+    const startedAt = Date.now() - 120_000;
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: "",
+        projectId: PROJECT_ID,
+        billable: false,
+        startedAt,
+        endedAt: startedAt + 60_000,
+        durationSeconds: 60,
+        paused: false,
+        state: "running",
+        isDraft: true,
+        notes: [],
+        updatedAt: startedAt,
+      } as Session,
+    ];
+    remoteTasks = [];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    const reopened = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(reopened?.state).toBe("running");
+    expect(reopened?.endedAt).toBeUndefined();
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({ endedAt: null }),
+      })
+    );
+  });
+
+  it("keeps the task when a classified timer is saved as a draft and reviewed", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().saveSessionAsDraft();
+    const draft = useApp.getState().sessions[0];
+    expect(draft?.state).toBe("draft");
+    expect(draft?.taskId).toBe(TASK_ID);
+
+    useApp.getState().reviewDraftSession(draft!.id);
+    const reviewed = useApp.getState().sessions[0];
+    expect(reviewed?.state).toBe("finishing");
+    expect(reviewed?.isDraft).toBe(false);
+    expect(reviewed?.taskId).toBe(TASK_ID);
+
+    const logged = await useApp.getState().confirmSession();
+    expect(logged?.state).toBe("confirmed");
+    expect(useApp.getState().tasks).toHaveLength(1);
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ state: "confirmed" }),
+      })
+    );
+  });
+
+  it("keeps a saved timer classified after going back to the timer and reloading", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().saveSessionAsDraft();
+    const draft = useApp.getState().sessions[0];
+    expect(draft?.taskId).toBe(TASK_ID);
+
+    useApp.getState().reviewDraftSession(draft!.id);
+    await settleWrites("sessions");
+    await useApp.getState().resumeFromFinishing();
+    await settleWrites("sessions");
+
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ state: "draft", isDraft: false }),
+      })
+    );
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ state: "finishing", isDraft: false, endedAt: null }),
+      })
+    );
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ state: "running", isDraft: false, endedAt: null }),
+      })
+    );
+
+    const local = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(local?.isDraft).toBe(false);
+
+    // The server still has the draft flag from the save. A reload must not
+    // turn the running timer back into an unclassified draft.
+    remoteSessions = [
+      {
+        ...local!,
+        isDraft: true,
+        state: "running",
+        paused: false,
+        endedAt: undefined,
+        updatedAt: Date.now() + 1_000,
+        unacked: undefined,
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+    useApp.setState({ sessions: [], activeSessionId: null });
+
+    await useApp.getState().loadAll();
+
+    const loaded = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(loaded?.isDraft).toBe(false);
+    expect(loaded?.taskId).toBe(TASK_ID);
+    expect(loaded?.state).toBe("running");
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+  });
+
+  it("keeps a deleted-task timer classified when it is saved as a draft", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().deleteTask(TASK_ID);
+    await settleWrites("sessions");
+    expect(active().taskId).toBe("");
+    expect(active().isDraft).toBe(false);
+
+    await useApp.getState().saveSessionAsDraft();
+    const draft = useApp.getState().sessions[0];
+    expect(draft?.state).toBe("draft");
+    expect(draft?.isDraft).toBe(false);
+
+    useApp.getState().reviewDraftSession(draft!.id);
+    const reviewed = useApp.getState().sessions[0];
+    expect(reviewed?.state).toBe("finishing");
+    expect(reviewed?.isDraft).toBe(false);
+  });
+});
+
 describe("draft expiry and AI tracking", () => {
   const DAY = 24 * 60 * MIN;
 
@@ -986,5 +1372,850 @@ describe("draft expiry and AI tracking", () => {
     expect(active().agentSegments).toEqual([
       expect.objectContaining({ runId: "run-on", agent: "claude-code", label: "refactor", status: "ok" }),
     ]);
+  });
+});
+
+describe("refused writes roll back", () => {
+  it("puts an idle pause back when the server refuses it", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    apiRefusesUpdates = true;
+    await useApp.getState().pauseSessionForIdle(300);
+    expect(active().state).toBe("running");
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBeNull();
+    expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("returns null and restores the idle prompt when resolution is refused", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSessionForIdle(300);
+    apiRefusesUpdates = true;
+    const summary = await useApp.getState().resolveIdleRecovery("count_as_work");
+    expect(summary).toBeNull();
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBeTruthy();
+    expect(active().pendingIdleRecovery?.status).toBe("pending");
+  });
+
+  it("puts a classified draft back when the server refuses it", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().saveSessionAsDraft();
+    const draft = useApp.getState().sessions[0];
+    useApp.getState().reviewDraftSession(draft.id);
+    await settleWrites("sessions");
+    apiRefusesUpdates = true;
+    useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false);
+    await settleWrites("sessions");
+    expect(active().billable).toBe(true);
+    expect(active().isDraft).toBe(false);
+    expect(active().taskId).toBe(TASK_ID);
+    expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("puts a note back when the server refuses it", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    apiRefusesUpdates = true;
+    useApp.getState().addSessionNote("Keep this");
+    await settleWrites("sessions");
+    expect(active().notes ?? []).toHaveLength(0);
+    expect(useApp.getState().error).toContain("refused");
+  });
+});
+
+describe("sessions on a task with no project", () => {
+  it("persists confirm instead of leaving the server row running", async () => {
+    useApp.setState({
+      tasks: [
+        {
+          id: TASK_ID,
+          title: "Loose work",
+          projectId: null,
+          status: "doing",
+          tags: [],
+          createdAt: Date.now(),
+        } as never,
+      ],
+    });
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    expect(active().isDraft).toBe(false);
+    apiCalls = [];
+    await useApp.getState().finishSession();
+    await useApp.getState().confirmSession();
+    expect(apiCalls.some((call) => call.method === "update")).toBe(true);
+    expect(useApp.getState().sessions[0].state).toBe("confirmed");
+    expect(useApp.getState().activeSessionId).toBeNull();
+  });
+
+  it("creates a stopped session that has a task and no project", async () => {
+    useApp.setState({
+      tasks: [
+        {
+          id: TASK_ID,
+          title: "Loose work",
+          projectId: null,
+          status: "doing",
+          tags: [],
+          createdAt: Date.now(),
+        } as never,
+      ],
+    });
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    apiCalls = [];
+    await useApp.getState().stopSession();
+    expect(apiCalls.some((call) => call.method === "update")).toBe(true);
+    expect(useApp.getState().sessions[0].state).toBe("confirmed");
+  });
+});
+
+describe("local drafts persist when stopped", () => {
+  it("creates a classified draft on the server when it is stopped", async () => {
+    await useApp.getState().startDraftSession(PROJECT_ID);
+    useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, true);
+    await settleWrites("sessions");
+    apiCalls = [];
+    await useApp.getState().stopSession();
+    expect(apiCalls.some((call) => call.method === "create")).toBe(true);
+    expect(useApp.getState().sessions[0].state).toBe("confirmed");
+  });
+});
+
+describe("idle recovery stays in charge of the timer", () => {
+  it("does not resume, finish, or stop while a gap is unresolved", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSessionForIdle(300);
+    expect(active().state).toBe("paused");
+
+    await useApp.getState().resumeSession();
+    expect(active().state).toBe("paused");
+
+    await useApp.getState().finishSession();
+    expect(active().state).toBe("paused");
+
+    expect(await useApp.getState().stopSession()).toBeNull();
+    expect(active().state).toBe("paused");
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBeTruthy();
+  });
+
+  it("restores the idle prompt pointer after sessions reload", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSessionForIdle(300);
+    const paused = { ...active() };
+    useApp.setState({ pendingIdleRecoverySessionId: null, sessions: [] });
+    remoteSessions = [paused];
+
+    await useApp.getState().loadSessions();
+
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBe(paused.id);
+  });
+});
+
+describe("deleteProject mirrors the server cascade", () => {
+  it("drops the project's tasks and unlinks logged time", async () => {
+    useApp.setState({
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt: Date.now() - 3_600_000,
+          endedAt: Date.now(),
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+
+    await useApp.getState().deleteProject(PROJECT_ID);
+
+    expect(useApp.getState().projects.some((project) => project.id === PROJECT_ID)).toBe(false);
+    expect(useApp.getState().tasks.some((task) => task.id === TASK_ID)).toBe(false);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, taskId: "", projectId: "", isDraft: false, state: "confirmed" })
+    );
+  });
+
+  it("keeps already billed hours closed after the project is deleted", async () => {
+    const endedAt = new Date(2026, 8, 10, 11).getTime();
+    useApp.setState({
+      projects: [{ id: PROJECT_ID, name: "Acme", billable: true, billedThrough: "2026-09-15" } as never],
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt: endedAt - 3_600_000,
+          endedAt,
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+
+    await useApp.getState().deleteProject(PROJECT_ID);
+
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, projectId: "", billedThrough: "2026-09-15" })
+    );
+    expect(apiCalls.some((call) => call.method === "update" && (call.payload as { billedThrough?: string })?.billedThrough === "2026-09-15")).toBe(true);
+  });
+
+  it("does not keep a billed stamp the server refused after the project is deleted", async () => {
+    const endedAt = new Date(2026, 8, 10, 11).getTime();
+    useApp.setState({
+      projects: [{ id: PROJECT_ID, name: "Acme", billable: true, billedThrough: "2026-09-15" } as never],
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt: endedAt - 3_600_000,
+          endedAt,
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+    apiRefusesSessionUpdates = true;
+
+    await useApp.getState().deleteProject(PROJECT_ID);
+
+    expect(useApp.getState().projects.some((project) => project.id === PROJECT_ID)).toBe(false);
+    expect(useApp.getState().sessions[0].billedThrough).toBeUndefined();
+    expect(useApp.getState().sessions[0].projectId).toBe("");
+  });
+
+  it("rolls a billed stamp back when the server refuses it", async () => {
+    useApp.setState({
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: "",
+          projectId: "",
+          billable: true,
+          startedAt: Date.now() - 3_600_000,
+          endedAt: Date.now(),
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+    apiRefusesUpdates = true;
+    await expect(useApp.getState().markSessionsBilledThrough([REMOTE_ID], "2026-09-15")).rejects.toThrow(/mark time billed/);
+    expect(useApp.getState().sessions[0].billedThrough).toBeUndefined();
+  });
+
+  it("leaves tasks and sessions alone when the server refuses the delete", async () => {
+    const remoteProject = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const remoteTask = "ffffffff-1111-2222-3333-444444444444";
+    useApp.setState({
+      projects: [{ id: remoteProject, name: "Acme", billable: true } as never],
+      tasks: [{ id: remoteTask, title: "Write the report", projectId: remoteProject, status: "doing" } as never],
+    });
+    apiRefusesUpdates = true;
+    await expect(useApp.getState().deleteProject(remoteProject)).rejects.toThrow(/refused/);
+    expect(useApp.getState().projects.some((project) => project.id === remoteProject)).toBe(true);
+    expect(useApp.getState().tasks.some((task) => task.id === remoteTask)).toBe(true);
+  });
+});
+
+describe("manual sessions are marked as manual", () => {
+  it("stamps source so Game Mode can half-weight the award", async () => {
+    const created = await useApp.getState().addManualSession({
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt: Date.now() - 1_800_000,
+      endedAt: Date.now(),
+      billable: true,
+    });
+    expect(created?.source).toBe("manual");
+  });
+
+  it("stores a description as a note at the start of the entry", async () => {
+    const startedAt = Date.now() - 1_800_000;
+    const created = await useApp.getState().addManualSession({
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+      description: "Homepage copy",
+    });
+    expect(created?.notes).toEqual([
+      expect.objectContaining({ timestamp: 0, text: "Homepage copy" }),
+    ]);
+  });
+
+  it("logs time for a task that has no project", async () => {
+    const looseId = "task-loose";
+    useApp.setState({
+      tasks: [
+        ...useApp.getState().tasks,
+        {
+          id: looseId,
+          title: "Inbox",
+          projectId: null,
+          status: "todo",
+          tags: [],
+          createdAt: Date.now(),
+        } as never,
+      ],
+    });
+    const startedAt = Date.now() - 1_800_000;
+    const created = await useApp.getState().addManualSession({
+      projectId: "",
+      taskId: looseId,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: false,
+    });
+    expect(created?.projectId).toBe("");
+    expect(created?.taskId).toBe(looseId);
+    expect(created?.billable).toBe(false);
+
+    const updated = await useApp.getState().updateManualSession(created!.id, {
+      projectId: "",
+      taskId: looseId,
+      startedAt,
+      endedAt: startedAt + 900_000,
+      billable: false,
+    });
+    expect(updated?.projectId).toBe("");
+    expect(updated?.durationSeconds).toBe(900);
+  });
+
+  it("reuses the task when a manual log is retried after the session write fails", async () => {
+    const startedAt = Date.now() - 1_800_000;
+    const input = {
+      projectId: PROJECT_ID,
+      taskTitle: "Homepage copy",
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+    };
+    apiRefusesSessionCreates = true;
+    expect(await useApp.getState().addManualSession(input)).toBeNull();
+    expect(useApp.getState().tasks.filter((task) => task.title === "Homepage copy")).toHaveLength(1);
+
+    apiRefusesSessionCreates = false;
+    const created = await useApp.getState().addManualSession(input);
+    expect(created?.taskId).toBe(
+      useApp.getState().tasks.find((task) => task.title === "Homepage copy")?.id
+    );
+    expect(useApp.getState().tasks.filter((task) => task.title === "Homepage copy")).toHaveLength(1);
+  });
+});
+
+describe("loadAll keeps offline creates", () => {
+  it("restores a queued task create after a reload dropped it from memory", async () => {
+    const localId = "offlinetask";
+    useApp.setState({ tasks: [] });
+    queued.push({
+      entity: "tasks",
+      action: "create",
+      entityId: localId,
+      payload: { title: "Created offline", projectId: PROJECT_ID, status: "todo" },
+    });
+    remoteTasks = [];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().tasks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: localId, title: "Created offline", projectId: PROJECT_ID }),
+      ])
+    );
+  });
+
+  it("does not drop a local project the server list does not include yet", async () => {
+    const localId = "offlineproj";
+    useApp.setState({
+      projects: [{ id: localId, name: "Offline", billable: false } as never],
+    });
+    queued.push({
+      entity: "projects",
+      action: "create",
+      entityId: localId,
+      payload: { name: "Offline" },
+    });
+    await useApp.getState().loadAll();
+    expect(useApp.getState().projects.some((project) => project.id === localId)).toBe(true);
+  });
+
+  it("keeps a queued project delete cascaded when the server still lists the old rows", async () => {
+    const projectId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const taskId = "ffffffff-1111-2222-3333-444444444444";
+    const endedAt = new Date(2026, 8, 10, 11).getTime();
+    useApp.setState({
+      projects: [{ id: projectId, name: "Acme", billable: true, billedThrough: "2026-09-15" } as never],
+      tasks: [{ id: taskId, title: "Write the report", projectId, status: "doing" } as never],
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId,
+          projectId,
+          billable: true,
+          startedAt: endedAt - 3_600_000,
+          endedAt,
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+    online = false;
+    await useApp.getState().deleteProject(projectId);
+    remoteProjects = [{ id: projectId, name: "Acme", billable: true, billedThrough: "2026-09-15" }];
+    remoteTasks = [{ id: taskId, title: "Write the report", projectId, status: "doing" }];
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId,
+        projectId,
+        billable: true,
+        startedAt: endedAt - 3_600_000,
+        endedAt,
+        durationSeconds: 3600,
+        paused: true,
+        state: "confirmed",
+        isDraft: false,
+        notes: [],
+      } as Session,
+    ];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().projects.some((project) => project.id === projectId)).toBe(false);
+    expect(useApp.getState().tasks.some((task) => task.id === taskId)).toBe(false);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, projectId: "", taskId: "", billedThrough: "2026-09-15" })
+    );
+  });
+});
+
+describe("stale running timers", () => {
+  it("saves the pause when a timer left running too long is frozen on load", async () => {
+    const startedAt = Date.now() - 5 * 60 * 60 * 1000;
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, state: "paused", paused: true })
+    );
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({ state: "paused", paused: true }),
+      })
+    );
+  });
+});
+
+describe("reload recovers a timer whose create never finished locally", () => {
+  it("adopts the server row when the local timer was paused before the create returned", async () => {
+    const startedAt = Date.now() - 60_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: "localtimer1",
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          durationSeconds: 45,
+          paused: true,
+          state: "paused",
+          isDraft: false,
+          notes: [],
+          unacked: true,
+          updatedAt: Date.now(),
+        } as Session,
+      ],
+      activeSessionId: "localtimer1",
+    });
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+        updatedAt: startedAt,
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().sessions).toHaveLength(1);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, state: "paused", durationSeconds: 45 })
+    );
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+  });
+
+  it("queues a create for a classified local timer the server never stored", async () => {
+    const startedAt = Date.now() - 30_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: "localtimer2",
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          durationSeconds: 12,
+          paused: true,
+          state: "paused",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+      activeSessionId: "localtimer2",
+    });
+    remoteSessions = [];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(queued).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ entity: "sessions", action: "create", entityId: "localtimer2" }),
+      ])
+    );
+    expect(useApp.getState().sessions.some((session) => session.id === "localtimer2")).toBe(true);
+  });
+
+  it("keeps a note added before the create returned", async () => {
+    const startedAt = Date.now() - 45_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: "localtimer-note",
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          durationSeconds: 0,
+          paused: false,
+          state: "running",
+          isDraft: false,
+          notes: [{ id: "n1", timestamp: 12, text: "called the client" }],
+          unacked: true,
+          updatedAt: Date.now(),
+        } as Session,
+      ],
+      activeSessionId: "localtimer-note",
+    });
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+        updatedAt: startedAt,
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().sessions).toHaveLength(1);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({
+        id: REMOTE_ID,
+        notes: [expect.objectContaining({ text: "called the client" })],
+      })
+    );
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({
+          notes: [expect.objectContaining({ text: "called the client" })],
+        }),
+      })
+    );
+  });
+
+  it("keeps a banked draft note after the create returned", async () => {
+    const startedAt = Date.now() - 90_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: "localdraft-note",
+          taskId: "",
+          projectId: PROJECT_ID,
+          billable: false,
+          startedAt,
+          endedAt: startedAt + 60_000,
+          durationSeconds: 60,
+          paused: true,
+          state: "draft",
+          isDraft: true,
+          notes: [{ id: "n2", timestamp: 20, text: "left a voicemail" }],
+          unacked: true,
+          updatedAt: Date.now(),
+        } as Session,
+      ],
+    });
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: "",
+        projectId: PROJECT_ID,
+        billable: false,
+        startedAt,
+        endedAt: startedAt + 60_000,
+        durationSeconds: 60,
+        paused: true,
+        state: "draft",
+        isDraft: true,
+        notes: [],
+        updatedAt: startedAt,
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().sessions).toHaveLength(1);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({
+        id: REMOTE_ID,
+        state: "draft",
+        notes: [expect.objectContaining({ text: "left a voicemail" })],
+      })
+    );
+  });
+
+  it("does not queue another create when two server rows share the local start", async () => {
+    const startedAt = Date.now() - 20_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: "localtimer3",
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          durationSeconds: 8,
+          paused: true,
+          state: "paused",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+      } as Session,
+      {
+        id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+      } as Session,
+    ];
+
+    await useApp.getState().loadAll();
+
+    expect(queued.some((op) => op.entity === "sessions" && op.action === "create")).toBe(false);
+  });
+});
+
+describe("reload keeps a session edit the server has not stored yet", () => {
+  it("does not put a paused timer back to running", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    const started = active();
+    await useApp.getState().pauseSession();
+    const paused = useApp.getState().sessions.find((session) => session.id === started.id || session.id === REMOTE_ID);
+    expect(paused?.state).toBe("paused");
+    expect(paused?.updatedAt).toBeGreaterThan(started.updatedAt ?? 0);
+
+    remoteSessions = [
+      {
+        ...paused!,
+        state: "running",
+        paused: false,
+        updatedAt: (paused!.updatedAt ?? Date.now()) - 10_000,
+      },
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+    const kept = useApp.getState().sessions.find((session) => session.id === paused!.id);
+    expect(kept?.state).toBe("paused");
+    expect(kept?.paused).toBe(true);
+  });
+
+  it("keeps an unacked pause when the server clock is ahead of this device", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSession();
+    const paused = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(paused?.state).toBe("paused");
+
+    useApp.setState({
+      sessions: [{ ...paused!, unacked: true }],
+    });
+    remoteSessions = [
+      {
+        ...paused!,
+        state: "running",
+        paused: false,
+        unacked: undefined,
+        updatedAt: (paused!.updatedAt ?? Date.now()) + 60_000,
+      },
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+    const kept = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(kept?.state).toBe("paused");
+    expect(kept?.paused).toBe(true);
+  });
+});
+
+describe("idle return persists while the create is in flight", () => {
+  it("writes returnedAt after the server mints the session id", async () => {
+    const release = holdWrites();
+    const starting = useApp.getState().startSession(TASK_ID);
+    await tick();
+    const pausing = useApp.getState().pauseSessionForIdle(300);
+    await tick();
+    useApp.getState().markIdleReturn(300);
+    expect(active().pendingIdleRecovery?.returnedAt).toBeTruthy();
+    release();
+    await starting;
+    await pausing;
+    await settleWrites("sessions");
+    expect(
+      apiCalls.some(
+        (call) =>
+          call.method === "update" &&
+          (call.payload as { pendingIdleRecovery?: { returnedAt?: number } })?.pendingIdleRecovery?.returnedAt
+      )
+    ).toBe(true);
+  });
+});
+
+describe("load waits for in-flight task writes", () => {
+  it("keeps a task edit that is still on the wire", async () => {
+    const remoteId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    useApp.setState({
+      tasks: [
+        {
+          id: remoteId,
+          title: "Write the report",
+          projectId: PROJECT_ID,
+          status: "doing",
+          tags: [],
+          createdAt: Date.now(),
+        } as never,
+      ],
+    });
+    remoteTasks = [
+      { id: remoteId, title: "Write the report", projectId: PROJECT_ID, status: "doing" },
+    ];
+    let release!: () => void;
+    holdTaskWrites = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const saving = useApp.getState().updateTask(remoteId, { title: "Edited title" });
+    await tick();
+    expect(useApp.getState().tasks.find((task) => task.id === remoteId)?.title).toBe("Edited title");
+    expect(queued).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ entity: "tasks", action: "update", entityId: remoteId }),
+      ])
+    );
+
+    const loading = useApp.getState().loadTasks();
+    await tick();
+    expect(useApp.getState().tasks.find((task) => task.id === remoteId)?.title).toBe("Edited title");
+
+    remoteTasks = [
+      { id: remoteId, title: "Edited title", projectId: PROJECT_ID, status: "doing" },
+    ];
+    release();
+    holdTaskWrites = null;
+    await saving;
+    await loading;
+    expect(useApp.getState().tasks.find((task) => task.id === remoteId)?.title).toBe("Edited title");
+    expect(queued.filter((op) => op.entityId === remoteId)).toHaveLength(0);
   });
 });

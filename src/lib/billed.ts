@@ -75,11 +75,38 @@ export function isTimestampBilled(ts: number, billedThrough?: string | null): bo
   return end != null && ts < end;
 }
 
+/**
+ * True when `next` is a valid billed-through day later than the project's
+ * current cutoff. Garbage stored values are treated as unset, matching
+ * `parseBilledThrough`, so a bad string cannot block Mark billed.
+ */
+export function shouldAdvanceBilledThrough(current: unknown, next: unknown): boolean {
+  const nextDate = parseBilledThrough(next);
+  if (!nextDate) return false;
+  const currentDate = parseBilledThrough(current);
+  return !currentDate || currentDate < nextDate;
+}
+
 export function isSessionBilled(
   session: Pick<Session, "endedAt">,
   billedThrough?: string | null
 ): boolean {
   return session.endedAt != null && isTimestampBilled(session.endedAt, billedThrough);
+}
+
+/**
+ * A session is billed when its project cutoff covers it, or when the session
+ * itself carries a cutoff. The session cutoff is what remains after the
+ * project is deleted, and what closes hours that never had a project.
+ */
+export function sessionInvoiceBilled(
+  session: Pick<Session, "endedAt" | "billedThrough">,
+  projectBilledThrough?: string | null
+): boolean {
+  return (
+    isSessionBilled(session, projectBilledThrough) ||
+    isSessionBilled(session, session.billedThrough)
+  );
 }
 
 export function formatBilledThroughLabel(value: unknown): string | null {

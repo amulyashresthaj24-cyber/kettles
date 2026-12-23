@@ -8,7 +8,91 @@ import { api, isNetworkError } from "../supabase";
 import { getSyncEngine } from "../sync-engine";
 import type { Session } from "../types";
 import { isRemoteId, normalizeSession, remapStoreIds } from "./model";
-import type { State, SyncAction, SyncEntity } from "./types";
+import type { GetState, SetState, State, SyncAction, SyncEntity } from "./types";
+
+let ackStore: { set: SetState; get: GetState } | null = null;
+
+/** Lets session writes mark a row unacked without importing the store. */
+export function bindSessionAckStore(set: SetState, get: GetState) {
+  ackStore = { set, get };
+}
+
+function sessionMatches(session: Session, id: string) {
+  const targetId = resolveSessionId(id);
+  return session.id === id || session.id === targetId || resolveSessionId(session.id) === targetId;
+}
+
+/** Remember that this row has a local edit the server has not stored yet. */
+export function markSessionUnacked(id: string) {
+  if (!ackStore) return;
+  const { set, get } = ackStore;
+  set({
+    sessions: get().sessions.map((session) =>
+      sessionMatches(session, id) ? { ...session, unacked: true } : session
+    ),
+  });
+}
+
+/** Drop the local ack flag once this edit is on the server, unless a newer edit replaced it. */
+export function clearSessionUnacked(id: string, updatedAt?: number) {
+  if (!ackStore) return;
+  const { set, get } = ackStore;
+  set({
+    sessions: get().sessions.map((session) => {
+      if (!sessionMatches(session, id) || !session.unacked) return session;
+      if (updatedAt != null && session.updatedAt !== updatedAt) return session;
+      const next = { ...session };
+      delete next.unacked;
+      return next;
+    }),
+  });
+}
+
+function withoutLocalSessionFields(payload: Record<string, unknown>) {
+  if (!("unacked" in payload)) return payload;
+  const { unacked: _unacked, ...rest } = payload;
+  return rest;
+}
+
+const PARENT_FIELDS: Partial<Record<SyncEntity, Array<{ field: string; parent: SyncEntity }>>> = {
+  projects: [{ field: "clientId", parent: "clients" }],
+  tasks: [{ field: "projectId", parent: "projects" }],
+  sessions: [
+    { field: "taskId", parent: "tasks" },
+    { field: "projectId", parent: "projects" },
+  ],
+};
+
+/** Swap local parent ids for the server ids the sync engine already minted. */
+function resolveParentIds(entity: SyncEntity, payload: Record<string, unknown>) {
+  const fields = PARENT_FIELDS[entity];
+  if (!fields) return payload;
+  const engine = getSyncEngine();
+  let next = payload;
+  for (const { field, parent } of fields) {
+    const value = next[field];
+    if (typeof value !== "string" || !value) continue;
+    const resolved = engine.resolveId(parent, value);
+    if (resolved !== value) next = { ...next, [field]: resolved };
+  }
+  return next;
+}
+
+/**
+ * A create still waiting on its parent cannot go out yet. The server rejects a
+ * local task or project id, and a reconnect can start a timer before that
+ * parent's create has been remapped.
+ */
+function blockedOnLocalParent(entity: SyncEntity, payload: Record<string, unknown>) {
+  const fields = PARENT_FIELDS[entity];
+  if (!fields) return false;
+  const engine = getSyncEngine();
+  return fields.some(({ field, parent }) => {
+    const value = payload[field];
+    if (typeof value !== "string" || !value || isRemoteId(value)) return false;
+    return engine.hasPendingCreate(parent, value) || engine.hasPending(parent, value);
+  });
+}
 
 /** Push a mutation onto the offline sync queue (replayed when back online). */
 export function queueMutation(
@@ -17,7 +101,11 @@ export function queueMutation(
   entityId: string,
   payload: Record<string, unknown>
 ) {
-  getSyncEngine().enqueue({ entity, action, entityId, payload });
+  const body =
+    action === "create" && typeof payload.clientKey !== "string"
+      ? { ...payload, clientKey: entityId }
+      : payload;
+  getSyncEngine().enqueue({ entity, action, entityId, payload: body });
 }
 
 export function handleSessionApiError(
@@ -34,9 +122,14 @@ export function handleSessionApiError(
                      msg.includes('no rows returned') ||
                      msg.includes('multiple or no rows');
   if (isNotFound) {
+    const active = get().activeSessionId;
+    const pendingIdle = get().pendingIdleRecoverySessionId;
+    const gone = (value: string | null) =>
+      !!value && (value === id || resolveSessionId(value) === id || resolveSessionId(id) === value);
     set({
-      sessions: get().sessions.filter((s: Session) => s.id !== id),
-      activeSessionId: null,
+      sessions: get().sessions.filter((s: Session) => s.id !== id && resolveSessionId(s.id) !== id),
+      ...(gone(active) ? { activeSessionId: null } : {}),
+      ...(gone(pendingIdle) ? { pendingIdleRecoverySessionId: null } : {}),
       error: "Session not found on server. Cleared locally.",
     });
   } else {
@@ -50,9 +143,9 @@ export function handleSessionApiError(
  *
  * - **Send now.** Online, and nothing is queued for this row. Returns the
  *   server's response.
- * - **Queue.** Offline, the server can't be reached, or an earlier write for
+ * - **Queue.** Offline, the server can't be reached, an earlier write for
  *   this row is still queued (sending this one first would let the older one
- *   land last). Returns `null`.
+ *   land last), or a parent create has not been remapped yet. Returns `null`.
  * - **Fold into the queued create.** A local row whose create hasn't gone out
  *   yet. The sync engine merges the patch into the create, or cancels both on
  *   delete. Sending it directly would hit the server with a local id it has
@@ -70,6 +163,11 @@ export async function writeEntity<T>(
   id: string,
   payload: Record<string, unknown>
 ): Promise<T | null> {
+  if (entity === "sessions") payload = withoutLocalSessionFields(payload);
+  payload = resolveParentIds(entity, payload);
+  if (action === "create" && typeof payload.clientKey !== "string") {
+    payload = { ...payload, clientKey: id };
+  }
   const engine = getSyncEngine();
   // The engine may already hold the server id for a row the store still knows
   // by its local one (the remap reaches the store when the flush ends). A
@@ -77,17 +175,37 @@ export async function writeEntity<T>(
   const target = engine.resolveId(entity, id);
   if (action === "create" && target !== id) action = "update";
   const queued = engine.hasPending(entity, target);
+  const waitingOnParent = action !== "delete" && blockedOnLocalParent(entity, payload);
 
   if (action !== "create" && !isRemoteId(target) && !queued) return null;
 
-  if (isOnline() && !queued) {
-    try {
-      if (action === "create") {
-        const { id: _localId, ...body } = payload;
-        return (await api[entity].create(body)) as T;
+  if (isOnline() && !queued && !waitingOnParent) {
+    // Creates wait for the server id before the row is shown, so a reload
+    // during the request either finds the new row or never had it. Updates and
+    // deletes are already on screen, and tasks, projects and clients are not
+    // cached, so the write has to be in the queue before it goes out.
+    if (action === "update" || action === "delete") {
+      engine.beginDirectWrite(entity, action, target, payload);
+      try {
+        const result =
+          action === "update"
+            ? ((await api[entity].update(target, payload)) as T)
+            : ((await api[entity].delete(target)) as T);
+        engine.finishDirectWrite("sent");
+        return result;
+      } catch (error) {
+        // Never reached the server, so nothing was rejected: keep the queued copy.
+        if (!isNetworkError(error)) {
+          engine.finishDirectWrite("refused");
+          throw error;
+        }
+        engine.finishDirectWrite("unreachable");
+        return null;
       }
-      if (action === "update") return (await api[entity].update(target, payload)) as T;
-      return (await api[entity].delete(target)) as T;
+    }
+    try {
+      const { id: _localId, ...body } = payload;
+      return (await api[entity].create(body)) as T;
     } catch (error) {
       // Never reached the server, so nothing was rejected: queue it instead.
       if (!isNetworkError(error)) throw error;
@@ -139,22 +257,17 @@ export function resolveSessionId(id: string): string {
   return sessionAliases.get(id) ?? id;
 }
 
-/**
- * Queue a session patch without trying the network first. For writes made from
- * a path that must not wait on a request (idle detection, unload).
- */
-export function queueSessionPatch(id: string, patch: Partial<Session>) {
-  const engine = getSyncEngine();
-  const target = engine.resolveId("sessions", resolveSessionId(id));
-  if (!isRemoteId(target) && !engine.hasPendingCreate("sessions", target)) return;
-  queueMutation("sessions", "update", target, patch as Record<string, unknown>);
-}
-
 /** Persist a session patch in the session lane, under the server id if one is known. */
-export async function persistSessionPatch(id: string, patch: Partial<Session>) {
-  await serialWrite("sessions", () =>
-    writeEntity("sessions", "update", resolveSessionId(id), patch as Record<string, unknown>)
+type SessionWritePatch = Omit<Partial<Session>, "endedAt"> & { endedAt?: number | null };
+
+export async function persistSessionPatch(id: string, patch: SessionWritePatch) {
+  const stamped = { ...patch, updatedAt: patch.updatedAt ?? Date.now() };
+  markSessionUnacked(id);
+  const remote = await serialWrite("sessions", () =>
+    writeEntity("sessions", "update", resolveSessionId(id), stamped as Record<string, unknown>)
   );
+  // A queued write is still unacked. Only a server response means this edit landed.
+  if (remote) clearSessionUnacked(id, stamped.updatedAt);
 }
 
 /**
@@ -163,7 +276,7 @@ export async function persistSessionPatch(id: string, patch: Partial<Session>) {
  */
 export function rollbackSessionPatch(
   id: string,
-  patch: Partial<Session>,
+  patch: SessionWritePatch,
   previous: Session,
   set: (patch: Partial<State>) => void,
   get: () => State
@@ -173,7 +286,11 @@ export function rollbackSessionPatch(
   set({
     sessions: get().sessions.map((s) => {
       if (s.id !== id && s.id !== targetId) return s;
-      if (!keys.every((key) => s[key] === patch[key])) return s;
+      const unchanged = keys.every((key) => {
+        if (key === "endedAt" && patch.endedAt == null) return s.endedAt == null;
+        return s[key] === patch[key as keyof SessionWritePatch];
+      });
+      if (!unchanged) return s;
       const restored = { ...s } as Record<string, unknown>;
       for (const key of keys) {
         if (key in previous) restored[key] = previous[key];
@@ -195,24 +312,33 @@ export function rollbackSessionPatch(
  */
 export async function applySessionPatch(
   id: string,
-  patch: Partial<Session>,
+  patch: SessionWritePatch,
   failureMessage: string,
   set: (patch: Partial<State>) => void,
   get: () => State,
   options: { clearActive?: boolean } = {}
 ): Promise<boolean> {
   const previous = get().sessions.find((s) => s.id === id);
+  // Merge keeps a local row only when its updatedAt is newer than the server's.
+  // Timer actions used to leave that stamp unchanged, so a reload before the
+  // write landed put the older server row back on screen.
+  const stamped = { ...patch, updatedAt: Date.now(), unacked: true as const };
   set({
     error: null,
-    sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    sessions: get().sessions.map((s) => {
+      if (s.id !== id) return s;
+      const next = { ...s, ...stamped } as Session;
+      if ("endedAt" in stamped && stamped.endedAt == null) delete next.endedAt;
+      return next;
+    }),
     ...(options.clearActive ? { activeSessionId: null } : {}),
   });
   try {
-    await persistSessionPatch(id, patch);
+    await persistSessionPatch(id, stamped);
     return true;
   } catch (error) {
     if (previous) {
-      rollbackSessionPatch(id, patch, previous, set, get);
+      rollbackSessionPatch(id, stamped, previous, set, get);
       const targetId = resolveSessionId(id);
       if (options.clearActive && get().activeSessionId === null && get().sessions.some((s) => s.id === targetId)) {
         set({ activeSessionId: targetId });

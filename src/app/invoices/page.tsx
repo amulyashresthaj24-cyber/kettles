@@ -10,8 +10,11 @@ import {
   formatInvoiceText,
   invoiceMailto,
   selectInvoiceDraft,
+  sessionMatchesInvoiceLine,
+  UNASSIGNED_PROJECT_ID,
   type InvoiceDraft,
 } from "@/lib/invoice";
+import { sessionInvoiceBilled, shouldAdvanceBilledThrough } from "@/lib/billed";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AnalogSpot } from "@/components/AnalogSpot";
@@ -32,6 +35,7 @@ function InvoicesContent() {
   const user = useApp((s) => s.user);
   const initialLoadComplete = useApp((s) => s.initialLoadComplete);
   const updateProject = useApp((s) => s.updateProject);
+  const markSessionsBilledThrough = useApp((s) => s.markSessionsBilledThrough);
   const { notify } = useNotification();
   const router = useRouter();
 
@@ -82,9 +86,10 @@ function InvoicesContent() {
     const known = draft.lines.filter((line) => line.knownProject);
     const lines = known.filter((line) => {
       const current = projects.find((project) => project.id === line.projectId);
-      return !current?.billedThrough || current.billedThrough < line.billedThrough;
+      return shouldAdvanceBilledThrough(current?.billedThrough, line.billedThrough);
     });
-    if (lines.length === 0) {
+    const loose = draft.lines.filter((line) => !line.knownProject);
+    if (lines.length === 0 && loose.length === 0) {
       notify({
         title: known.length === 0 ? "Nothing to mark" : "Already billed",
         description:
@@ -108,17 +113,38 @@ function InvoicesContent() {
         );
       }
     }
+    for (const line of loose) {
+      const ids = sessions
+        .filter(
+          (session) =>
+            sessionMatchesInvoiceLine(session, line) &&
+            !!session.endedAt &&
+            (session.state ?? "confirmed") === "confirmed" &&
+            !sessionInvoiceBilled(session, null) &&
+            session.endedAt <= line.latestEndedAt
+        )
+        .map((session) => session.id);
+      try {
+        await markSessionsBilledThrough(ids, line.billedThrough);
+      } catch (err) {
+        failed.push(
+          err instanceof Error && err.message
+            ? `${line.projectName}: ${err.message}`
+            : line.projectName
+        );
+      }
+    }
     setMarking(false);
     if (failed.length === 0) {
       notify({
         title: "Marked billed",
-        description: `${draft.clientName} is closed through the latest unbilled day on each project.`,
+        description: `${draft.clientName} is closed through the latest unbilled day on each line.`,
         tone: "success",
       });
       return;
     }
     notify({
-      title: "Some projects didn't update",
+      title: "Some lines didn't update",
       description: failed.join(" "),
       tone: "error",
     });
@@ -322,7 +348,9 @@ function InvoicesContent() {
                         )}
                         {!line.knownProject && (
                           <Badge variant="warning" className="mt-2">
-                            Project no longer in the workspace
+                            {line.projectId === UNASSIGNED_PROJECT_ID
+                              ? "No project attached"
+                              : "Project no longer in the workspace"}
                           </Badge>
                         )}
                       </li>

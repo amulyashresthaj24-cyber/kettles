@@ -5,8 +5,8 @@ import dynamic from "next/dynamic";
 import { useRouter, usePathname } from "next/navigation";
 import { useAnalog } from "@/lib/use-analog";
 import { ChartPatterns } from "./report/charts/chart-theme";
-import Sidebar from "./Sidebar";
-import { MobileNav } from "./MobileNav";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { IdleRecoveryCard } from "./IdleRecoveryCard";
 import { KettleLoader } from "./KettleLoader";
 import { useAuth } from "@/lib/auth";
 import { NotificationProvider } from "./ui/notification";
@@ -46,6 +46,11 @@ const DesktopShell = dynamic(
 );
 const DesktopUpdatePrompt = dynamic(
   () => import("./DesktopUpdatePrompt").then((mod) => mod.DesktopUpdatePrompt),
+  { ssr: false }
+);
+const Sidebar = dynamic(() => import("./Sidebar"), { ssr: false });
+const MobileNav = dynamic(
+  () => import("./MobileNav").then((mod) => mod.MobileNav),
   { ssr: false }
 );
 const ReminderAgent = dynamic(
@@ -288,6 +293,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <SyncStatusBadge />
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base md:rounded-xl md:border md:border-border-subtle">
+            {/* An unresolved idle gap makes the ledger wrong if ignored.
+                Keep it outside the page scroller so calendar and project
+                workspace can still fill the pane. */}
+            <div className="page-pad-x empty:hidden pt-[var(--content-padding-y)]">
+              <ErrorBoundary label="Idle time">
+                <IdleRecoveryCard />
+              </ErrorBoundary>
+            </div>
             <div className="page-pad h-full overflow-y-auto [&:has(.no-shell-padding)]:overflow-hidden [&:has(.no-shell-padding)]:p-0">
               <div className="page-stack [&:has(.no-shell-padding)]:h-full [&:has(.no-shell-padding)]:gap-0">{children}</div>
             </div>

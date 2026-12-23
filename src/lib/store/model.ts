@@ -3,7 +3,8 @@
  * fallbacks, project patch rules, id remaps. No network, no store access.
  */
 
-import { parseBilledThrough } from "../billed";
+import { parseBilledThrough, toLocalDateString } from "../billed";
+import { normalizeDueDay } from "../task-dates";
 import { applyProjectClientPatch } from "../clients";
 import { activeSince, elapsedSecondsFor } from "../session-timeline";
 import type { IdRemap } from "../sync-engine";
@@ -19,7 +20,11 @@ export function normalizeSession(session: Session): Session {
     paused: state === "paused" || state === "finishing" || session.paused === true,
     state,
     notes: session.notes ?? [],
-    isDraft: session.isDraft ?? (state === "draft" || !session.taskId || !session.projectId),
+    // A missing task used to mean "draft". After the task is deleted the hours
+    // stay classified, including older rows that never stored `isDraft`.
+    isDraft:
+      session.isDraft ??
+      (state === "draft" || (!session.taskId && state !== "confirmed" && !session.endedAt)),
     estimateMinutes: session.estimateMinutes,
   };
 }
@@ -41,6 +46,41 @@ export function elapsedFor(session: Session) {
 // (app was killed / machine slept) and freeze it instead of letting elapsed
 // balloon into hours or days on the next open.
 export const STALE_RUNNING_THRESHOLD_MS = 4 * 60 * 60 * 1000; // 4 hours
+
+/**
+ * A live timer cannot also be ended. Reopening a banked draft used to leave
+ * `endedAt` in place, so the next load treated the row as finished and the
+ * hours disappeared from both the timer and the drafts list.
+ */
+export function reopenEndedTimers(sessions: Session[]): Session[] {
+  return sessions.map((session) => {
+    if (!session.endedAt) return session;
+    const state = normalizeSession(session).state;
+    if (state !== "running" && state !== "paused" && state !== "finishing") return session;
+    const next = { ...session };
+    delete next.endedAt;
+    return next;
+  });
+}
+
+/**
+ * A timer that already has a task, or that stayed classified after the task
+ * was deleted, is not waiting for a name. Saving it as a draft used to stamp
+ * `isDraft`, and a later reload treated the running timer as unclassified.
+ */
+export function isClassifiedSession(session: Pick<Session, "taskId" | "isDraft">): boolean {
+  return !!session.taskId || session.isDraft === false;
+}
+
+/** Clear a stale draft flag on a live timer that is already classified. */
+export function repairClassifiedTimers(sessions: Session[]): Session[] {
+  return sessions.map((session) => {
+    const state = normalizeSession(session).state;
+    if (state !== "running" && state !== "paused" && state !== "finishing") return session;
+    if (!session.taskId || session.isDraft !== true) return session;
+    return { ...session, isDraft: false };
+  });
+}
 
 export function freezeStaleRunning(sessions: Session[]): Session[] {
   const now = Date.now();
@@ -92,6 +132,7 @@ export function withTaskDisplayFallbacks(tasks: Task[]) {
     projectId: task.projectId || null,
     urgency: task.urgency || "normal",
     status: task.status || "todo",
+    dateRange: normalizeDueDay(task.dateRange) ?? task.dateRange,
   }));
 }
 
@@ -136,7 +177,7 @@ export function reconcileSessionTasks(
         projectId: session.projectId,
         urgency: "normal" as Urgency,
         status: "todo" as TaskStatus,
-        dateRange: new Date(session.startedAt).toISOString().split("T")[0],
+        dateRange: toLocalDateString(new Date(session.startedAt)),
         createdAt: session.startedAt,
         updatedAt: session.endedAt ?? session.startedAt,
       };
@@ -199,6 +240,20 @@ export function taskUpdatePayload(current: Task | undefined, patch: TaskPatch) {
  * If the server copy was already loaded under the remote id, it is dropped in
  * favour of the local row, which carries any edits made since the create.
  */
+function remapLedgerKeys(
+  ledger: RemapSlice["characterLedger"] | undefined,
+  localKey: string,
+  remoteKey: string,
+  remoteId: string
+) {
+  if (!ledger?.some((entry) => entry.idempotencyKey === localKey)) return ledger ?? [];
+  return ledger.map((entry) =>
+    entry.idempotencyKey === localKey
+      ? { ...entry, idempotencyKey: remoteKey, sourceId: remoteId }
+      : entry
+  );
+}
+
 export function remapStoreIds(state: RemapSlice, remap: IdRemap): Partial<RemapSlice> {
   const { entity, localId, remoteId } = remap;
   const swap = <T extends string | null | undefined>(value: T): T =>
@@ -217,12 +272,20 @@ export function remapStoreIds(state: RemapSlice, remap: IdRemap): Partial<RemapS
         activeSessionId: swap(state.activeSessionId),
         pendingIdleRecoverySessionId: swap(state.pendingIdleRecoverySessionId),
         completionAlarmSessionId: swap(state.completionAlarmSessionId),
+        characterAwardedKeys: (state.characterAwardedKeys ?? []).map((key) =>
+          key === `session:${localId}` ? `session:${remoteId}` : key
+        ),
+        characterLedger: remapLedgerKeys(state.characterLedger, `session:${localId}`, `session:${remoteId}`, remoteId),
       };
     case "tasks":
       return {
         tasks: rename(state.tasks),
         sessions: state.sessions.map((s) => (s.taskId === localId ? { ...s, taskId: remoteId } : s)),
         selectedTaskId: swap(state.selectedTaskId),
+        characterAwardedKeys: (state.characterAwardedKeys ?? []).map((key) =>
+          key === `task:${localId}` ? `task:${remoteId}` : key
+        ),
+        characterLedger: remapLedgerKeys(state.characterLedger, `task:${localId}`, `task:${remoteId}`, remoteId),
       };
     case "projects":
       return {

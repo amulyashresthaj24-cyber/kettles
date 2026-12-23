@@ -1,18 +1,19 @@
 /**
  * Client invoice drafts from unbilled confirmed time.
  *
- * Pure. A project's billed-through date is the cutoff, the same rule as
- * `summarizeProjectBilled`. This module only reads that date. The invoices
- * screen writes it, one project at a time, after the freelancer sends the draft.
+ * Pure. A project's billed-through date is the cutoff while the project
+ * exists. Hours whose project is gone keep a cutoff on the session itself.
+ * The invoices screen writes those cutoffs after the freelancer sends the draft.
  */
 
-import { isTimestampBilled, toLocalDateString } from "./billed";
+import { sessionInvoiceBilled, toLocalDateString } from "./billed";
 import { groupBy, indexById } from "./collections";
 import { formatCurrency, formatDuration } from "./format";
 import { describeRate, earningsCents, resolveHourlyRate } from "./rates";
 import type { Client, Project, Session } from "./types";
 
 export const UNASSIGNED_CLIENT_ID = "unassigned";
+export const UNASSIGNED_PROJECT_ID = "unassigned";
 const NOTE_LIMIT = 8;
 
 export interface InvoiceLine {
@@ -115,8 +116,9 @@ function compareLines(a: InvoiceLine, b: InvoiceLine): number {
 
 /**
  * One draft per client, plus a single "No client" draft for projects that
- * aren't linked. Already-billed sessions, running sessions, drafts, and
- * zero-length rows stay out.
+ * aren't linked. Sessions with no project stay on that draft as "No project".
+ * Already-billed sessions, running sessions, drafts, and zero-length rows
+ * stay out.
  */
 export function buildInvoiceLedger(
   sessions: readonly Session[],
@@ -126,11 +128,11 @@ export function buildInvoiceLedger(
   const projectById = indexById(projects);
   const clientById = indexById(clients);
   const linesByClient = new Map<string, LineAcc[]>();
-  const grouped = groupBy(sessions, (session) => session.projectId || "");
+  const grouped = groupBy(sessions, (session) => session.projectId || UNASSIGNED_PROJECT_ID);
 
   for (const [projectId, projectSessions] of Array.from(grouped.entries())) {
-    if (!projectId) continue;
-    const project = projectById.get(projectId) ?? null;
+    const project =
+      projectId === UNASSIGNED_PROJECT_ID ? null : projectById.get(projectId) ?? null;
     const client = project?.clientId ? clientById.get(project.clientId) : undefined;
     const rate = resolveHourlyRate(project, client);
     let acc: LineAcc | null = null;
@@ -143,12 +145,14 @@ export function buildInvoiceLedger(
       if (!isConfirmed(session) || session.endedAt == null) continue;
       const seconds = Math.max(0, Math.floor(session.durationSeconds));
       if (seconds <= 0) continue;
-      if (project && isTimestampBilled(session.endedAt, project.billedThrough)) continue;
+      if (sessionInvoiceBilled(session, project?.billedThrough)) continue;
 
       if (!acc) {
         acc = {
           projectId,
-          projectName: project?.name?.trim() || "Untitled project",
+          projectName:
+            project?.name?.trim() ||
+            (projectId === UNASSIGNED_PROJECT_ID ? "No project" : "Untitled project"),
           knownProject: project != null,
           seconds: 0,
           billableSeconds: 0,
@@ -222,6 +226,14 @@ export function buildInvoiceLedger(
  * Open the requested client's draft. A missing request stays unselected so
  * Copy draft and Mark billed cannot land on another client.
  */
+/** Sessions that belong on this invoice line, including hours with no project. */
+export function sessionMatchesInvoiceLine(
+  session: Pick<Session, "projectId">,
+  line: Pick<InvoiceLine, "projectId">
+): boolean {
+  return (session.projectId || UNASSIGNED_PROJECT_ID) === line.projectId;
+}
+
 export function selectInvoiceDraft<T extends { id: string }>(
   drafts: readonly T[],
   preferredId: string | null | undefined

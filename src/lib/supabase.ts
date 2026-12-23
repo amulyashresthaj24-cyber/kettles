@@ -460,9 +460,10 @@ export const api = {
   },
   sessions: {
     /**
-     * With `updatedSince` (ms), only rows changed since then plus `total`, the
-     * user's row count. A server without delta support ignores it and returns
-     * the whole list without `total`.
+     * With `updatedSince` (ms), only rows changed since then plus `total` and
+     * `ids`, the user's current session ids. A matching count alone cannot
+     * catch one delete and one create. A server without delta support ignores
+     * it and returns the whole list without `total`.
      */
     list: (filters?: { taskId?: string; projectId?: string; active?: boolean; updatedSince?: number }) => {
       const params = new URLSearchParams();
@@ -471,7 +472,7 @@ export const api = {
       if (filters?.active) params.append('active', 'true');
       if (filters?.updatedSince !== undefined) params.append('updatedSince', String(Math.floor(filters.updatedSince)));
       const query = params.toString() ? `?${params.toString()}` : '';
-      return edgeFunction<{ sessions: Session[]; total?: number }>(`sessions${query}`);
+      return edgeFunction<{ sessions: Session[]; total?: number; ids?: string[] }>(`sessions${query}`);
     },
     get: (id: string) => edgeFunction<Session>(`sessions/${id}`),
     create: (data: unknown) => edgeFunction<Session>('sessions', { method: 'POST', body: JSON.stringify(data) }),

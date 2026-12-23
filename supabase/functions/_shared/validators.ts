@@ -48,6 +48,35 @@ export function normalizeLogoPath(
   return { data: { ...data, logoPath: normalized } };
 }
 
+const BILLED_THROUGH_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Valid `YYYY-MM-DD`, empty/null to clear, or an error for garbage. */
+export function normalizeBilledThrough(
+  data: Record<string, any>
+): { data: Record<string, any>; error?: string } {
+  if (!Object.prototype.hasOwnProperty.call(data, 'billedThrough')) return { data };
+  const value = data.billedThrough;
+  if (value === null || value === undefined || value === '') {
+    return { data: { ...data, billedThrough: null } };
+  }
+  if (typeof value !== 'string') return { data, error: 'Invalid billedThrough' };
+  const trimmed = value.trim();
+  const match = BILLED_THROUGH_RE.exec(trimmed);
+  if (!match) return { data, error: 'Invalid billedThrough' };
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return { data, error: 'Invalid billedThrough' };
+  }
+  return { data: { ...data, billedThrough: trimmed } };
+}
+
 /** Strip internal / FK columns and dangerous prototype keys from client JSONB payloads. */
 export function sanitizeData(data: Record<string, any>): Record<string, any> {
   const {
@@ -64,6 +93,7 @@ export function sanitizeData(data: Record<string, any>): Record<string, any> {
     clientId,
     projectId,
     taskId,
+    unacked,
     ...rest
   } = data || {};
 
@@ -295,6 +325,27 @@ function fallbackLabel(prefix: string, id: string | undefined) {
   return `${prefix} ${suffix}`;
 }
 
+/**
+ * Create and update responses used to overwrite the repaired duration with the
+ * column. Confirm, stop, and duration edits replace the on-screen session with
+ * that response, so a stale column put the old hours back until the next list.
+ */
+export function formatSessionWriteResponse(row: any): any {
+  const response = formatEntityResponse(row);
+  if (!response) return response;
+  response.taskId = row.task_id ?? null;
+  response.projectId = row.project_id ?? null;
+  if (row.billable !== undefined) response.billable = row.billable;
+  // Keep JSONB-repaired bounds when the column is empty or disagrees.
+  if (response.startedAt == null && row.started_at) {
+    response.startedAt = new Date(row.started_at).getTime();
+  }
+  if (response.endedAt == null && row.ended_at) {
+    response.endedAt = new Date(row.ended_at).getTime();
+  }
+  return response;
+}
+
 export function formatEntityResponse(row: any): any {
   if (!row) return null;
   const rowData = getData(row);
@@ -335,11 +386,38 @@ export function formatEntityResponse(row: any): any {
   addIfDefined(result, 'archivedAt', timestampToMillis(firstDefined(row.archivedAt, row.archived_at, rowData.archivedAt)));
   addIfDefined(result, 'deletedAt', timestampToMillis(firstDefined(row.deletedAt, row.deleted_at, rowData.deletedAt)));
   
-  // Add foreign key references from database columns
-  if (row.project_id) result.projectId = row.project_id;
-  if (row.client_id) result.clientId = row.client_id;
-  if (row.task_id) result.taskId = row.task_id;
-  if (row.duration_seconds !== undefined) result.durationSeconds = row.duration_seconds;
+  // Columns are authoritative, including a cleared reference. After a project
+  // or task is deleted the column is null while JSONB can still hold the old id.
+  if (Object.prototype.hasOwnProperty.call(row, 'project_id')) {
+    result.projectId = row.project_id ?? null;
+  } else if (row.project_id) {
+    result.projectId = row.project_id;
+  }
+  if (Object.prototype.hasOwnProperty.call(row, 'client_id')) {
+    result.clientId = row.client_id ?? null;
+  } else if (row.client_id) {
+    result.clientId = row.client_id;
+  }
+  if (Object.prototype.hasOwnProperty.call(row, 'task_id')) {
+    result.taskId = row.task_id ?? null;
+  } else if (row.task_id) {
+    result.taskId = row.task_id;
+  }
+  // Prefer the JSONB duration when both copies exist. A legacy PUT could edit
+  // data.durationSeconds and leave the column behind, and the owner report
+  // reads this repaired value. A JSONB 0 must not wipe a column that already
+  // holds the logged hours.
+  const dataDuration = rowData.durationSeconds;
+  const columnDuration = row.duration_seconds;
+  if (
+    typeof dataDuration === 'number' &&
+    Number.isFinite(dataDuration) &&
+    (dataDuration > 0 || !(typeof columnDuration === 'number' && columnDuration > 0))
+  ) {
+    result.durationSeconds = dataDuration;
+  } else if (columnDuration !== undefined) {
+    result.durationSeconds = columnDuration;
+  }
   if (row.billable !== undefined) result.billable = row.billable;
 
   // Session bounds: columns are authoritative once the edge function writes them,
@@ -350,7 +428,7 @@ export function formatEntityResponse(row: any): any {
     const dataStarted = timestampToMillis(rowData.startedAt);
     const colEnded = row.ended_at ? new Date(row.ended_at).getTime() : undefined;
     const dataEnded = timestampToMillis(rowData.endedAt);
-    const duration = firstDefined(row.duration_seconds, rowData.durationSeconds);
+    const duration = firstDefined(result.durationSeconds, row.duration_seconds, rowData.durationSeconds);
 
     result.startedAt = pickConsistentBound(colStarted, dataStarted, colEnded ?? dataEnded, duration, 'start');
     const ended = pickConsistentBound(colEnded, dataEnded, result.startedAt, duration, 'end');
@@ -412,20 +490,26 @@ export function formatEntityResponse(row: any): any {
 
   // Normalize legacy dateRange object to string and extract nested completedAt
   if (result.dateRange && typeof result.dateRange === 'object') {
+    const legacyDay = (value: unknown): string | undefined => {
+      if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+        return value.trim();
+      }
+      const date = typeof value === 'number' ? new Date(value) : new Date(String(value ?? ''));
+      if (isNaN(date.getTime())) return undefined;
+      // Date-only strings parse as UTC midnight, so the ISO day is the stored day.
+      // Epoch values keep the instant: the server has no account timezone, and
+      // the client places that instant on the viewer's calendar day.
+      if (typeof value === 'number' || (typeof value === 'string' && value.includes('T'))) {
+        return date.toISOString();
+      }
+      return date.toISOString().split('T')[0];
+    };
     if (result.dateRange.dueDate) {
-      const due = typeof result.dateRange.dueDate === 'number'
-        ? new Date(result.dateRange.dueDate)
-        : new Date(result.dateRange.dueDate);
-      if (!isNaN(due.getTime())) {
-        result.dateRange = due.toISOString().split('T')[0];
-      }
+      const day = legacyDay(result.dateRange.dueDate);
+      if (day) result.dateRange = day;
     } else if (result.dateRange.startDate) {
-      const start = typeof result.dateRange.startDate === 'number'
-        ? new Date(result.dateRange.startDate)
-        : new Date(result.dateRange.startDate);
-      if (!isNaN(start.getTime())) {
-        result.dateRange = start.toISOString().split('T')[0];
-      }
+      const day = legacyDay(result.dateRange.startDate);
+      if (day) result.dateRange = day;
     } else {
       result.dateRange = undefined;
     }

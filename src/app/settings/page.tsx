@@ -22,6 +22,7 @@ import {
 import { PetSprite } from "@/components/PetSprite";
 import { Digits } from "@/components/lcd/parts";
 import { setAnalog, setStill, useAnalog, useStill } from "@/lib/use-analog";
+import { toLocalDateString } from "@/lib/billed";
 import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -147,9 +148,6 @@ function SettingsContent() {
   const deleteProject = useApp((s) => s.deleteProject);
   const archiveProject = useApp((s) => s.archiveProject);
   const restoreProject = useApp((s) => s.restoreProject);
-  const sessions = useApp((s) => s.sessions);
-  const tasks = useApp((s) => s.tasks);
-
   const [displayName, setDisplayName] = useState(user?.name || "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -421,20 +419,21 @@ function SettingsContent() {
 
   const handleExportData = () => {
     try {
+      const snapshot = useApp.getState();
       const payload = {
         exportedAt: new Date().toISOString(),
         user: { name: user?.name, email: user?.email },
-        clients,
-        projects,
-        tasks,
-        sessions,
-        preferences,
+        clients: snapshot.clients,
+        projects: snapshot.projects,
+        tasks: snapshot.tasks,
+        sessions: snapshot.sessions,
+        preferences: snapshot.preferences,
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `flowmate-backup-${new Date().toISOString().split("T")[0]}.json`;
+      link.download = `flowmate-backup-${toLocalDateString(new Date())}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

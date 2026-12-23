@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
+- Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
+- Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.
+- Starting a timer, or adding a task, right after reconnecting waits until the offline parent has a server id instead of failing with an invalid id.
+- Reloading Game Mode no longer drops XP and gold that were awarded before the task or session reached the server.
+- A task, project, or client created offline stays on screen after a reload while its create is still queued.
+- A Game Mode award that reaches the server after midnight stays on the day it was first granted.
+- A reload keeps the Game Mode ledger, so the daily reward cap still counts awards the server has not stored yet.
+- A session deleted on another device drops off this device even when another session was created at the same time.
+- Loading the workspace waits for task, project, and client writes that are still on the wire.
+- A task, project, or client edit stays queued until the server stores it, so a reload during that save no longer drops it.
+- Reloading while a timer create is still on the wire no longer leaves a second copy of that timer, and a timer the server never stored is queued again.
+- Retrying a create whose response was lost returns the row already stored instead of inserting a second one.
+- A timer left running past the stale cap is paused on the server too, so another device stops counting that stretch.
+- A note or pause added while a timer create is still on the wire stays after a reload, even when the duration still matches the server row.
+- A shared report includes hours whose stored end time drifted away from the session column.
+- A session duration edited in the stored record is used even when the duration column was left behind.
+- Confirming, stopping, or adjusting a session keeps the repaired hours instead of putting a stale duration column back on screen.
+- The calendar list no longer marks undated tasks, or finished tasks, as overdue.
+- Report utilization and the daily chart cutoff count local calendar days, so a week that crosses a daylight-saving change is still seven days.
+- Going back to the timer from a reviewed draft clears that draft's end time, so the hours stay on the timer instead of disappearing after a reload.
+- Retrying onboarding after a failed save reuses the project and task already created instead of adding them again.
+- Dashboard task counts leave out archived tasks.
+- Retrying a draft confirm reuses the task already created for that draft.
+- A shared report charts days, weekdays, hours, the time log, and exports in the owner's timezone.
+- Confirming a timer that was saved as a draft keeps the original task instead of asking for a new one.
+- Saving a classified timer as a draft keeps it classified, including after the task was deleted, and a reload no longer turns that timer back into an unclassified draft.
+- Dashboard completed tasks are the ones finished today, even when they were due on another day.
+- Retrying a manual time log after the hours failed to save reuses the task already created for that log.
+
 ## [1.1.13] - 2026-12-23
 
 Analog mode is redesigned around a kettle that heats up as you work.

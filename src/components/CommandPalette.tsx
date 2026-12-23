@@ -81,6 +81,7 @@ function Palette({
   const session = useApp((s) =>
     s.activeSessionId ? s.sessions.find((x) => x.id === s.activeSessionId) : undefined
   );
+  const idlePending = useApp((s) => !!s.pendingIdleRecoverySessionId);
   const pauseSession = useApp((s) => s.pauseSession);
   const resumeSession = useApp((s) => s.resumeSession);
   const actions = useTaskActions();
@@ -109,13 +110,15 @@ function Palette({
     }
     if (session?.state === "running" || session?.state === "paused") {
       const paused = session.state === "paused";
-      list.push({
-        id: "timer-toggle",
-        group: "Timer",
-        label: paused ? "Resume timer" : "Pause timer",
-        icon: paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />,
-        onSelect: () => void (paused ? resumeSession() : pauseSession()),
-      });
+      if (!(paused && idlePending)) {
+        list.push({
+          id: "timer-toggle",
+          group: "Timer",
+          label: paused ? "Resume timer" : "Pause timer",
+          icon: paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />,
+          onSelect: () => void (paused ? resumeSession() : pauseSession()),
+        });
+      }
       list.push({
         id: "timer-finish",
         group: "Timer",
@@ -213,7 +216,7 @@ function Palette({
     return list;
   }, [
     actions, gameMode, onNewProject, onNewTask, onShowShortcuts, onToggleSidebar, onToggleTheme,
-    pauseSession, projects, resumeSession, router, session?.state, targets, tasks, theme,
+    idlePending, pauseSession, projects, resumeSession, router, session?.state, targets, tasks, theme,
   ]);
 
   // Submenus by id, so checks inside them follow live data.

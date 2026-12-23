@@ -1,11 +1,12 @@
 /** Clients, projects and tasks, plus the current selection. */
 
+import { isTimestampBilled, parseBilledThrough } from "../../billed";
 import { findClientByNormalizedName, planProjectClientLink } from "../../clients";
 import { uid } from "../../format";
-import type { Client, Project, Task } from "../../types";
+import type { Client, Project, Session, Task } from "../../types";
 import { applyProjectPatchFields, projectWithPatch, taskUpdatePayload } from "../model";
 import type { GetState, SetState, State, TaskPatch } from "../types";
-import { optimisticRowWrite, writeEntity } from "../writes";
+import { handleSessionApiError, optimisticRowWrite, persistSessionPatch, rollbackSessionPatch, writeEntity } from "../writes";
 
 export type EntitiesSlice = Pick<
   State,
@@ -159,6 +160,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
   },
 
   deleteProject: async (id) => {
+    const cutoff = parseBilledThrough(get().projects.find((project) => project.id === id)?.billedThrough);
     await optimisticRowWrite<Project>(
       "projects",
       id,
@@ -168,6 +170,81 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
       set,
       get
     );
+    // The server cascades tasks and unlinks logged time. Mirror that locally
+    // so the workspace matches the confirm copy before the next reload.
+    if (get().projects.some((project) => project.id === id)) return;
+    const removedTaskIds = new Set(
+      get().tasks.filter((task) => task.projectId === id).map((task) => task.id)
+    );
+    const previousSessions = get().sessions;
+    const stamped: Session[] = [];
+    const unlinked: Session[] = [];
+    set({
+      tasks: get().tasks.filter((task) => task.projectId !== id),
+      sessions: get().sessions.map((session) => {
+        const taskGone = !!session.taskId && removedTaskIds.has(session.taskId);
+        const projectGone = session.projectId === id;
+        if (!taskGone && !projectGone) return session;
+        const next = {
+          ...session,
+          projectId: projectGone ? "" : session.projectId,
+          updatedAt: Date.now(),
+          unacked: true,
+        };
+        if (taskGone) {
+          next.taskId = "";
+          // Confirmed hours, and a timer that was already running on this task,
+          // stay classified. Only a draft is still waiting for a task.
+          if ((next.state ?? "confirmed") !== "draft") next.isDraft = false;
+        }
+        // The billed-through cutoff lived on the project. Copy it onto hours
+        // that were already closed, or deleting the project puts them back
+        // on the invoice.
+        if (
+          projectGone &&
+          cutoff &&
+          session.endedAt != null &&
+          isTimestampBilled(session.endedAt, cutoff)
+        ) {
+          next.billedThrough = cutoff;
+          stamped.push(next);
+        }
+        unlinked.push(next);
+        return next;
+      }),
+      selectedProjectId: get().selectedProjectId === id ? null : get().selectedProjectId,
+      selectedTaskId:
+        get().selectedTaskId && removedTaskIds.has(get().selectedTaskId!)
+          ? null
+          : get().selectedTaskId,
+    });
+    for (const session of unlinked) {
+      try {
+        await persistSessionPatch(session.id, {
+          projectId: session.projectId,
+          taskId: session.taskId,
+          isDraft: session.isDraft,
+          ...(session.billedThrough ? { billedThrough: session.billedThrough } : {}),
+          updatedAt: session.updatedAt,
+        });
+      } catch (error) {
+        handleSessionApiError(session.id, error, "Failed to unlink logged time", set, get);
+      }
+    }
+    for (const session of stamped) {
+      const previous = previousSessions.find((row) => row.id === session.id);
+      try {
+        await persistSessionPatch(session.id, { billedThrough: cutoff });
+      } catch (error) {
+        // A refused stamp must not hide the hours. Mark billed can close them
+        // again from the invoice. A network failure never reaches here: that
+        // write is queued.
+        if (previous) {
+          rollbackSessionPatch(session.id, { billedThrough: cutoff }, previous, set, get);
+        }
+        handleSessionApiError(session.id, error, "Failed to keep billed hours closed", set, get);
+      }
+    }
   },
 
   archiveProject: async (id) => {
@@ -241,6 +318,31 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
       set,
       get
     );
+    // Logged time stays; the dangling task link does not. Confirmed rows must
+    // keep isDraft false or the client treats a taskless session as a draft.
+    if (get().tasks.some((task) => task.id === id)) return;
+    const unlinked: Session[] = [];
+    set({
+      sessions: get().sessions.map((session) => {
+        if (session.taskId !== id) return session;
+        const next = { ...session, taskId: "", updatedAt: Date.now(), unacked: true };
+        if ((next.state ?? "confirmed") !== "draft") next.isDraft = false;
+        unlinked.push(next);
+        return next;
+      }),
+      selectedTaskId: get().selectedTaskId === id ? null : get().selectedTaskId,
+    });
+    for (const session of unlinked) {
+      try {
+        await persistSessionPatch(session.id, {
+          taskId: "",
+          isDraft: session.isDraft,
+          updatedAt: session.updatedAt,
+        });
+      } catch (error) {
+        handleSessionApiError(session.id, error, "Failed to unlink logged time", set, get);
+      }
+    }
   },
 
   archiveTask: async (id) => {

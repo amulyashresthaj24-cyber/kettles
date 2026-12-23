@@ -3,12 +3,21 @@ import type { Project, Session } from "../types";
 
 // session-sync reads pending writes from the sync engine; give it an empty one.
 const pendingUpdates = new Map<string, Record<string, unknown>>();
-const pendingDeletes = new Set<string>();
+const pendingDeletes = new Map<string, Set<string>>();
+const deadLetters: Array<{ entityId: string }> = [];
+function deletesFor(entity: string) {
+  let set = pendingDeletes.get(entity);
+  if (!set) {
+    set = new Set();
+    pendingDeletes.set(entity, set);
+  }
+  return set;
+}
 vi.mock("../sync-engine", () => ({
   getSyncEngine: () => ({
     getPendingUpdates: () => pendingUpdates,
-    getPendingDeletes: () => pendingDeletes,
-    getDeadLetters: () => [],
+    getPendingDeletes: (entity: string) => deletesFor(entity),
+    getDeadLetters: () => deadLetters,
   }),
 }));
 vi.mock("../supabase", () => ({ api: {} }));
@@ -16,12 +25,21 @@ vi.mock("../supabase", () => ({ api: {} }));
 import {
   STALE_RUNNING_THRESHOLD_MS,
   freezeStaleRunning,
+  reopenEndedTimers,
+  repairClassifiedTimers,
+  isClassifiedSession,
   isRemoteId,
   reconcileSessionTasks,
   normalizeSession,
   projectWithPatch,
+  withTaskDisplayFallbacks,
 } from "./model";
-import { mergeSessionLists } from "./session-sync";
+import {
+  dropDeletedElsewhere,
+  mergeSessionLists,
+  sessionSyncMarks,
+  type RemoteSessions,
+} from "./session-sync";
 
 const NOW = Date.UTC(2026, 5, 1, 12, 0, 0);
 const REMOTE = "11111111-2222-3333-4444-555555555555";
@@ -56,8 +74,53 @@ describe("normalizeSession", () => {
     expect(normalizeSession(session({ state: undefined })).state).toBe("running");
   });
 
-  it("marks a session without a task or project as a draft", () => {
+  it("marks an open session without a task as a draft", () => {
     expect(normalizeSession(session({ taskId: "", isDraft: undefined })).isDraft).toBe(true);
+  });
+
+  it("does not treat confirmed hours as a draft after the task is gone", () => {
+    expect(
+      normalizeSession(
+        session({ taskId: "", isDraft: undefined, state: "confirmed", endedAt: NOW, paused: true })
+      ).isDraft
+    ).toBe(false);
+  });
+
+  it("does not treat a task with no project as a draft", () => {
+    expect(normalizeSession(session({ projectId: "", isDraft: undefined })).isDraft).toBe(false);
+  });
+});
+
+describe("reopenEndedTimers", () => {
+  it("clears the end time on a timer that is running again", () => {
+    const endedAt = NOW;
+    const [reopened] = reopenEndedTimers([
+      session({ state: "running", paused: false, endedAt, isDraft: true }),
+    ]);
+    expect(reopened.endedAt).toBeUndefined();
+    expect(reopened.state).toBe("running");
+  });
+
+  it("leaves a confirmed session ended", () => {
+    const endedAt = NOW;
+    const confirmed = session({ state: "confirmed", paused: true, endedAt });
+    expect(reopenEndedTimers([confirmed])[0]).toBe(confirmed);
+  });
+});
+
+describe("repairClassifiedTimers", () => {
+  it("clears a stale draft flag on a live timer that still has its task", () => {
+    const [repaired] = repairClassifiedTimers([
+      session({ state: "running", paused: false, taskId: "task-1", isDraft: true }),
+    ]);
+    expect(repaired.isDraft).toBe(false);
+    expect(isClassifiedSession(repaired)).toBe(true);
+  });
+
+  it("leaves an unclassified live draft alone", () => {
+    const draft = session({ state: "running", paused: false, taskId: "", isDraft: true });
+    expect(repairClassifiedTimers([draft])[0]).toBe(draft);
+    expect(isClassifiedSession(draft)).toBe(false);
   });
 });
 
@@ -91,6 +154,16 @@ describe("freezeStaleRunning", () => {
   });
 });
 
+describe("withTaskDisplayFallbacks", () => {
+  it("places a legacy instant due date on the local calendar day", () => {
+    const instant = new Date(2026, 8, 15, 20, 30).toISOString();
+    const [task] = withTaskDisplayFallbacks([
+      { id: "t", title: "Due", dateRange: instant, urgency: "normal", status: "todo", createdAt: 1 },
+    ]);
+    expect(task.dateRange).toBe("2026-09-15");
+  });
+});
+
 describe("projectWithPatch", () => {
   const base = { id: "p", name: "Acme", clientId: "c1", billedThrough: "2026-01-31", logoPath: "u/f.webp" } as unknown as Project;
 
@@ -113,6 +186,32 @@ describe("mergeSessionLists", () => {
     expect(mergeSessionLists([remote], [local])[0].durationSeconds).toBe(99);
   });
 
+  it("keeps a local pause the server has not stored yet", () => {
+    const remote = session({ state: "running", paused: false, updatedAt: NOW - 5_000 });
+    const local = session({ state: "paused", paused: true, durationSeconds: 40, updatedAt: NOW });
+    expect(mergeSessionLists([remote], [local])[0]).toMatchObject({
+      state: "paused",
+      paused: true,
+      durationSeconds: 40,
+    });
+  });
+
+  it("keeps an unacked local pause even when the server stamp is newer", () => {
+    const remote = session({ state: "running", paused: false, updatedAt: NOW + 60_000 });
+    const local = session({
+      state: "paused",
+      paused: true,
+      durationSeconds: 40,
+      updatedAt: NOW,
+      unacked: true,
+    });
+    expect(mergeSessionLists([remote], [local])[0]).toMatchObject({
+      state: "paused",
+      paused: true,
+      durationSeconds: 40,
+    });
+  });
+
   it("lays a queued write over the server row", () => {
     pendingUpdates.set(REMOTE, { durationSeconds: 42 });
     const merged = mergeSessionLists([session({ durationSeconds: 10 })], []);
@@ -131,12 +230,125 @@ describe("mergeSessionLists", () => {
     expect(mergeSessionLists([remote], [copy]).map((s) => s.id)).toEqual([REMOTE]);
   });
 
+  it("keeps a local copy that still has a note the server row does not", () => {
+    const remote = session({ startedAt: NOW - 5000, durationSeconds: 30, notes: [] });
+    const copy = session({
+      id: "k3j4h5g6f7d8s9a0",
+      startedAt: NOW - 5000,
+      durationSeconds: 30,
+      notes: [{ id: "n1", timestamp: 12, text: "called the client" }],
+      unacked: true,
+    });
+    expect(mergeSessionLists([remote], [copy]).map((s) => s.id).sort()).toEqual(
+      [REMOTE, copy.id].sort()
+    );
+  });
+
+  it("keeps a local copy whose duration does not match the server row", () => {
+    const remote = session({ startedAt: NOW - 5000, durationSeconds: 30 });
+    const copy = session({ id: "k3j4h5g6f7d8s9a0", startedAt: NOW - 5000, durationSeconds: 45 });
+    expect(mergeSessionLists([remote], [copy]).map((s) => s.id).sort()).toEqual(
+      [REMOTE, copy.id].sort()
+    );
+  });
+
   it("leaves out sessions waiting to be deleted", () => {
-    pendingDeletes.add("k3j4h5g6f7d8s9a0");
+    deletesFor("sessions").add("k3j4h5g6f7d8s9a0");
     const local = session({ id: "k3j4h5g6f7d8s9a0" });
     const merged = mergeSessionLists([], [local]);
     pendingDeletes.clear();
     expect(merged).toHaveLength(0);
+  });
+
+  it("unlinks logged time while a project delete is still queued", () => {
+    deletesFor("projects").add("p");
+    const remote = session({ projectId: "p", taskId: "t", billedThrough: undefined });
+    const local = session({ projectId: "", taskId: "", billedThrough: "2026-09-15" });
+    const merged = mergeSessionLists([remote], [local]);
+    pendingDeletes.clear();
+    expect(merged[0]).toEqual(
+      expect.objectContaining({ projectId: "", taskId: "", billedThrough: "2026-09-15", isDraft: false })
+    );
+  });
+
+  it("keeps a local idle return the server row has not stored yet", () => {
+    const remote = session({
+      state: "paused",
+      paused: true,
+      pendingIdleRecovery: {
+        id: "idle-1",
+        detectedAt: NOW,
+        idleStartedAt: NOW - 60_000,
+        idleSeconds: 60,
+        status: "pending",
+      },
+    });
+    const local = session({
+      state: "paused",
+      paused: true,
+      pendingIdleRecovery: { ...remote.pendingIdleRecovery!, returnedAt: NOW },
+    });
+    expect(mergeSessionLists([remote], [local])[0].pendingIdleRecovery?.returnedAt).toBe(NOW);
+  });
+});
+
+describe("dropDeletedElsewhere", () => {
+  const OTHER = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+  function remoteRead(sessions: Session[], complete: boolean): RemoteSessions {
+    return { sessions, complete, startedAt: NOW };
+  }
+
+  it("keeps a missing remote row when the read was only a delta", () => {
+    const kept = session({ id: OTHER, updatedAt: NOW - 120_000 });
+    expect(dropDeletedElsewhere([kept], remoteRead([], false), null).map((s) => s.id)).toEqual([OTHER]);
+  });
+
+  it("drops a remote row the complete read no longer has", () => {
+    const gone = session({ id: OTHER, updatedAt: NOW - 120_000 });
+    expect(dropDeletedElsewhere([gone], remoteRead([], true), null)).toEqual([]);
+  });
+
+  it("keeps local rows, queued writes, parked writes, the open timer, and recent writes", () => {
+    const local = session({ id: "k3j4h5g6f7d8s9a0", updatedAt: NOW - 120_000 });
+    const queued = session({ id: OTHER, updatedAt: NOW - 120_000 });
+    const parkedId = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
+    const parked = session({ id: parkedId, updatedAt: NOW - 120_000 });
+    const active = session({ id: REMOTE, updatedAt: NOW - 120_000 });
+    const recent = session({
+      id: "cccccccc-dddd-eeee-ffff-000000000000",
+      updatedAt: NOW - 10_000,
+    });
+    pendingUpdates.set(OTHER, { notes: [] });
+    deadLetters.push({ entityId: parkedId });
+    const kept = dropDeletedElsewhere(
+      [local, queued, parked, active, recent],
+      remoteRead([], true),
+      REMOTE
+    ).map((s) => s.id);
+    pendingUpdates.delete(OTHER);
+    deadLetters.length = 0;
+    expect(kept.sort()).toEqual([local.id, OTHER, parkedId, REMOTE, recent.id].sort());
+  });
+});
+
+describe("sessionSyncMarks", () => {
+  it("advances the cursor and records a complete read", () => {
+    const marks = sessionSyncMarks({
+      sessions: [session({ updatedAt: NOW - 5_000 }), session({ id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", updatedAt: NOW })],
+      complete: true,
+      startedAt: NOW,
+    });
+    expect(marks).toEqual({ sessionsCursor: NOW, sessionsFullSyncAt: NOW });
+  });
+
+  it("does not stamp a full sync after a delta read", () => {
+    const marks = sessionSyncMarks({
+      sessions: [session({ updatedAt: NOW })],
+      complete: false,
+      startedAt: NOW,
+    });
+    expect(marks).toEqual({ sessionsCursor: NOW });
   });
 });
 
@@ -152,6 +364,12 @@ describe("reconcileSessionTasks", () => {
   it("keeps a stand-in for a task created offline that has not synced", () => {
     const tasks = reconcileSessionTasks([], [session({ taskId: LOCAL_TASK })]);
     expect(tasks.map((t) => t.id)).toEqual([LOCAL_TASK]);
+  });
+
+  it("dates a stand-in on the local calendar day of the session start", () => {
+    const startedAt = new Date(2026, 11, 31, 23, 30).getTime();
+    const tasks = reconcileSessionTasks([], [session({ taskId: LOCAL_TASK, startedAt })]);
+    expect(tasks[0]?.dateRange).toBe("2026-12-31");
   });
 
   it("makes one stand-in however many sessions point at the task", () => {

@@ -134,19 +134,23 @@ export interface State {
   addManualSession: (input: {
     taskId?: string;
     taskTitle?: string;
-    projectId: string;
+    /** Empty when the hours have no project. */
+    projectId?: string | null;
     startedAt: number;
     endedAt: number;
     billable?: boolean;
     description?: string;
   }) => Promise<Session | null>;
   /** Edit an existing confirmed time log. */
+  /** Close confirmed sessions that no longer have a project to bill against. */
+  markSessionsBilledThrough: (sessionIds: string[], billedThrough: string) => Promise<void>;
   updateManualSession: (
     id: string,
     input: {
       taskId?: string;
       taskTitle?: string;
-      projectId: string;
+      /** Empty when the hours have no project. */
+      projectId?: string | null;
       startedAt: number;
       endedAt: number;
       billable?: boolean;
@@ -229,6 +233,7 @@ export interface State {
   updateCharacterCustomization: (patch: CharacterProfileUpdatePatch) => Promise<CharacterProfile | null>;
   awardTaskCompletion: (task: Task) => Promise<AwardOutcome | null>;
   awardSessionConfirmation: (session: Session, isManual?: boolean) => Promise<AwardOutcome | null>;
+  retryCharacterAward: (idempotencyKey: string) => Promise<boolean>;
   purchaseCatalogItem: (itemId: string, autoEquip?: boolean) => Promise<boolean>;
   addCustomReward: (input: CustomRewardCreateInput) => Promise<CustomReward | null>;
   updateCustomReward: (id: string, patch: CustomRewardUpdatePatch) => Promise<CustomReward | null>;
@@ -251,6 +256,7 @@ export type PersistedState = Pick<
   | "character"
   | "customRewards"
   | "characterAwardedKeys"
+  | "characterLedger"
 >;
 
 export type RemapSlice = Pick<
@@ -264,6 +270,8 @@ export type RemapSlice = Pick<
   | "completionAlarmSessionId"
   | "selectedProjectId"
   | "selectedTaskId"
+  | "characterAwardedKeys"
+  | "characterLedger"
 >;
 
 /** `set` as the slices receive it. */

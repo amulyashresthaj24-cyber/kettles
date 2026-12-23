@@ -86,7 +86,6 @@ export function ShareReportDialog({
   const revokeReportShare = useApp((s) => s.revokeReportShare);
   const rotateReportShareToken = useApp((s) => s.rotateReportShareToken);
   const deleteReportShare = useApp((s) => s.deleteReportShare);
-  const loadSessions = useApp((s) => s.loadSessions);
 
   const [tab, setTab] = useState<Tab>("create");
   const [name, setName] = useState("Client report");
@@ -119,7 +118,6 @@ export function ShareReportDialog({
       try {
         const { getSyncEngine } = await import("@/lib/sync-engine");
         await getSyncEngine().flush();
-        await loadSessions();
       } catch {
         /* non-fatal — create will flush again */
       }

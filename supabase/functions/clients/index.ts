@@ -11,6 +11,8 @@ import {
   readJsonBody,
   publicErrorMessage,
 } from '../_shared/validators.ts';
+import { fetchAllPages } from '../_shared/paging.ts';
+import { findByClientKey, isUniqueViolation, readClientKey } from '../_shared/client-key.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
@@ -61,14 +63,16 @@ serve(withCors(async (req) => {
           });
         }
         
-        const { data, error } = await supabase
-          .from('clients')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false });
-        
-        if (error) throw error;
-        return new Response(JSON.stringify({ clients: (data || []).map(formatEntityResponse) }), {
+        const data = await fetchAllPages((from, to) =>
+          supabase
+            .from('clients')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to)
+        );
+        return new Response(JSON.stringify({ clients: data.map(formatEntityResponse) }), {
           headers: jsonHeaders,
         });
       }
@@ -98,15 +102,44 @@ serve(withCors(async (req) => {
           });
         }
 
+        const clientKey = readClientKey(body.clientKey);
+        if (clientKey) {
+          const existing = await findByClientKey(supabase, 'clients', user.id, clientKey);
+          if (existing) {
+            const money = normalizeMoneyFields(sanitizeData({ ...body, name: trimmedName, clientKey }));
+            if (money.error) {
+              return new Response(JSON.stringify({ error: money.error }), {
+                status: 400,
+                headers: jsonHeaders,
+              });
+            }
+            const { data, error } = await supabase
+              .from('clients')
+              .update({ data: mergeEntityData(existing.data as Record<string, unknown>, money.data) })
+              .eq('id', existing.id)
+              .eq('user_id', user.id)
+              .select()
+              .single();
+            if (error) throw error;
+            return new Response(JSON.stringify(formatEntityResponse(data)), {
+              status: 200,
+              headers: jsonHeaders,
+            });
+          }
+        }
+
         // Duplicate prevention: return existing client on normalized name match.
-        const { data: existingRows, error: listError } = await supabase
-          .from('clients')
-          .select('*')
-          .eq('user_id', user.id);
-        if (listError) throw listError;
+        const existingRows = await fetchAllPages((from, to) =>
+          supabase
+            .from('clients')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('id', { ascending: true })
+            .range(from, to)
+        );
 
         const normalized = normalizeClientName(trimmedName);
-        const match = (existingRows || []).find((row: Record<string, unknown>) => {
+        const match = existingRows.find((row: Record<string, unknown>) => {
           const data = (row.data ?? {}) as Record<string, unknown>;
           const n = normalizeClientName(data.name ?? row.name);
           return n === normalized;
@@ -125,6 +158,7 @@ serve(withCors(async (req) => {
             headers: jsonHeaders,
           });
         }
+        if (clientKey) money.data.clientKey = clientKey;
 
         const { data, error } = await supabase
           .from('clients')
@@ -135,7 +169,26 @@ serve(withCors(async (req) => {
           .select()
           .single();
         
-        if (error) throw error;
+        if (error) {
+          if (clientKey && isUniqueViolation(error)) {
+            const existing = await findByClientKey(supabase, 'clients', user.id, clientKey);
+            if (existing) {
+              const { data: replayed, error: replayError } = await supabase
+                .from('clients')
+                .update({ data: mergeEntityData(existing.data as Record<string, unknown>, money.data) })
+                .eq('id', existing.id)
+                .eq('user_id', user.id)
+                .select()
+                .single();
+              if (replayError) throw replayError;
+              return new Response(JSON.stringify(formatEntityResponse(replayed)), {
+                status: 200,
+                headers: jsonHeaders,
+              });
+            }
+          }
+          throw error;
+        }
         return new Response(JSON.stringify(formatEntityResponse(data)), {
           status: 201,
           headers: jsonHeaders,

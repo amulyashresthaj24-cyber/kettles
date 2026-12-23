@@ -596,40 +596,47 @@ serve(withCors(async (req) => {
           let workingRow = row;
 
           for (const calendarId of calendarIds) {
-            const qs = new URLSearchParams({
-              timeMin: new Date(minMs).toISOString(),
-              timeMax: new Date(maxMs).toISOString(),
-              singleEvents: 'true',
-              orderBy: 'startTime',
-              maxResults: '250',
-            });
-            const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
-              calendarId
-            )}/events?${qs.toString()}`;
+            let pageToken: string | undefined;
+            for (let page = 0; page < 8; page++) {
+              const qs = new URLSearchParams({
+                timeMin: new Date(minMs).toISOString(),
+                timeMax: new Date(maxMs).toISOString(),
+                singleEvents: 'true',
+                orderBy: 'startTime',
+                maxResults: '250',
+              });
+              if (pageToken) qs.set('pageToken', pageToken);
+              const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+                calendarId
+              )}/events?${qs.toString()}`;
 
-            const { response, row: nextRow } = await googleFetch(
-              user.id,
-              workingRow,
-              endpoint
-            );
-            workingRow = nextRow;
-
-            if (!response.ok) {
-              // Skip calendars the user lost access to; keep the rest.
-              console.error(
-                '[google-calendar] events fetch failed',
-                response.status,
-                calendarId === 'primary' ? 'primary' : 'cal'
+              const { response, row: nextRow } = await googleFetch(
+                user.id,
+                workingRow,
+                endpoint
               );
-              continue;
-            }
+              workingRow = nextRow;
 
-            const data = (await response.json()) as {
-              items?: GoogleEventItem[];
-            };
-            for (const item of data.items || []) {
-              const normalized = normalizeEvent(item, calendarId);
-              if (normalized) events.push(normalized);
+              if (!response.ok) {
+                // Skip calendars the user lost access to; keep the rest.
+                console.error(
+                  '[google-calendar] events fetch failed',
+                  response.status,
+                  calendarId === 'primary' ? 'primary' : 'cal'
+                );
+                break;
+              }
+
+              const data = (await response.json()) as {
+                items?: GoogleEventItem[];
+                nextPageToken?: string;
+              };
+              for (const item of data.items || []) {
+                const normalized = normalizeEvent(item, calendarId);
+                if (normalized) events.push(normalized);
+              }
+              pageToken = data.nextPageToken;
+              if (!pageToken) break;
             }
           }
 

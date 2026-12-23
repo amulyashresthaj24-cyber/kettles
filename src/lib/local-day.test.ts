@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import {
+  localDayBounds,
+  localDayEnd,
+  localDayStart,
+  localHourOfDay,
+  nextLocalDaySameClock,
+  rollOvernightEnd,
+} from "./local-day";
+
+describe("localDayBounds", () => {
+  it("starts at local midnight and ends at the next local midnight", () => {
+    const afternoon = new Date(2026, 11, 23, 15, 30).getTime();
+    const { start, end } = localDayBounds(afternoon);
+    expect(start).toBe(new Date(2026, 11, 23).getTime());
+    expect(end).toBe(new Date(2026, 11, 24).getTime());
+    expect(localDayStart(afternoon)).toBe(start);
+    expect(localDayEnd(afternoon)).toBe(end);
+  });
+
+  it("keeps a late-evening instant on the same local day", () => {
+    const late = new Date(2026, 2, 8, 23, 30).getTime();
+    const { start, end } = localDayBounds(late);
+    expect(late).toBeGreaterThanOrEqual(start);
+    expect(late).toBeLessThan(end);
+    expect(new Date(end).getDate()).toBe(9);
+  });
+
+  it("does not treat a 24-hour offset as the next midnight on a DST day", () => {
+    const start = new Date(2026, 2, 8).getTime();
+    const nextMidnight = localDayEnd(start);
+    const naive = start + 86_400_000;
+    const hours = (nextMidnight - start) / 3_600_000;
+    if (hours === 24) {
+      expect(naive).toBe(nextMidnight);
+      return;
+    }
+    expect(naive).not.toBe(nextMidnight);
+    expect(hours === 23 || hours === 25).toBe(true);
+  });
+});
+
+describe("localHourOfDay", () => {
+  it("reads the wall clock, including the exclusive end of the day", () => {
+    const start = new Date(2026, 11, 23).getTime();
+    const end = new Date(2026, 11, 24).getTime();
+    expect(localHourOfDay(start, start, end)).toBe(0);
+    expect(localHourOfDay(new Date(2026, 11, 23, 9, 30).getTime(), start, end)).toBe(9.5);
+    expect(localHourOfDay(end, start, end)).toBe(24);
+  });
+
+  it("places 9am on hour 9 even when the local day is not 24 hours", () => {
+    const start = new Date(2026, 2, 8).getTime();
+    const end = localDayEnd(start);
+    const nine = new Date(2026, 2, 8, 9, 0).getTime();
+    expect(localHourOfDay(nine, start, end)).toBe(9);
+  });
+});
+
+describe("rollOvernightEnd", () => {
+  it("moves an earlier clock onto the next local calendar day", () => {
+    const startedAt = new Date(2026, 2, 8, 23, 0).getTime();
+    const endedAt = new Date(2026, 2, 8, 1, 0).getTime();
+    const rolled = rollOvernightEnd(startedAt, endedAt);
+    expect(rolled).toBe(nextLocalDaySameClock(endedAt));
+    expect(new Date(rolled).getDate()).toBe(9);
+    expect(new Date(rolled).getHours()).toBe(1);
+    expect(rolled - startedAt).toBe(
+      new Date(2026, 2, 9, 1, 0).getTime() - startedAt
+    );
+  });
+});
