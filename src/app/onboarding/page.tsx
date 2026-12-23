@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { useShallow } from "zustand/react/shallow";
@@ -50,6 +50,9 @@ export default function OnboardingPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A failed profile save used to create the project and task again on retry.
+  const createdProjectId = useRef<string | null>(null);
+  const createdTaskId = useRef<string | null>(null);
 
   // Redirect if not logged in
   useEffect(() => {
@@ -126,22 +129,55 @@ export default function OnboardingPage() {
     }
   };
 
+  const rememberCreates = () => {
+    sessionStorage.setItem(
+      "flowmate-onboarding-creates",
+      JSON.stringify({ projectId: createdProjectId.current, taskId: createdTaskId.current })
+    );
+  };
+
   const saveOnboarding = async () => {
     try {
-      const project = await addProject({
-        name: data.projectName,
-        description: "",
-        clientId: undefined,
-        color: "indigo",
-        billable: false,
-      });
+      if (!createdProjectId.current || !createdTaskId.current) {
+        try {
+          const stored = JSON.parse(sessionStorage.getItem("flowmate-onboarding-creates") || "null") as
+            | { projectId?: string; taskId?: string }
+            | null;
+          if (!createdProjectId.current && stored?.projectId) createdProjectId.current = stored.projectId;
+          if (!createdTaskId.current && stored?.taskId) createdTaskId.current = stored.taskId;
+        } catch {
+          sessionStorage.removeItem("flowmate-onboarding-creates");
+        }
+      }
+      if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
+      const existingProject = createdProjectId.current
+        ? useApp.getState().projects.find((project) => project.id === createdProjectId.current)
+        : undefined;
+      const project =
+        existingProject ??
+        (await addProject({
+          name: data.projectName,
+          description: "",
+          clientId: undefined,
+          color: "indigo",
+          billable: false,
+        }));
+      createdProjectId.current = project.id;
+      rememberCreates();
 
-      await addTask({
-        title: data.taskTitle,
-        projectId: project.id,
-        urgency: "normal",
-        description: "",
-      });
+      const existingTask = createdTaskId.current
+        ? useApp.getState().tasks.find((task) => task.id === createdTaskId.current)
+        : undefined;
+      if (!existingTask) {
+        const task = await addTask({
+          title: data.taskTitle,
+          projectId: project.id,
+          urgency: "normal",
+          description: "",
+        });
+        createdTaskId.current = task.id;
+        rememberCreates();
+      }
 
       // Apply locally first so the timer picks the choice up immediately, then
       // write the merged blob in the same request as the onboarding flags —
@@ -157,6 +193,7 @@ export default function OnboardingPage() {
         onboardingCompleted: true,
         onboardingCompletedAt: now,
       });
+      sessionStorage.removeItem("flowmate-onboarding-creates");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save onboarding");
       throw err;

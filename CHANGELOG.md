@@ -25,6 +25,7 @@
 - The calendar list no longer marks undated tasks, or finished tasks, as overdue.
 - Report utilization and the daily chart cutoff count local calendar days, so a week that crosses a daylight-saving change is still seven days.
 - Going back to the timer from a reviewed draft clears that draft's end time, so the hours stay on the timer instead of disappearing after a reload.
+- Retrying onboarding after a failed save reuses the project and task already created instead of adding them again.
 
 ## [1.1.13] - 2026-12-23
 
