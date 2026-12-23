@@ -101,7 +101,11 @@ export function queueMutation(
   entityId: string,
   payload: Record<string, unknown>
 ) {
-  getSyncEngine().enqueue({ entity, action, entityId, payload });
+  const body =
+    action === "create" && typeof payload.clientKey !== "string"
+      ? { ...payload, clientKey: entityId }
+      : payload;
+  getSyncEngine().enqueue({ entity, action, entityId, payload: body });
 }
 
 export function handleSessionApiError(
@@ -161,6 +165,9 @@ export async function writeEntity<T>(
 ): Promise<T | null> {
   if (entity === "sessions") payload = withoutLocalSessionFields(payload);
   payload = resolveParentIds(entity, payload);
+  if (action === "create" && typeof payload.clientKey !== "string") {
+    payload = { ...payload, clientKey: id };
+  }
   const engine = getSyncEngine();
   // The engine may already hold the server id for a row the store still knows
   // by its local one (the remap reaches the store when the flush ends). A

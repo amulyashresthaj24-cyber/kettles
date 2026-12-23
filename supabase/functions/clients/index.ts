@@ -12,6 +12,7 @@ import {
   publicErrorMessage,
 } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
+import { findByClientKey, isUniqueViolation, readClientKey } from '../_shared/client-key.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
@@ -101,6 +102,32 @@ serve(withCors(async (req) => {
           });
         }
 
+        const clientKey = readClientKey(body.clientKey);
+        if (clientKey) {
+          const existing = await findByClientKey(supabase, 'clients', user.id, clientKey);
+          if (existing) {
+            const money = normalizeMoneyFields(sanitizeData({ ...body, name: trimmedName, clientKey }));
+            if (money.error) {
+              return new Response(JSON.stringify({ error: money.error }), {
+                status: 400,
+                headers: jsonHeaders,
+              });
+            }
+            const { data, error } = await supabase
+              .from('clients')
+              .update({ data: mergeEntityData(existing.data as Record<string, unknown>, money.data) })
+              .eq('id', existing.id)
+              .eq('user_id', user.id)
+              .select()
+              .single();
+            if (error) throw error;
+            return new Response(JSON.stringify(formatEntityResponse(data)), {
+              status: 200,
+              headers: jsonHeaders,
+            });
+          }
+        }
+
         // Duplicate prevention: return existing client on normalized name match.
         const existingRows = await fetchAllPages((from, to) =>
           supabase
@@ -131,6 +158,7 @@ serve(withCors(async (req) => {
             headers: jsonHeaders,
           });
         }
+        if (clientKey) money.data.clientKey = clientKey;
 
         const { data, error } = await supabase
           .from('clients')
@@ -141,7 +169,26 @@ serve(withCors(async (req) => {
           .select()
           .single();
         
-        if (error) throw error;
+        if (error) {
+          if (clientKey && isUniqueViolation(error)) {
+            const existing = await findByClientKey(supabase, 'clients', user.id, clientKey);
+            if (existing) {
+              const { data: replayed, error: replayError } = await supabase
+                .from('clients')
+                .update({ data: mergeEntityData(existing.data as Record<string, unknown>, money.data) })
+                .eq('id', existing.id)
+                .eq('user_id', user.id)
+                .select()
+                .single();
+              if (replayError) throw replayError;
+              return new Response(JSON.stringify(formatEntityResponse(replayed)), {
+                status: 200,
+                headers: jsonHeaders,
+              });
+            }
+          }
+          throw error;
+        }
         return new Response(JSON.stringify(formatEntityResponse(data)), {
           status: 201,
           headers: jsonHeaders,

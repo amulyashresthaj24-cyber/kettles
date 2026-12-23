@@ -9,8 +9,10 @@ import {
   readJsonBody,
   publicErrorMessage,
   normalizeBilledThrough,
+  mergeEntityData,
 } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
+import { findByClientKey, isUniqueViolation, readClientKey } from '../_shared/client-key.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
@@ -21,6 +23,40 @@ function isoFromTimestamp(value: unknown): string | null {
       ? new Date(Number(value))
       : new Date(String(value));
   return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+async function replaySessionCreate(
+  supabase: any,
+  userId: string,
+  existing: Record<string, any>,
+  body: Record<string, any>,
+  data: Record<string, any>,
+  startedAt: string,
+  endedAt: string | null,
+  duration: number
+) {
+  const updateData: Record<string, unknown> = {
+    data: mergeEntityData(existing.data, data),
+    started_at: startedAt,
+    duration_seconds: duration,
+    billable: Boolean(body.billable),
+    ended_at: endedAt,
+  };
+  if (body.taskId !== undefined) {
+    updateData.task_id = body.taskId && validateUUID(body.taskId) ? body.taskId : null;
+  }
+  if (body.projectId !== undefined) {
+    updateData.project_id = body.projectId && validateUUID(body.projectId) ? body.projectId : null;
+  }
+  const { data: updated, error } = await supabase
+    .from('sessions')
+    .update(updateData)
+    .eq('id', existing.id)
+    .eq('user_id', userId)
+    .select()
+    .single();
+  if (error) throw error;
+  return updated;
 }
 
 function sessionResponse(data: any) {
@@ -211,6 +247,19 @@ serve(withCors(async (req) => {
           });
         }
 
+        const clientKey = readClientKey(body.clientKey);
+        if (clientKey) {
+          created.data.clientKey = clientKey;
+          const existing = await findByClientKey(supabase, 'sessions', user.id, clientKey);
+          if (existing) {
+            const replayed = await replaySessionCreate(supabase, user.id, existing, body, created.data, startedAt, endedAt, duration);
+            return new Response(JSON.stringify(sessionResponse(replayed)), {
+              status: 200,
+              headers: jsonHeaders,
+            });
+          }
+        }
+
         const insertData: any = {
           user_id: user.id,
           started_at: startedAt,
@@ -235,7 +284,19 @@ serve(withCors(async (req) => {
           .select()
           .single();
         
-        if (error) throw error;
+        if (error) {
+          if (clientKey && isUniqueViolation(error)) {
+            const existing = await findByClientKey(supabase, 'sessions', user.id, clientKey);
+            if (existing) {
+              const replayed = await replaySessionCreate(supabase, user.id, existing, body, created.data, startedAt, endedAt, duration);
+              return new Response(JSON.stringify(sessionResponse(replayed)), {
+                status: 200,
+                headers: jsonHeaders,
+              });
+            }
+          }
+          throw error;
+        }
         
         return new Response(JSON.stringify(sessionResponse(data)), {
           status: 201,

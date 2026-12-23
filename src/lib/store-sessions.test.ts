@@ -729,7 +729,7 @@ describe("writeEntity", () => {
     expect(apiCalls).toContainEqual(
       expect.objectContaining({
         method: "create",
-        payload: expect.objectContaining({ taskId: REMOTE_ID }),
+        payload: expect.objectContaining({ taskId: REMOTE_ID, clientKey: expect.any(String) }),
       })
     );
   });
