@@ -290,6 +290,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       durationSeconds,
       frozenAt: startedIdleAt,
       pendingIdleRecovery: recovery,
+      updatedAt: now,
     };
 
     const previousPending = get().pendingIdleRecoverySessionId;
@@ -319,16 +320,17 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const byReading = recovery.idleStartedAt + Math.max(0, awaySeconds) * 1000;
     const returnedAt = Math.max(now, byReading);
     const pendingIdleRecovery = { ...recovery, returnedAt };
+    const updatedAt = Date.now();
 
     set({
       sessions: get().sessions.map((s) =>
-        s.id === id ? { ...s, pendingIdleRecovery } : s
+        s.id === id ? { ...s, pendingIdleRecovery, updatedAt } : s
       ),
       pendingIdleRecoverySessionId: id,
     });
     // Persist through the session lane so a timer whose create is still on the
     // wire writes `returnedAt` under the server id once that create lands.
-    void persistSessionPatch(id, { pendingIdleRecovery }).catch((error) => {
+    void persistSessionPatch(id, { pendingIdleRecovery, updatedAt }).catch((error) => {
       handleSessionApiError(id, error, "Failed to mark idle return", set, get);
     });
   },
@@ -350,7 +352,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     const now = Date.now();
     const resolution = resolveIdleRecoveryPatch(normalized, recovery, action, now);
-    const { patch, clearsActiveSession: clearActive } = resolution;
+    const patch = { ...resolution.patch, updatedAt: now };
+    const clearActive = resolution.clearsActiveSession;
     const draft: Session | null = resolution.draft
       ? { ...resolution.draft, id: uid() }
       : null;
@@ -540,6 +543,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       durationSeconds,
       isDraft: false,
       frozenAt: undefined,
+      updatedAt: Date.now(),
     };
 
     // Banked on screen at once; the write follows in the session lane.
@@ -622,6 +626,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       paused: true,
       durationSeconds: elapsedFor(normalized),
       frozenAt: normalized.frozenAt ?? Date.now(),
+      updatedAt: Date.now(),
     };
     await applySessionPatch(id, patch, "Failed to save session as draft", set, get, {
       clearActive: true,
@@ -666,7 +671,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!id) return;
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
-    const patch = { taskId, projectId, billable, isDraft: false };
+    const patch = { taskId, projectId, billable, isDraft: false, updatedAt: Date.now() };
     set({
       sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
     });
@@ -684,9 +689,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const note = { id: uid(), timestamp: elapsedFor(session), text: trimmed };
     const notes = [...(session.notes ?? []), note];
-    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    persistSessionPatch(id, { notes }).catch((error) => {
-      rollbackSessionPatch(id, { notes }, session, set, get);
+    const patch = { notes, updatedAt: Date.now() };
+    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+    persistSessionPatch(id, patch).catch((error) => {
+      rollbackSessionPatch(id, patch, session, set, get);
       handleSessionApiError(id, error, "Failed to save note", set, get);
     });
   },
@@ -698,9 +704,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
     const notes = (session.notes ?? []).map((note) => (note.id === noteId ? { ...note, text: trimmed } : note));
-    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    persistSessionPatch(id, { notes }).catch((error) => {
-      rollbackSessionPatch(id, { notes }, session, set, get);
+    const patch = { notes, updatedAt: Date.now() };
+    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+    persistSessionPatch(id, patch).catch((error) => {
+      rollbackSessionPatch(id, patch, session, set, get);
       handleSessionApiError(id, error, "Failed to save note", set, get);
     });
   },
@@ -711,9 +718,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
     const notes = (session.notes ?? []).filter((note) => note.id !== noteId);
-    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    persistSessionPatch(id, { notes }).catch((error) => {
-      rollbackSessionPatch(id, { notes }, session, set, get);
+    const patch = { notes, updatedAt: Date.now() };
+    set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+    persistSessionPatch(id, patch).catch((error) => {
+      rollbackSessionPatch(id, patch, session, set, get);
       handleSessionApiError(id, error, "Failed to delete note", set, get);
     });
   },
@@ -734,6 +742,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       paused: true,
       state: "confirmed",
       isDraft: false,
+      updatedAt: Date.now(),
     };
 
     // Local-only and offline rows still have to be closed locally, or the row
@@ -790,7 +799,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
   adjustSessionDuration: async (id, seconds) => {
     const previous = get().sessions.find((s) => s.id === id);
-    const patch = { durationSeconds: seconds };
+    const patch = { durationSeconds: seconds, updatedAt: Date.now() };
     set({
       error: null,
       sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),

@@ -187,6 +187,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
         const next = {
           ...session,
           projectId: projectGone ? "" : session.projectId,
+          updatedAt: Date.now(),
         };
         if (taskGone) {
           next.taskId = "";
@@ -305,7 +306,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
     set({
       sessions: get().sessions.map((session) => {
         if (session.taskId !== id) return session;
-        const next = { ...session, taskId: "" };
+        const next = { ...session, taskId: "", updatedAt: Date.now() };
         if ((next.state ?? "confirmed") === "confirmed") next.isDraft = false;
         return next;
       }),

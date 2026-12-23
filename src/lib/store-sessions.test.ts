@@ -1452,6 +1452,34 @@ describe("loadAll keeps offline creates", () => {
   });
 });
 
+describe("reload keeps a session edit the server has not stored yet", () => {
+  it("does not put a paused timer back to running", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    const started = active();
+    await useApp.getState().pauseSession();
+    const paused = useApp.getState().sessions.find((session) => session.id === started.id || session.id === REMOTE_ID);
+    expect(paused?.state).toBe("paused");
+    expect(paused?.updatedAt).toBeGreaterThan(started.updatedAt ?? 0);
+
+    remoteSessions = [
+      {
+        ...paused!,
+        state: "running",
+        paused: false,
+        updatedAt: (paused!.updatedAt ?? Date.now()) - 10_000,
+      },
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+    const kept = useApp.getState().sessions.find((session) => session.id === paused!.id);
+    expect(kept?.state).toBe("paused");
+    expect(kept?.paused).toBe(true);
+  });
+});
+
 describe("idle return persists while the create is in flight", () => {
   it("writes returnedAt after the server mints the session id", async () => {
     const release = holdWrites();

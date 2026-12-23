@@ -142,6 +142,16 @@ describe("mergeSessionLists", () => {
     expect(mergeSessionLists([remote], [local])[0].durationSeconds).toBe(99);
   });
 
+  it("keeps a local pause the server has not stored yet", () => {
+    const remote = session({ state: "running", paused: false, updatedAt: NOW - 5_000 });
+    const local = session({ state: "paused", paused: true, durationSeconds: 40, updatedAt: NOW });
+    expect(mergeSessionLists([remote], [local])[0]).toMatchObject({
+      state: "paused",
+      paused: true,
+      durationSeconds: 40,
+    });
+  });
+
   it("lays a queued write over the server row", () => {
     pendingUpdates.set(REMOTE, { durationSeconds: 42 });
     const merged = mergeSessionLists([session({ durationSeconds: 10 })], []);

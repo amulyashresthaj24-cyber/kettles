@@ -146,8 +146,9 @@ export function resolveSessionId(id: string): string {
 
 /** Persist a session patch in the session lane, under the server id if one is known. */
 export async function persistSessionPatch(id: string, patch: Partial<Session>) {
+  const stamped = { ...patch, updatedAt: patch.updatedAt ?? Date.now() };
   await serialWrite("sessions", () =>
-    writeEntity("sessions", "update", resolveSessionId(id), patch as Record<string, unknown>)
+    writeEntity("sessions", "update", resolveSessionId(id), stamped as Record<string, unknown>)
   );
 }
 
@@ -196,17 +197,21 @@ export async function applySessionPatch(
   options: { clearActive?: boolean } = {}
 ): Promise<boolean> {
   const previous = get().sessions.find((s) => s.id === id);
+  // Merge keeps a local row only when its updatedAt is newer than the server's.
+  // Timer actions used to leave that stamp unchanged, so a reload before the
+  // write landed put the older server row back on screen.
+  const stamped = { ...patch, updatedAt: Date.now() };
   set({
     error: null,
-    sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...stamped } : s)),
     ...(options.clearActive ? { activeSessionId: null } : {}),
   });
   try {
-    await persistSessionPatch(id, patch);
+    await persistSessionPatch(id, stamped);
     return true;
   } catch (error) {
     if (previous) {
-      rollbackSessionPatch(id, patch, previous, set, get);
+      rollbackSessionPatch(id, stamped, previous, set, get);
       const targetId = resolveSessionId(id);
       if (options.clearActive && get().activeSessionId === null && get().sessions.some((s) => s.id === targetId)) {
         set({ activeSessionId: targetId });

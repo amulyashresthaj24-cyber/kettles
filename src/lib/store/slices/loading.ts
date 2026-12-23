@@ -8,7 +8,7 @@ import { cancelPreferencesPush } from "../preferences-push";
 import { dropDeletedElsewhere, fetchRemoteSessions, mergeSessionLists, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
 import type { GetState, SetState, State } from "../types";
-import { clearSessionAliases, serialWrite, writeEntity } from "../writes";
+import { clearSessionAliases, serialWrite, settleWrites, writeEntity } from "../writes";
 import { DEFAULT_PREFERENCES } from "../defaults";
 import { toLocalDateString } from "../../billed";
 
@@ -72,6 +72,9 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       } catch (error) {
         console.warn("Sync flush before loadSessions failed:", error);
       }
+      // Direct writes are not in the queue. Reading before they land lets a
+      // stale server row replace a pause, note, or confirm that is still on the wire.
+      await settleWrites("sessions");
 
       const remote = await fetchRemoteSessions(get());
       const deletedSessions = getSyncEngine().getPendingDeletes("sessions");
@@ -107,6 +110,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       } catch (error) {
         console.warn("Sync flush before loadAll failed:", error);
       }
+      await settleWrites("sessions");
 
       // Profile carries preferences, which must reconcile on every sign-in so
       // settings follow the user across devices. Kept off the destructured
