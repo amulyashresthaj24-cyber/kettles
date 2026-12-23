@@ -28,7 +28,7 @@
 - Retrying onboarding after a failed save reuses the project and task already created instead of adding them again.
 - Dashboard task counts leave out archived tasks.
 - Retrying a draft confirm reuses the task already created for that draft.
-- A shared report charts days, weekdays, and hours in the owner's timezone.
+- A shared report charts days, weekdays, hours, the time log, and exports in the owner's timezone.
 
 ## [1.1.13] - 2026-12-23
 
