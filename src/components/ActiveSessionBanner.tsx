@@ -23,6 +23,7 @@ export function ActiveSessionBanner() {
   );
   const pause = useApp((s) => s.pauseSession);
   const resume = useApp((s) => s.resumeSession);
+  const idlePending = useApp((s) => !!s.pendingIdleRecoverySessionId);
 
   const now = useNow(1000, session?.state === "running");
 
@@ -67,7 +68,8 @@ export function ActiveSessionBanner() {
             size="icon-xs"
             variant="ghost"
             className="h-11 w-11 sm:h-7 sm:w-7"
-            aria-label={session.state === "paused" ? "Resume session" : "Pause session"}
+            aria-label={session.state === "paused" ? (idlePending ? "Resolve idle time first" : "Resume session") : "Pause session"}
+            disabled={session.state === "paused" && idlePending}
             onClick={() => (session.state === "paused" ? resume() : pause())}
           >
             {session.state === "paused"

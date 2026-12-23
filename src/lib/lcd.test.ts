@@ -73,6 +73,15 @@ describe("dayStrip", () => {
     expect(strip.blocks[0].start).toBe(day);
   });
 
+  it("lights 9am on the wall clock when the local day is not 24 hours", () => {
+    const spring = new Date(2026, 2, 8).getTime();
+    const nine = new Date(2026, 2, 8, 9, 0).getTime();
+    const strip = dayStrip([session(nine, nine + 30 * 60_000)], spring, new Date(2026, 2, 8, 12).getTime());
+    const lit = strip.cells.map((cell, i) => (cell === "billable" ? i : -1)).filter((i) => i >= 0);
+    expect(strip.fromHour).toBe(7);
+    expect(lit).toEqual([12, 13, 14]);
+  });
+
   it("finds the longest hole, ignoring short breaks and overlaps", () => {
     const strip = dayStrip([
       session(at(9), at(11)),

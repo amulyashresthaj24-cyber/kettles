@@ -22,6 +22,7 @@ import {
 import { useApp } from "@/lib/store-supabase";
 import { formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
+import { localDayBounds } from "@/lib/local-day";
 import { isTaskOnDay } from "@/lib/task-dates";
 import { TASK_COMPLETE_MS, useTaskUi } from "@/lib/task-ui";
 import { PriorityIcon } from "@/components/TaskGlyphs";
@@ -61,10 +62,7 @@ const URGENCY_ORDER: Record<Urgency, number> = {
 };
 
 function todayBounds() {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const end = start + 86_400_000;
-  return { start, end };
+  return localDayBounds(Date.now());
 }
 
 function weekBounds() {

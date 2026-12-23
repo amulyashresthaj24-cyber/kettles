@@ -3,13 +3,12 @@
  * clock. Pass `now` in. The kettle's heat is in kettle-heat.ts.
  */
 
+import { localDayEnd, localHourOfDay } from "./local-day";
 import { reconcileSessionBounds } from "./report/data";
 import { activeSince, elapsedSecondsFor, hasTruthfulTimeline } from "./session-timeline";
 import type { Session } from "./types";
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 
 /* --- The day strip -------------------------------------------------------- */
 
@@ -38,6 +37,8 @@ export interface DayStrip {
 
 /** Strip resolution. Six cells to the hour. */
 export const CELL_MINUTES = 10;
+const CELLS_PER_HOUR = 60 / CELL_MINUTES;
+
 /** A shorter break than this is a break, not a hole in the day. */
 const GAP_MINUTES = 45;
 /** The working day the strip always shows, stretched when work falls outside it. */
@@ -67,27 +68,25 @@ const RANK: Record<DayCell, number> = { off: 0, draft: 1, internal: 2, billable:
 
 /** One local day of sessions as lit and unlit cells. */
 export function dayStrip(sessions: Session[], dayStart: number, now: number): DayStrip {
-  const dayEnd = dayStart + DAY;
+  const dayEnd = localDayEnd(dayStart);
   const blocks = sessions
     .map((session) => blockFor(session, now))
     .filter((block): block is DayBlock => !!block && block.end > dayStart && block.start < dayEnd)
     .map((block) => ({ ...block, start: Math.max(block.start, dayStart), end: Math.min(block.end, dayEnd) }))
     .sort((a, b) => a.start - b.start);
 
-  const hourOf = (time: number) => (time - dayStart) / HOUR;
+  const hourOf = (time: number) => localHourOfDay(time, dayStart, dayEnd);
   const today = now >= dayStart && now < dayEnd;
   const reach = [...blocks.flatMap((b) => [b.start, b.end]), ...(today ? [now] : [])].map(hourOf);
   const fromHour = Math.floor(Math.min(DEFAULT_HOURS[0], ...reach));
   const toHour = Math.min(24, Math.ceil(Math.max(DEFAULT_HOURS[1], ...reach)));
 
-  const cellMs = CELL_MINUTES * MINUTE;
-  const origin = dayStart + fromHour * HOUR;
-  const cells: DayCell[] = Array.from({ length: ((toHour - fromHour) * 60) / CELL_MINUTES }, () => "off");
+  const cells: DayCell[] = Array.from({ length: (toHour - fromHour) * CELLS_PER_HOUR }, () => "off");
   const owners = cells.map(() => -1);
   for (const [index, block] of Array.from(blocks.entries())) {
     // Rounded to whole cells, but anything logged lights at least one.
-    const first = Math.min(cells.length - 1, Math.max(0, Math.round((block.start - origin) / cellMs)));
-    const last = Math.max(first + 1, Math.round((block.end - origin) / cellMs));
+    const first = Math.min(cells.length - 1, Math.max(0, Math.round((hourOf(block.start) - fromHour) * CELLS_PER_HOUR)));
+    const last = Math.max(first + 1, Math.round((hourOf(block.end) - fromHour) * CELLS_PER_HOUR));
     for (let i = first; i < Math.min(last, cells.length); i++) {
       if (RANK[block.kind] <= RANK[cells[i]]) continue;
       cells[i] = block.kind;
@@ -105,7 +104,7 @@ export function dayStrip(sessions: Session[], dayStart: number, now: number): Da
     reached = Math.max(reached, block.end);
   }
 
-  const at = (now - origin) / ((toHour - fromHour) * HOUR);
+  const at = (hourOf(now) - fromHour) / (toHour - fromHour);
   return { fromHour, toHour, cells, owners, blocks, now: today && at >= 0 && at <= 1 ? at : null, gap };
 }
 

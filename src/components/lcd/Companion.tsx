@@ -23,6 +23,7 @@ export function Companion() {
   const hasCat = useApp((s) => resolvePetMascot(true, s.preferences) === "cat");
   const pause = useApp((s) => s.pauseSession);
   const resume = useApp((s) => s.resumeSession);
+  const idlePending = useApp((s) => !!s.pendingIdleRecoverySessionId);
   const running = session?.state === "running";
   const now = useNow(1000, running && !clockOnPage);
   const tucked = useCatTucked();
@@ -54,7 +55,12 @@ export function Companion() {
         </Link>
         <div>
           {session.state !== "finishing" && (
-            <button type="button" onClick={() => (running ? pause() : resume())} aria-label={running ? "Pause session" : "Resume session"}>
+            <button
+              type="button"
+              onClick={() => (running ? pause() : resume())}
+              disabled={!running && idlePending}
+              aria-label={running ? "Pause session" : idlePending ? "Resolve idle time first" : "Resume session"}
+            >
               {running ? <Pause size={14} weight="fill" aria-hidden /> : <Play size={14} weight="fill" aria-hidden />}
             </button>
           )}

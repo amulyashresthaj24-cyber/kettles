@@ -40,10 +40,10 @@ import { Switch } from "@/components/settings/grouped";
 import { AddTaskModal } from "@/components/AddTaskModal";
 import { AddProjectModal } from "@/components/AddProjectModal";
 import { TaskFinishedState } from "@/components/TaskFinishedState";
-import { IdleRecoveryCard } from "@/components/IdleRecoveryCard";
 import { SessionAiNotes } from "@/components/SessionAiNotes";
 import type { Project, Session, Task } from "@/lib/types";
 import { describeSessionSites } from "@/lib/browser-activity";
+import { localDayBounds } from "@/lib/local-day";
 import { durationBetweenClockTimes } from "@/lib/timer-adjust";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
@@ -52,7 +52,6 @@ import { useNow } from "@/lib/use-now";
 import { indexById } from "@/lib/collections";
 import { Modal } from "@/components/ui/modal";
 import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
-import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 /** Loaded only in Analog: it brings the live kettle. */
 const AnalogTimer = dynamic(() => import("@/components/lcd/AnalogTimer").then((mod) => mod.AnalogTimer), {
@@ -79,9 +78,7 @@ function elapsedForSession(session: Session) {
 }
 
 function dayBoundsFor(timestamp: number) {
-  const day = new Date(timestamp);
-  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
-  return { start, end: start + 86_400_000 };
+  return localDayBounds(timestamp);
 }
 
 function sessionReferenceTime(session: Session) {
@@ -749,12 +746,6 @@ export default function TimerPage() {
 
   return (
     <PageLayout>
-      {/* Above everything: an unresolved idle gap is the one thing on this page
-          that makes the ledger wrong if ignored. Renders nothing when clean. */}
-      <ErrorBoundary label="Idle time">
-        <IdleRecoveryCard />
-      </ErrorBoundary>
-
       {!session && (
         <PageHeader
           title="Focus"
