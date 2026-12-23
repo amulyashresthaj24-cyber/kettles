@@ -170,6 +170,30 @@ describe("buildInvoiceLedger", () => {
     expect(missing?.projectName).toBe("Untitled project");
   });
 
+  it("leaves already billed hours off the ledger after the project is gone", () => {
+    const ledger = buildInvoiceLedger(
+      [
+        session({
+          id: "closed",
+          projectId: "",
+          endedAt: atLocal(2026, 9, 10, 11),
+          billedThrough: "2026-09-15",
+        }),
+        session({
+          id: "open",
+          projectId: "",
+          endedAt: atLocal(2026, 9, 16, 11),
+          durationSeconds: HOUR,
+        }),
+      ],
+      [],
+      [client()]
+    );
+    const line = ledger.drafts.flatMap((draft) => draft.lines)[0];
+    expect(line.sessionCount).toBe(1);
+    expect(line.seconds).toBe(HOUR);
+  });
+
   it("keeps confirmed hours that have no project on the ledger", () => {
     const ledger = buildInvoiceLedger(
       [session({ id: "loose", projectId: undefined, durationSeconds: HOUR })],

@@ -4,6 +4,7 @@ import {
   billedTimelineLayout,
   formatBilledThroughLabel,
   isSessionBilled,
+  sessionInvoiceBilled,
   isTimestampBilled,
   parseBilledThrough,
   shouldAdvanceBilledThrough,
@@ -77,6 +78,17 @@ describe("isTimestampBilled", () => {
 
   it("ends at local midnight of the next day", () => {
     expect(billedThroughEndMs("2026-09-15")).toBe(atLocal(2026, 9, 16, 0));
+  });
+});
+
+describe("sessionInvoiceBilled", () => {
+  it("keeps a session billed after its project cutoff is gone", () => {
+    const closed = session({
+      endedAt: atLocal(2026, 9, 10, 11),
+      billedThrough: "2026-09-15",
+    });
+    expect(sessionInvoiceBilled(closed, null)).toBe(true);
+    expect(sessionInvoiceBilled(session({ endedAt: atLocal(2026, 9, 16, 11) }), null)).toBe(false);
   });
 });
 

@@ -8,7 +8,7 @@ import { eachDayOf } from "@/lib/report-dates";
 import { earningsCents, resolveHourlyRate, type RateSource } from "@/lib/rates";
 import { hasTruthfulTimeline } from "@/lib/session-timeline";
 import { agentNamesIn, agentSecondsIn } from "@/lib/agent-runs";
-import { isTimestampBilled, type BilledFilter } from "@/lib/billed";
+import { sessionInvoiceBilled, type BilledFilter } from "@/lib/billed";
 import { isDisplayableLogoUrl } from "@/lib/project-logo";
 
 // ─── Inputs ──────────────────────────────────────────────────────────────────
@@ -152,7 +152,7 @@ export function selectSessions(src: ReportSource, filters: ReportFilters): Enric
     if (filters.billable === "billable" && !billable) continue;
     if (filters.billable === "non-billable" && billable) continue;
 
-    const billed = isTimestampBilled(endedAt, project?.billedThrough);
+    const billed = sessionInvoiceBilled(s, project?.billedThrough);
     if (filters.billed === "billed" && !billed) continue;
     if (filters.billed === "unbilled" && billed) continue;
 

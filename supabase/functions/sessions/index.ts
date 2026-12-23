@@ -8,6 +8,7 @@ import {
   assertOwnedRow,
   readJsonBody,
   publicErrorMessage,
+  normalizeBilledThrough,
 } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
 
@@ -194,12 +195,20 @@ serve(withCors(async (req) => {
           });
         }
 
+        const created = normalizeBilledThrough(sanitizeData(body));
+        if (created.error) {
+          return new Response(JSON.stringify({ error: created.error }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
+
         const insertData: any = {
           user_id: user.id,
           started_at: startedAt,
           duration_seconds: duration,
           billable: Boolean(body.billable),
-          data: sanitizeData(body),
+          data: created.data,
         };
         
         if (body.taskId && validateUUID(body.taskId)) {
@@ -266,9 +275,17 @@ serve(withCors(async (req) => {
           throw fetchError;
         }
         
+        const patched = normalizeBilledThrough(sanitizeData(body));
+        if (patched.error) {
+          return new Response(JSON.stringify({ error: patched.error }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
+
         const mergedData = {
           ...currentData?.data,
-          ...sanitizeData(body),
+          ...patched.data,
         };
         
         const updateData: any = {

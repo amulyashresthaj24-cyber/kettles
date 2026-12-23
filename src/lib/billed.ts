@@ -94,6 +94,21 @@ export function isSessionBilled(
   return session.endedAt != null && isTimestampBilled(session.endedAt, billedThrough);
 }
 
+/**
+ * A session is billed when its project cutoff covers it, or when the session
+ * itself carries a cutoff. The session cutoff is what remains after the
+ * project is deleted, and what closes hours that never had a project.
+ */
+export function sessionInvoiceBilled(
+  session: Pick<Session, "endedAt" | "billedThrough">,
+  projectBilledThrough?: string | null
+): boolean {
+  return (
+    isSessionBilled(session, projectBilledThrough) ||
+    isSessionBilled(session, session.billedThrough)
+  );
+}
+
 export function formatBilledThroughLabel(value: unknown): string | null {
   const date = parseBilledThrough(value);
   if (!date) return null;

@@ -1212,6 +1212,35 @@ describe("deleteProject mirrors the server cascade", () => {
     );
   });
 
+  it("keeps already billed hours closed after the project is deleted", async () => {
+    const endedAt = new Date(2026, 8, 10, 11).getTime();
+    useApp.setState({
+      projects: [{ id: PROJECT_ID, name: "Acme", billable: true, billedThrough: "2026-09-15" } as never],
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt: endedAt - 3_600_000,
+          endedAt,
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+
+    await useApp.getState().deleteProject(PROJECT_ID);
+
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, projectId: "", billedThrough: "2026-09-15" })
+    );
+    expect(apiCalls.some((call) => call.method === "update" && (call.payload as { billedThrough?: string })?.billedThrough === "2026-09-15")).toBe(true);
+  });
+
   it("leaves tasks and sessions alone when the server refuses the delete", async () => {
     const remoteProject = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     const remoteTask = "ffffffff-1111-2222-3333-444444444444";

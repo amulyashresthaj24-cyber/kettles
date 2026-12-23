@@ -4,6 +4,7 @@ import { appendSegment, closeSegment, draftFromRun, openSegment } from "../../ag
 import { isAgentTrackingEnabled, isExpiredDraft } from "../../draft-sessions";
 import { uid } from "../../format";
 import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdleRecoveryPatch } from "../../idle-recovery";
+import { parseBilledThrough, shouldAdvanceBilledThrough } from "../../billed";
 import { TIMELINE_VERSION, durationAtIdleStart, idleStartedAt } from "../../session-timeline";
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
 import { elapsedFor, isRemoteId, normalizeSession } from "../model";
@@ -44,6 +45,7 @@ export type SessionsSlice = Pick<
   | "adjustSessionDuration"
   | "addManualSession"
   | "updateManualSession"
+  | "markSessionsBilledThrough"
 >;
 
 async function deleteSessionRecord(
@@ -1025,6 +1027,25 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       return null;
     } finally {
       set({ isLoading: false });
+    }
+  },
+
+  markSessionsBilledThrough: async (sessionIds, billedThrough) => {
+    const cutoff = parseBilledThrough(billedThrough);
+    if (!cutoff || sessionIds.length === 0) return;
+    for (const id of sessionIds) {
+      const session = get().sessions.find((row) => row.id === id);
+      if (!session) continue;
+      if (!shouldAdvanceBilledThrough(session.billedThrough, cutoff) && parseBilledThrough(session.billedThrough)) {
+        continue;
+      }
+      await applySessionPatch(
+        id,
+        { billedThrough: cutoff },
+        "Failed to mark time billed",
+        set,
+        get
+      );
     }
   },
 });

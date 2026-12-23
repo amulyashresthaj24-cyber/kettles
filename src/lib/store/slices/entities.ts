@@ -1,11 +1,12 @@
 /** Clients, projects and tasks, plus the current selection. */
 
+import { isTimestampBilled, parseBilledThrough } from "../../billed";
 import { findClientByNormalizedName, planProjectClientLink } from "../../clients";
 import { uid } from "../../format";
-import type { Client, Project, Task } from "../../types";
+import type { Client, Project, Session, Task } from "../../types";
 import { applyProjectPatchFields, projectWithPatch, taskUpdatePayload } from "../model";
 import type { GetState, SetState, State, TaskPatch } from "../types";
-import { optimisticRowWrite, writeEntity } from "../writes";
+import { optimisticRowWrite, persistSessionPatch, writeEntity } from "../writes";
 
 export type EntitiesSlice = Pick<
   State,
@@ -159,6 +160,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
   },
 
   deleteProject: async (id) => {
+    const cutoff = parseBilledThrough(get().projects.find((project) => project.id === id)?.billedThrough);
     await optimisticRowWrite<Project>(
       "projects",
       id,
@@ -174,6 +176,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
     const removedTaskIds = new Set(
       get().tasks.filter((task) => task.projectId === id).map((task) => task.id)
     );
+    const stamped: Session[] = [];
     set({
       tasks: get().tasks.filter((task) => task.projectId !== id),
       sessions: get().sessions.map((session) => {
@@ -188,6 +191,18 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
           next.taskId = "";
           if ((next.state ?? "confirmed") === "confirmed") next.isDraft = false;
         }
+        // The billed-through cutoff lived on the project. Copy it onto hours
+        // that were already closed, or deleting the project puts them back
+        // on the invoice.
+        if (
+          projectGone &&
+          cutoff &&
+          session.endedAt != null &&
+          isTimestampBilled(session.endedAt, cutoff)
+        ) {
+          next.billedThrough = cutoff;
+          stamped.push(next);
+        }
         return next;
       }),
       selectedProjectId: get().selectedProjectId === id ? null : get().selectedProjectId,
@@ -196,6 +211,14 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
           ? null
           : get().selectedTaskId,
     });
+    for (const session of stamped) {
+      try {
+        await persistSessionPatch(session.id, { billedThrough: cutoff });
+      } catch {
+        // Local stamp stays. A refused write is retried the next time these
+        // hours are marked billed from the invoice.
+      }
+    }
   },
 
   archiveProject: async (id) => {

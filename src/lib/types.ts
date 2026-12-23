@@ -286,6 +286,12 @@ export interface Session {
   updatedAt?: number;
   /** How this time was recorded. Absent on rows predating the field. */
   source?: SessionSource;
+  /**
+   * Inclusive local day this session was invoiced through after its project
+   * left the workspace, or when the hours had no project. The project's own
+   * `billedThrough` is the cutoff while the project still exists.
+   */
+  billedThrough?: string | null;
   /** Unresolved idle gap awaiting a decision. Rides the sessions JSONB payload. */
   pendingIdleRecovery?: IdleRecovery;
   /**

@@ -141,6 +141,8 @@ export interface State {
     description?: string;
   }) => Promise<Session | null>;
   /** Edit an existing confirmed time log. */
+  /** Close confirmed sessions that no longer have a project to bill against. */
+  markSessionsBilledThrough: (sessionIds: string[], billedThrough: string) => Promise<void>;
   updateManualSession: (
     id: string,
     input: {
