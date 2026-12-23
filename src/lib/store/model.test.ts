@@ -4,11 +4,12 @@ import type { Project, Session } from "../types";
 // session-sync reads pending writes from the sync engine; give it an empty one.
 const pendingUpdates = new Map<string, Record<string, unknown>>();
 const pendingDeletes = new Set<string>();
+const deadLetters: Array<{ entityId: string }> = [];
 vi.mock("../sync-engine", () => ({
   getSyncEngine: () => ({
     getPendingUpdates: () => pendingUpdates,
     getPendingDeletes: () => pendingDeletes,
-    getDeadLetters: () => [],
+    getDeadLetters: () => deadLetters,
   }),
 }));
 vi.mock("../supabase", () => ({ api: {} }));
@@ -22,7 +23,12 @@ import {
   projectWithPatch,
   withTaskDisplayFallbacks,
 } from "./model";
-import { mergeSessionLists } from "./session-sync";
+import {
+  dropDeletedElsewhere,
+  mergeSessionLists,
+  sessionSyncMarks,
+  type RemoteSessions,
+} from "./session-sync";
 
 const NOW = Date.UTC(2026, 5, 1, 12, 0, 0);
 const REMOTE = "11111111-2222-3333-4444-555555555555";
@@ -146,12 +152,80 @@ describe("mergeSessionLists", () => {
     expect(mergeSessionLists([remote], [copy]).map((s) => s.id)).toEqual([REMOTE]);
   });
 
+  it("keeps a local copy whose duration does not match the server row", () => {
+    const remote = session({ startedAt: NOW - 5000, durationSeconds: 30 });
+    const copy = session({ id: "k3j4h5g6f7d8s9a0", startedAt: NOW - 5000, durationSeconds: 45 });
+    expect(mergeSessionLists([remote], [copy]).map((s) => s.id).sort()).toEqual(
+      [REMOTE, copy.id].sort()
+    );
+  });
+
   it("leaves out sessions waiting to be deleted", () => {
     pendingDeletes.add("k3j4h5g6f7d8s9a0");
     const local = session({ id: "k3j4h5g6f7d8s9a0" });
     const merged = mergeSessionLists([], [local]);
     pendingDeletes.clear();
     expect(merged).toHaveLength(0);
+  });
+});
+
+describe("dropDeletedElsewhere", () => {
+  const OTHER = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+  function remoteRead(sessions: Session[], complete: boolean): RemoteSessions {
+    return { sessions, complete, startedAt: NOW };
+  }
+
+  it("keeps a missing remote row when the read was only a delta", () => {
+    const kept = session({ id: OTHER, updatedAt: NOW - 120_000 });
+    expect(dropDeletedElsewhere([kept], remoteRead([], false), null).map((s) => s.id)).toEqual([OTHER]);
+  });
+
+  it("drops a remote row the complete read no longer has", () => {
+    const gone = session({ id: OTHER, updatedAt: NOW - 120_000 });
+    expect(dropDeletedElsewhere([gone], remoteRead([], true), null)).toEqual([]);
+  });
+
+  it("keeps local rows, queued writes, parked writes, the open timer, and recent writes", () => {
+    const local = session({ id: "k3j4h5g6f7d8s9a0", updatedAt: NOW - 120_000 });
+    const queued = session({ id: OTHER, updatedAt: NOW - 120_000 });
+    const parkedId = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
+    const parked = session({ id: parkedId, updatedAt: NOW - 120_000 });
+    const active = session({ id: REMOTE, updatedAt: NOW - 120_000 });
+    const recent = session({
+      id: "cccccccc-dddd-eeee-ffff-000000000000",
+      updatedAt: NOW - 10_000,
+    });
+    pendingUpdates.set(OTHER, { notes: [] });
+    deadLetters.push({ entityId: parkedId });
+    const kept = dropDeletedElsewhere(
+      [local, queued, parked, active, recent],
+      remoteRead([], true),
+      REMOTE
+    ).map((s) => s.id);
+    pendingUpdates.delete(OTHER);
+    deadLetters.length = 0;
+    expect(kept.sort()).toEqual([local.id, OTHER, parkedId, REMOTE, recent.id].sort());
+  });
+});
+
+describe("sessionSyncMarks", () => {
+  it("advances the cursor and records a complete read", () => {
+    const marks = sessionSyncMarks({
+      sessions: [session({ updatedAt: NOW - 5_000 }), session({ id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", updatedAt: NOW })],
+      complete: true,
+      startedAt: NOW,
+    });
+    expect(marks).toEqual({ sessionsCursor: NOW, sessionsFullSyncAt: NOW });
+  });
+
+  it("does not stamp a full sync after a delta read", () => {
+    const marks = sessionSyncMarks({
+      sessions: [session({ updatedAt: NOW })],
+      complete: false,
+      startedAt: NOW,
+    });
+    expect(marks).toEqual({ sessionsCursor: NOW });
   });
 });
 

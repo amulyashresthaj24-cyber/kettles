@@ -224,10 +224,15 @@ export default function Dashboard() {
     [todaySessions]
   );
 
+  const projectById = useMemo(() => indexById(projects), [projects]);
+  const clientById = useMemo(() => indexById(clients), [clients]);
+  const tasksByProject = useMemo(
+    () => groupBy(tasks, (task) => task.projectId ?? ""),
+    [tasks]
+  );
+
   /** Same project-rate-then-client-rate cascade the report uses. */
   const sessionEarnings = useMemo(() => {
-    const projectById = new Map(projects.map((p) => [p.id, p]));
-    const clientById = new Map(clients.map((c) => [c.id, c]));
     return (sessionList: typeof sessions) =>
       sessionList.reduce((cents, s) => {
         if (!s.billable) return cents;
@@ -236,7 +241,7 @@ export default function Dashboard() {
         const rate = resolveHourlyRate(proj, client);
         return cents + earningsCents(s.durationSeconds, rate.dollarsPerHour, true);
       }, 0);
-  }, [projects, clients]);
+  }, [projectById, clientById]);
 
   const todayBillableCents = useMemo(
     () => sessionEarnings(todaySessions),
@@ -253,12 +258,6 @@ export default function Dashboard() {
     [sessionEarnings, weekSessions]
   );
 
-  const projectById = useMemo(() => indexById(projects), [projects]);
-  const clientById = useMemo(() => indexById(clients), [clients]);
-  const tasksByProject = useMemo(
-    () => groupBy(tasks, (task) => task.projectId ?? ""),
-    [tasks]
-  );
   const activeProjects = useMemo(
     () => projects.filter((proj) => !(proj.archived || proj.status === "archived")),
     [projects]

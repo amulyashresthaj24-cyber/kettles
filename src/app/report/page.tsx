@@ -90,7 +90,6 @@ export default function ReportPage() {
     (s) => s.preferences?.weeklyTargetHours ?? DEFAULT_WEEKLY_TARGET_HOURS
   );
   const appUsageTrackingEnabled = useApp((s) => s.preferences?.appUsageTrackingEnabled === true);
-  const activeSessionId = useApp((s) => s.activeSessionId);
   const { notify } = useNotification();
 
   const [activeTab, setActiveTab] = useState<ReportTab>("overview");
@@ -210,14 +209,17 @@ export default function ReportPage() {
     };
   }, [desktopAvailable, range, activeTab]);
 
+  const liveSessionId = useApp((s) => {
+    if (!s.activeSessionId) return null;
+    const live = s.sessions.find((session) => session.id === s.activeSessionId);
+    return live && live.state === "running" && !live.paused ? live.id : null;
+  });
+
   const appUsageSlices = useMemo(() => {
     const allowed = new Set(data.rows.map((r) => r.session.id));
-    const live = sessions.find((s) => s.id === activeSessionId);
-    if (live && live.state === "running" && !live.paused) {
-      allowed.add(live.id);
-    }
+    if (liveSessionId) allowed.add(liveSessionId);
     return aggregateAppUsage(filterSpansBySessionIds(appSpans, allowed));
-  }, [appSpans, data.rows, sessions, activeSessionId]);
+  }, [appSpans, data.rows, liveSessionId]);
 
   const tagOptions = useMemo(
     () => Array.from(new Set(tasks.flatMap((t) => t.tags ?? []))).sort(),

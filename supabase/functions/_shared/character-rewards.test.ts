@@ -5,9 +5,13 @@ import {
   advanceStreak as serverAdvanceStreak,
   calculateSessionReward as serverSessionReward,
   calculateTaskReward as serverTaskReward,
+  isAwardableConfirmedSession,
   isPlausibleActiveDate,
   levelBonusForAward,
+  momentumAttributeForAward,
 } from "./character-rewards";
+import { computeAttributes } from "../../../src/lib/rpg/progression";
+import { DEFAULT_EQUIPPED } from "../../../src/lib/rpg/catalog";
 
 describe("character reward parity", () => {
   it("matches the client task reward for a normal completion", () => {
@@ -82,6 +86,53 @@ describe("advanceStreak parity", () => {
       lastActiveDate: client.lastActiveDate,
       streakGraceTokens: client.streakGraceTokens,
     });
+  });
+});
+
+describe("momentumAttributeForAward", () => {
+  it("matches the client momentum total, including gear and Alchemist affinity", () => {
+    const equipped = {
+      ...DEFAULT_EQUIPPED,
+      topOutfit: "top_coat",
+      backAccessory: "back_cape",
+      companion: "comp_wisp",
+    };
+    const client = computeAttributes({
+      archetype: "alchemist",
+      equipped,
+      completedTaskCount: 0,
+      confirmedFocusMinutes: 0,
+      streakDays: 5,
+      streakGraceTokens: 0,
+    });
+    expect(
+      momentumAttributeForAward({
+        streakDays: 5,
+        archetype: "alchemist",
+        equipped,
+      })
+    ).toBe(client.total.momentum);
+  });
+});
+
+describe("isAwardableConfirmedSession", () => {
+  it("accepts a confirmed session whose end time lives only in JSONB", () => {
+    expect(
+      isAwardableConfirmedSession({
+        ended_at: null,
+        data: { endedAt: Date.UTC(2026, 11, 23, 12, 0, 0), state: "confirmed" },
+      })
+    ).toBe(true);
+  });
+
+  it("rejects a running session and a finishing session", () => {
+    expect(isAwardableConfirmedSession({ ended_at: null, data: { state: "running" } })).toBe(false);
+    expect(
+      isAwardableConfirmedSession({
+        ended_at: "2026-12-23T12:00:00.000Z",
+        data: { state: "finishing" },
+      })
+    ).toBe(false);
   });
 });
 

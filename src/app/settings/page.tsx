@@ -146,9 +146,6 @@ function SettingsContent() {
   const deleteProject = useApp((s) => s.deleteProject);
   const archiveProject = useApp((s) => s.archiveProject);
   const restoreProject = useApp((s) => s.restoreProject);
-  const sessions = useApp((s) => s.sessions);
-  const tasks = useApp((s) => s.tasks);
-
   const [displayName, setDisplayName] = useState(user?.name || "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -420,14 +417,15 @@ function SettingsContent() {
 
   const handleExportData = () => {
     try {
+      const snapshot = useApp.getState();
       const payload = {
         exportedAt: new Date().toISOString(),
         user: { name: user?.name, email: user?.email },
-        clients,
-        projects,
-        tasks,
-        sessions,
-        preferences,
+        clients: snapshot.clients,
+        projects: snapshot.projects,
+        tasks: snapshot.tasks,
+        sessions: snapshot.sessions,
+        preferences: snapshot.preferences,
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);

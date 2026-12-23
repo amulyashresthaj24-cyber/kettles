@@ -5,7 +5,7 @@
  * Pure TypeScript so Vitest can check parity with the client calculators.
  */
 
-import { SERVER_CHARACTER_CATALOG, serverLevelFromXp } from './character-catalog.ts';
+import { SERVER_CATALOG_BY_ID, SERVER_CHARACTER_CATALOG, serverLevelFromXp } from './character-catalog.ts';
 
 export const TASK_REWARD_TABLE: Record<string, { xp: number; gold: number; dropChance: number }> = {
   low: { xp: 15, gold: 8, dropChance: 0.08 },
@@ -270,6 +270,53 @@ export function advanceStreak(
     lastActiveDate: activeDate,
     streakGraceTokens: nextTokens,
   };
+}
+
+/**
+ * Momentum used for drop chance. Matches the client: streak base, equipped
+ * gear, and the Alchemist affinity. Gear is not capped after the streak base.
+ */
+export function momentumAttributeForAward(input: {
+  streakDays: number;
+  archetype?: string | null;
+  equipped?: Record<string, unknown> | null;
+}): number {
+  let momentum = Math.min(20, 2 + Math.max(0, Number.isFinite(input.streakDays) ? input.streakDays : 0));
+  const equipped = input.equipped && typeof input.equipped === 'object' ? input.equipped : {};
+  for (const itemId of Object.values(equipped)) {
+    if (typeof itemId !== 'string') continue;
+    momentum += SERVER_CATALOG_BY_ID.get(itemId)?.momentumBonus ?? 0;
+  }
+  if (input.archetype === 'alchemist') momentum += 1;
+  return momentum;
+}
+
+function dataOf(row: { data?: unknown }): Record<string, unknown> {
+  return row.data && typeof row.data === 'object' && !Array.isArray(row.data)
+    ? (row.data as Record<string, unknown>)
+    : {};
+}
+
+/** Column `ended_at`, then JSONB `endedAt` for rows written before the column. */
+export function awardSessionEndedAt(row: { ended_at?: unknown; data?: unknown }): number | null {
+  if (typeof row.ended_at === 'string' && row.ended_at) {
+    const ms = Date.parse(row.ended_at);
+    if (!Number.isNaN(ms)) return ms;
+  }
+  const ended = dataOf(row).endedAt;
+  if (typeof ended === 'number' && Number.isFinite(ended)) return ended;
+  if (typeof ended === 'string' && ended) {
+    const ms = Date.parse(ended);
+    if (!Number.isNaN(ms)) return ms;
+  }
+  return null;
+}
+
+/** Same confirmed rule as the owner report, including JSONB-only end times. */
+export function isAwardableConfirmedSession(row: { ended_at?: unknown; data?: unknown }): boolean {
+  if (awardSessionEndedAt(row) == null) return false;
+  const state = dataOf(row).state;
+  return state == null || state === 'confirmed';
 }
 
 /** Local calendar dates can sit one day off UTC. Anything farther is rejected. */

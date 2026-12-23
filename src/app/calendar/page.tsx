@@ -21,6 +21,7 @@ import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 import type { Task, Project, GoogleCalendarEvent } from "@/lib/types";
 import { GOOGLE_CALENDAR_ENABLED, getProjectColor, projectTint } from "@/lib/constants";
 import { ProjectMark } from "@/components/ProjectMark";
+import { groupBy, indexById } from "@/lib/collections";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -69,6 +70,10 @@ function isSameDay(a: Date, b: Date) {
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
   );
+}
+
+function localDayKey(date: Date) {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 }
 
 /** Local start for a Google event. All-day uses startDate (not startsAt / UTC midnight). */
@@ -148,8 +153,6 @@ export default function CalendarPage() {
   const tasks = useApp((s) => s.tasks);
   const projects = useApp((s) => s.projects);
   const selectedFilterProject = projects.find((p) => p.id === filterProject);
-  const activeSessionId = useApp((s) => s.activeSessionId);
-  const sessions = useApp((s) => s.sessions);
   const selectedTaskId = useApp((s) => s.selectedTaskId);
   const setSelectedTaskId = useApp((s) => s.setSelectedTaskId);
   const googleEvents = useApp((s) => s.googleEvents);
@@ -159,7 +162,9 @@ export default function CalendarPage() {
   const googleConnected = useApp((s) => s.googleCalendar?.connected ?? false);
   const loadGoogleCalendarStatus = useApp((s) => s.loadGoogleCalendarStatus);
   const statusRequested = useRef(false);
-  const activeTaskId = sessions.find((s) => s.id === activeSessionId)?.taskId ?? null;
+  const activeTaskId = useApp((s) =>
+    s.activeSessionId ? s.sessions.find((session) => session.id === s.activeSessionId)?.taskId ?? null : null
+  );
 
   const handleOpenAddTask = (date?: Date) => {
     if (date) {
@@ -179,13 +184,15 @@ export default function CalendarPage() {
     localStorage.setItem("flowmate-calendar-view", v);
   }
 
+  const projectById = useMemo(() => indexById(projects), [projects]);
+
   const events: CalendarEvent[] = useMemo(() => {
     return tasks
       .filter((t) => !t.archived && !t.deletedAt)
       .filter((t) => filterProject === "all" || t.projectId === filterProject)
       .filter((t) => filterStatus === "all" || t.status === filterStatus)
       .map((t) => {
-        const project = projects.find((p) => p.id === t.projectId);
+        const project = t.projectId ? projectById.get(t.projectId) : undefined;
         return {
           task: t,
           date: new Date(taskDateTimestamp(t)),
@@ -194,10 +201,15 @@ export default function CalendarPage() {
           project,
         };
       });
-  }, [tasks, projects, filterProject, filterStatus, analog]);
+  }, [tasks, projectById, filterProject, filterStatus, analog]);
+
+  const eventsByDay = useMemo(
+    () => groupBy(events, (event) => localDayKey(event.date)),
+    [events]
+  );
 
   function eventsForDay(day: Date) {
-    return events.filter((e) => isSameDay(e.date, day));
+    return eventsByDay.get(localDayKey(day)) ?? [];
   }
 
   function googleEventsForDay(day: Date) {

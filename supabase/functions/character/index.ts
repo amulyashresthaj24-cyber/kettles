@@ -12,8 +12,10 @@ import {
   advanceStreak,
   calculateSessionReward,
   calculateTaskReward,
+  isAwardableConfirmedSession,
   isPlausibleActiveDate,
   levelBonusForAward,
+  momentumAttributeForAward,
 } from '../_shared/character-rewards.ts';
 import {
   MAX_SINGLE_AWARD_GOLD,
@@ -361,7 +363,11 @@ serve(withCors(async (req) => {
       );
       // Match the client: reward math uses the streak already on the profile.
       // The advanced streak is what gets stored after this award.
-      const momentumAttribute = Math.min(20, 2 + Math.max(0, profile.streakDays));
+      const momentumAttribute = momentumAttributeForAward({
+        streakDays: profile.streakDays,
+        archetype: profile.archetype,
+        equipped: profile.equipped,
+      });
 
       const ledgerSince = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
       const ledgerRows = await fetchAllPages((from, to) =>
@@ -415,9 +421,7 @@ serve(withCors(async (req) => {
         if (sessionErr) throw sessionErr;
         if (!sessionRow) return jsonResponse({ error: 'Session not found' }, 404);
         const sessionData = sessionRow.data && typeof sessionRow.data === 'object' ? sessionRow.data : {};
-        const confirmed =
-          !!sessionRow.ended_at && (sessionData.state == null || sessionData.state === 'confirmed');
-        if (!confirmed) {
+        if (!isAwardableConfirmedSession(sessionRow)) {
           return jsonResponse({ error: 'Session is not confirmed' }, 400);
         }
         const isManual = body.eventType === 'manual_session' || sessionData.source === 'manual';
