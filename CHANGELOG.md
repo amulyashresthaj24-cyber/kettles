@@ -15,6 +15,7 @@
 - A session deleted on another device drops off this device even when another session was created at the same time.
 - Loading the workspace waits for task, project, and client writes that are still on the wire.
 - A task, project, or client edit stays queued until the server stores it, so a reload during that save no longer drops it.
+- Reloading while a timer create is still on the wire no longer leaves a second copy of that timer, and a timer the server never stored is queued again.
 
 ## [1.1.13] - 2026-12-23
 

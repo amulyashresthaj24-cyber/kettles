@@ -120,6 +120,22 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
   ].map(normalizeSession);
 }
 
+/**
+ * A timer whose create reached the server, then the tab reloaded before the
+ * local id was swapped. Duration can differ if the timer was paused in that
+ * window, so start time is the match. Two server rows with the same start are
+ * left alone.
+ */
+export function matchOrphanLocalSession(local: Session, remote: Session[]): Session | null {
+  if (isRemoteId(local.id)) return null;
+  const matches = remote.filter((row) => {
+    if (row.startedAt !== local.startedAt) return false;
+    if (!local.taskId || !row.taskId || local.taskId === row.taskId) return true;
+    return !isRemoteId(local.taskId) || !isRemoteId(row.taskId);
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 /** A complete read happens at least this often, whatever the counts say. */
 export const FULL_SESSION_SYNC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 

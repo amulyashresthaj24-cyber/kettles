@@ -5,15 +5,67 @@ import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
 import { freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
-import { dropDeletedElsewhere, fetchRemoteSessions, mergeSessionLists, sessionSyncMarks } from "../session-sync";
+import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
 import type { GetState, SetState, State } from "../types";
-import { clearSessionAliases, persistSessionPatch, serialWrite, settleWrites, writeEntity } from "../writes";
+import { adoptServerSessionId, clearSessionAliases, persistSessionPatch, queueMutation, serialWrite, settleWrites, writeEntity } from "../writes";
 import { DEFAULT_PREFERENCES } from "../defaults";
 import { toLocalDateString } from "../../billed";
 
 function pendingIdleId(sessions: Session[]): string | null {
   return sessions.find((session) => session.pendingIdleRecovery?.status === "pending")?.id ?? null;
+}
+
+/**
+ * A timer is on screen before its create returns. If the tab reloads in that
+ * window, the local row comes back from the cache with no queued create.
+ * Adopt the server row when the create landed; otherwise queue the create so
+ * later pauses are not skipped.
+ */
+async function recoverOrphanLocalSessions(get: GetState, set: SetState, remoteSessions: Session[]) {
+  const engine = getSyncEngine();
+  const pendingDeletes = engine.getPendingDeletes("sessions");
+  const orphans = get().sessions.filter((session) => {
+    if (isRemoteId(session.id) || pendingDeletes.has(session.id)) return false;
+    if (engine.hasPending("sessions", session.id) || engine.hasPendingCreate("sessions", session.id)) return false;
+    const normalized = normalizeSession(session);
+    return !(normalized.isDraft || normalized.state === "draft");
+  });
+
+  for (const local of orphans) {
+    const match = matchOrphanLocalSession(local, remoteSessions);
+    if (match) {
+      adoptServerSessionId(local.id, match, set, get);
+      const kept = get().sessions.find((session) => session.id === match.id);
+      if (
+        kept &&
+        (kept.state !== match.state ||
+          kept.paused !== match.paused ||
+          kept.durationSeconds !== match.durationSeconds ||
+          kept.unacked)
+      ) {
+        const { id: _id, unacked: _flag, ...payload } = kept;
+        try {
+          await persistSessionPatch(match.id, payload);
+        } catch (error) {
+          console.warn("Could not save a timer recovered after reload:", error);
+        }
+      }
+      continue;
+    }
+    // A second create would duplicate a row the server already stored.
+    if (remoteSessions.some((row) => row.startedAt === local.startedAt)) continue;
+    const { id: _id, unacked: _flag, ...payload } = local;
+    queueMutation("sessions", "create", local.id, payload);
+  }
+
+  if (orphans.length > 0) {
+    try {
+      await engine.flush();
+    } catch (error) {
+      console.warn("Sync flush after recovering a local timer failed:", error);
+    }
+  }
 }
 
 /** Resend edits that survived a reload before the server acknowledged them. */
@@ -113,6 +165,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       );
       const mergedSessions = freezeStaleRunning(repairStaleResumedAt(merged));
       set({ sessions: mergedSessions, ...sessionSyncMarks(remote) });
+      await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
       await replayUnackedSessions(get);
 
       // Check for active session (not ended)
@@ -194,7 +247,13 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         initialLoadError: null,
         ...sessionSyncMarks(remoteSessions),
       });
+      await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
       await replayUnackedSessions(get);
+      const recoveredActive = get().sessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state));
+      set({
+        activeSessionId: recoveredActive?.id ?? null,
+        pendingIdleRecoverySessionId: pendingIdleId(get().sessions),
+      });
 
       // Housekeeping. It used to hold the loading state open while it wrote
       // every archived row, one request each.

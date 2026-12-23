@@ -34,6 +34,7 @@ import {
   FULL_SESSION_SYNC_MAX_AGE_MS,
   SESSION_CURSOR_OVERLAP_MS,
   fetchRemoteSessions,
+  matchOrphanLocalSession,
 } from "./session-sync";
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0);
@@ -133,6 +134,14 @@ describe("fetchRemoteSessions", () => {
     expect(remote.complete).toBe(true);
     expect(remote.sessions.map((s) => s.id).sort()).toEqual([REMOTE, OTHER].sort());
     vi.useRealTimers();
+  });
+
+  it("matches a local timer to the server row with the same start", () => {
+    const local = session({ id: "localtimer1", durationSeconds: 45, state: "paused" });
+    expect(matchOrphanLocalSession(local, [session({ durationSeconds: 0 })])?.id).toBe(REMOTE);
+    expect(
+      matchOrphanLocalSession(local, [session({ durationSeconds: 0 }), session({ id: OTHER, startedAt: NOW - 60_000 })])
+    ).toBeNull();
   });
 
   it("does a full read when the last complete check is older than a day", async () => {

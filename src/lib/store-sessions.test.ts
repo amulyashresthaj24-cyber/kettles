@@ -595,8 +595,8 @@ describe("loadSessions duplicate repair", () => {
     expect(useApp.getState().sessions.map((s) => s.id)).toEqual([REMOTE_ID]);
   });
 
-  it("keeps a local row that differs from the server row", async () => {
-    // Same start, different duration: not a copy, and its hours are real.
+  it("adopts the server row and keeps the local hours when duration differs", async () => {
+    // Same start: the create landed, then the local timer kept running.
     const startedAt = Date.UTC(2026, 10, 2, 9, 0, 0, 123);
     const localId = uid();
     useApp.setState({
@@ -606,7 +606,10 @@ describe("loadSessions duplicate repair", () => {
 
     await useApp.getState().loadSessions();
 
-    expect(useApp.getState().sessions.map((s) => s.id).sort()).toEqual([REMOTE_ID, localId].sort());
+    expect(useApp.getState().sessions).toHaveLength(1);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, durationSeconds: 3600, state: "confirmed" })
+    );
   });
 });
 
@@ -1604,6 +1607,139 @@ describe("loadAll keeps offline creates", () => {
     expect(useApp.getState().sessions[0]).toEqual(
       expect.objectContaining({ id: REMOTE_ID, projectId: "", taskId: "", billedThrough: "2026-09-15" })
     );
+  });
+});
+
+describe("reload recovers a timer whose create never finished locally", () => {
+  it("adopts the server row when the local timer was paused before the create returned", async () => {
+    const startedAt = Date.now() - 60_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: "localtimer1",
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          durationSeconds: 45,
+          paused: true,
+          state: "paused",
+          isDraft: false,
+          notes: [],
+          unacked: true,
+          updatedAt: Date.now(),
+        } as Session,
+      ],
+      activeSessionId: "localtimer1",
+    });
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+        updatedAt: startedAt,
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().sessions).toHaveLength(1);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, state: "paused", durationSeconds: 45 })
+    );
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+  });
+
+  it("queues a create for a classified local timer the server never stored", async () => {
+    const startedAt = Date.now() - 30_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: "localtimer2",
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          durationSeconds: 12,
+          paused: true,
+          state: "paused",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+      activeSessionId: "localtimer2",
+    });
+    remoteSessions = [];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(queued).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ entity: "sessions", action: "create", entityId: "localtimer2" }),
+      ])
+    );
+    expect(useApp.getState().sessions.some((session) => session.id === "localtimer2")).toBe(true);
+  });
+
+  it("does not queue another create when two server rows share the local start", async () => {
+    const startedAt = Date.now() - 20_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: "localtimer3",
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          durationSeconds: 8,
+          paused: true,
+          state: "paused",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+      } as Session,
+      {
+        id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+      } as Session,
+    ];
+
+    await useApp.getState().loadAll();
+
+    expect(queued.some((op) => op.entity === "sessions" && op.action === "create")).toBe(false);
   });
 });
 
