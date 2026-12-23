@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
+import { getSyncEngine } from "@/lib/sync-engine";
 import {
   CaretRight,
   CaretLeft,
@@ -28,10 +29,12 @@ interface OnboardingData {
 export default function OnboardingPage() {
   const router = useRouter();
   const { user, loading } = useAuth();
-  const { addProject, addTask, loadProfile, saveProfile, setPreferences } = useApp(
+  const { addProject, addTask, updateProject, updateTask, loadProfile, saveProfile, setPreferences } = useApp(
     useShallow((s) => ({
       addProject: s.addProject,
       addTask: s.addTask,
+      updateProject: s.updateProject,
+      updateTask: s.updateTask,
       loadProfile: s.loadProfile,
       saveProfile: s.saveProfile,
       setPreferences: s.setPreferences,
@@ -150,8 +153,17 @@ export default function OnboardingPage() {
         }
       }
       if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
-      const existingProject = createdProjectId.current
-        ? useApp.getState().projects.find((project) => project.id === createdProjectId.current)
+      const engine = getSyncEngine();
+      const projectKey = createdProjectId.current
+        ? engine.resolveId("projects", createdProjectId.current)
+        : null;
+      const existingProject = projectKey
+        ? useApp.getState().projects.find(
+            (project) =>
+              project.id === projectKey ||
+              project.id === createdProjectId.current ||
+              (project as { clientKey?: string }).clientKey === createdProjectId.current
+          )
         : undefined;
       const project =
         existingProject ??
@@ -162,11 +174,20 @@ export default function OnboardingPage() {
           color: "indigo",
           billable: false,
         }));
+      if (existingProject && existingProject.name !== data.projectName) {
+        await updateProject(existingProject.id, { name: data.projectName });
+      }
       createdProjectId.current = project.id;
       rememberCreates();
 
-      const existingTask = createdTaskId.current
-        ? useApp.getState().tasks.find((task) => task.id === createdTaskId.current)
+      const taskKey = createdTaskId.current ? engine.resolveId("tasks", createdTaskId.current) : null;
+      const existingTask = taskKey
+        ? useApp.getState().tasks.find(
+            (task) =>
+              task.id === taskKey ||
+              task.id === createdTaskId.current ||
+              (task as { clientKey?: string }).clientKey === createdTaskId.current
+          )
         : undefined;
       if (!existingTask) {
         const task = await addTask({
@@ -176,6 +197,12 @@ export default function OnboardingPage() {
           description: "",
         });
         createdTaskId.current = task.id;
+        rememberCreates();
+      } else {
+        createdTaskId.current = existingTask.id;
+        if (existingTask.title !== data.taskTitle || existingTask.projectId !== project.id) {
+          await updateTask(existingTask.id, { title: data.taskTitle, projectId: project.id });
+        }
         rememberCreates();
       }
 
