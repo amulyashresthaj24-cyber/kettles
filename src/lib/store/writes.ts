@@ -258,7 +258,9 @@ export function resolveSessionId(id: string): string {
 }
 
 /** Persist a session patch in the session lane, under the server id if one is known. */
-export async function persistSessionPatch(id: string, patch: Partial<Session>) {
+type SessionWritePatch = Omit<Partial<Session>, "endedAt"> & { endedAt?: number | null };
+
+export async function persistSessionPatch(id: string, patch: SessionWritePatch) {
   const stamped = { ...patch, updatedAt: patch.updatedAt ?? Date.now() };
   markSessionUnacked(id);
   const remote = await serialWrite("sessions", () =>
@@ -274,7 +276,7 @@ export async function persistSessionPatch(id: string, patch: Partial<Session>) {
  */
 export function rollbackSessionPatch(
   id: string,
-  patch: Partial<Session>,
+  patch: SessionWritePatch,
   previous: Session,
   set: (patch: Partial<State>) => void,
   get: () => State
@@ -284,7 +286,11 @@ export function rollbackSessionPatch(
   set({
     sessions: get().sessions.map((s) => {
       if (s.id !== id && s.id !== targetId) return s;
-      if (!keys.every((key) => s[key] === patch[key])) return s;
+      const unchanged = keys.every((key) => {
+        if (key === "endedAt" && patch.endedAt == null) return s.endedAt == null;
+        return s[key] === patch[key as keyof SessionWritePatch];
+      });
+      if (!unchanged) return s;
       const restored = { ...s } as Record<string, unknown>;
       for (const key of keys) {
         if (key in previous) restored[key] = previous[key];
@@ -306,7 +312,7 @@ export function rollbackSessionPatch(
  */
 export async function applySessionPatch(
   id: string,
-  patch: Partial<Session>,
+  patch: SessionWritePatch,
   failureMessage: string,
   set: (patch: Partial<State>) => void,
   get: () => State,
@@ -319,7 +325,12 @@ export async function applySessionPatch(
   const stamped = { ...patch, updatedAt: Date.now(), unacked: true as const };
   set({
     error: null,
-    sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...stamped } : s)),
+    sessions: get().sessions.map((s) => {
+      if (s.id !== id) return s;
+      const next = { ...s, ...stamped } as Session;
+      if ("endedAt" in stamped && stamped.endedAt == null) delete next.endedAt;
+      return next;
+    }),
     ...(options.clearActive ? { activeSessionId: null } : {}),
   });
   try {

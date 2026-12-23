@@ -24,6 +24,7 @@
 - Confirming, stopping, or adjusting a session keeps the repaired hours instead of putting a stale duration column back on screen.
 - The calendar list no longer marks undated tasks, or finished tasks, as overdue.
 - Report utilization and the daily chart cutoff count local calendar days, so a week that crosses a daylight-saving change is still seven days.
+- Going back to the timer from a reviewed draft clears that draft's end time, so the hours stay on the timer instead of disappearing after a reload.
 
 ## [1.1.13] - 2026-12-23
 

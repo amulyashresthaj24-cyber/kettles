@@ -47,6 +47,22 @@ export function elapsedFor(session: Session) {
 // balloon into hours or days on the next open.
 export const STALE_RUNNING_THRESHOLD_MS = 4 * 60 * 60 * 1000; // 4 hours
 
+/**
+ * A live timer cannot also be ended. Reopening a banked draft used to leave
+ * `endedAt` in place, so the next load treated the row as finished and the
+ * hours disappeared from both the timer and the drafts list.
+ */
+export function reopenEndedTimers(sessions: Session[]): Session[] {
+  return sessions.map((session) => {
+    if (!session.endedAt) return session;
+    const state = normalizeSession(session).state;
+    if (state !== "running" && state !== "paused" && state !== "finishing") return session;
+    const next = { ...session };
+    delete next.endedAt;
+    return next;
+  });
+}
+
 export function freezeStaleRunning(sessions: Session[]): Session[] {
   const now = Date.now();
   return sessions.map((s) => {

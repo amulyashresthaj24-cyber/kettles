@@ -25,6 +25,7 @@ vi.mock("../supabase", () => ({ api: {} }));
 import {
   STALE_RUNNING_THRESHOLD_MS,
   freezeStaleRunning,
+  reopenEndedTimers,
   isRemoteId,
   reconcileSessionTasks,
   normalizeSession,
@@ -85,6 +86,23 @@ describe("normalizeSession", () => {
 
   it("does not treat a task with no project as a draft", () => {
     expect(normalizeSession(session({ projectId: "", isDraft: undefined })).isDraft).toBe(false);
+  });
+});
+
+describe("reopenEndedTimers", () => {
+  it("clears the end time on a timer that is running again", () => {
+    const endedAt = NOW;
+    const [reopened] = reopenEndedTimers([
+      session({ state: "running", paused: false, endedAt, isDraft: true }),
+    ]);
+    expect(reopened.endedAt).toBeUndefined();
+    expect(reopened.state).toBe("running");
+  });
+
+  it("leaves a confirmed session ended", () => {
+    const endedAt = NOW;
+    const confirmed = session({ state: "confirmed", paused: true, endedAt });
+    expect(reopenEndedTimers([confirmed])[0]).toBe(confirmed);
   });
 });
 

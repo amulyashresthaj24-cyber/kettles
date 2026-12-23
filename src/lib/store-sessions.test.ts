@@ -1130,6 +1130,79 @@ describe("incremental session sync", () => {
   });
 });
 
+describe("reopened drafts stay timers", () => {
+  it("clears the draft end when review goes back to the timer", async () => {
+    const startedAt = Date.now() - 120_000;
+    const endedAt = startedAt + 60_000;
+    const draft: Session = {
+      id: REMOTE_ID,
+      taskId: "",
+      projectId: PROJECT_ID,
+      billable: false,
+      startedAt,
+      endedAt,
+      durationSeconds: 60,
+      paused: true,
+      state: "draft",
+      isDraft: true,
+      notes: [],
+    };
+    useApp.setState({ sessions: [draft], activeSessionId: null });
+
+    useApp.getState().reviewDraftSession(draft.id);
+    expect(useApp.getState().sessions[0]?.endedAt).toBeUndefined();
+
+    await useApp.getState().resumeFromFinishing();
+    const resumed = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(resumed?.state).toBe("running");
+    expect(resumed?.endedAt).toBeUndefined();
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({ state: "running", endedAt: null }),
+      })
+    );
+  });
+
+  it("reopens a running timer the server still marks as ended", async () => {
+    const startedAt = Date.now() - 120_000;
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: "",
+        projectId: PROJECT_ID,
+        billable: false,
+        startedAt,
+        endedAt: startedAt + 60_000,
+        durationSeconds: 60,
+        paused: false,
+        state: "running",
+        isDraft: true,
+        notes: [],
+        updatedAt: startedAt,
+      } as Session,
+    ];
+    remoteTasks = [];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    const reopened = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(reopened?.state).toBe("running");
+    expect(reopened?.endedAt).toBeUndefined();
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({ endedAt: null }),
+      })
+    );
+  });
+});
+
 describe("draft expiry and AI tracking", () => {
   const DAY = 24 * 60 * MIN;
 

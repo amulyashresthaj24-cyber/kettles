@@ -475,6 +475,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       state: "running" as const,
       resumedAt: Date.now(),
       frozenAt: undefined,
+      // Review already clears the local end. The server row can still hold it,
+      // and a later load would treat that row as finished.
+      endedAt: null,
     };
     await applySessionPatch(id, patch, "Failed to resume session", set, get);
   },
@@ -513,11 +516,12 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const normalized = normalizeSession(session);
     if (normalized.state !== "finishing") return;
     if (idleBlocksTimer(normalized)) return;
-    const patch: Partial<Session> = {
-      state: "running",
+    const patch = {
+      state: "running" as const,
       paused: false,
       resumedAt: Date.now(),
       frozenAt: undefined,
+      endedAt: null,
     };
 
     await applySessionPatch(id, patch, "Failed to resume session", set, get);
@@ -641,11 +645,18 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
     set({
-      sessions: get().sessions.map((s) =>
-        s.id === id
-          ? { ...s, state: "finishing", paused: true, isDraft: true, frozenAt: s.frozenAt ?? Date.now() }
-          : s
-      ),
+      sessions: get().sessions.map((s) => {
+        if (s.id !== id) return s;
+        const next = {
+          ...s,
+          state: "finishing" as const,
+          paused: true,
+          isDraft: true,
+          frozenAt: s.frozenAt ?? Date.now(),
+        };
+        delete next.endedAt;
+        return next;
+      }),
       activeSessionId: id,
     });
   },
