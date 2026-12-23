@@ -8,12 +8,28 @@ import { cancelPreferencesPush } from "../preferences-push";
 import { dropDeletedElsewhere, fetchRemoteSessions, mergeSessionLists, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
 import type { GetState, SetState, State } from "../types";
-import { clearSessionAliases, serialWrite, settleWrites, writeEntity } from "../writes";
+import { clearSessionAliases, persistSessionPatch, serialWrite, settleWrites, writeEntity } from "../writes";
 import { DEFAULT_PREFERENCES } from "../defaults";
 import { toLocalDateString } from "../../billed";
 
 function pendingIdleId(sessions: Session[]): string | null {
   return sessions.find((session) => session.pendingIdleRecovery?.status === "pending")?.id ?? null;
+}
+
+/** Resend edits that survived a reload before the server acknowledged them. */
+async function replayUnackedSessions(get: GetState) {
+  const pendingDeletes = getSyncEngine().getPendingDeletes("sessions");
+  const unacked = get().sessions.filter(
+    (session) => session.unacked && isRemoteId(session.id) && !pendingDeletes.has(session.id)
+  );
+  for (const session of unacked) {
+    const { unacked: _flag, id, ...payload } = session;
+    try {
+      await persistSessionPatch(id, payload);
+    } catch (error) {
+      console.warn("Could not resend an unacked session edit:", error);
+    }
+  }
 }
 
 /** Cold start can ask for the workspace twice: getSession and INITIAL_SESSION. */
@@ -86,12 +102,13 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       );
       const mergedSessions = freezeStaleRunning(repairStaleResumedAt(merged));
       set({ sessions: mergedSessions, ...sessionSyncMarks(remote) });
+      await replayUnackedSessions(get);
 
       // Check for active session (not ended)
-      const activeSession = mergedSessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state));
+      const activeSession = get().sessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state));
       set({
         activeSessionId: activeSession?.id ?? null,
-        pendingIdleRecoverySessionId: pendingIdleId(mergedSessions),
+        pendingIdleRecoverySessionId: pendingIdleId(get().sessions),
       });
     } catch (error) {
       console.error('Failed to load sessions:', error);
@@ -166,6 +183,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         initialLoadError: null,
         ...sessionSyncMarks(remoteSessions),
       });
+      await replayUnackedSessions(get);
 
       // Housekeeping. It used to hold the loading state open while it wrote
       // every archived row, one request each.

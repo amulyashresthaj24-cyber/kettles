@@ -178,6 +178,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
     );
     const previousSessions = get().sessions;
     const stamped: Session[] = [];
+    const unlinked: Session[] = [];
     set({
       tasks: get().tasks.filter((task) => task.projectId !== id),
       sessions: get().sessions.map((session) => {
@@ -188,6 +189,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
           ...session,
           projectId: projectGone ? "" : session.projectId,
           updatedAt: Date.now(),
+          unacked: true,
         };
         if (taskGone) {
           next.taskId = "";
@@ -207,6 +209,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
           next.billedThrough = cutoff;
           stamped.push(next);
         }
+        unlinked.push(next);
         return next;
       }),
       selectedProjectId: get().selectedProjectId === id ? null : get().selectedProjectId,
@@ -215,6 +218,19 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
           ? null
           : get().selectedTaskId,
     });
+    for (const session of unlinked) {
+      try {
+        await persistSessionPatch(session.id, {
+          projectId: session.projectId,
+          taskId: session.taskId,
+          isDraft: session.isDraft,
+          ...(session.billedThrough ? { billedThrough: session.billedThrough } : {}),
+          updatedAt: session.updatedAt,
+        });
+      } catch (error) {
+        handleSessionApiError(session.id, error, "Failed to unlink logged time", set, get);
+      }
+    }
     for (const session of stamped) {
       const previous = previousSessions.find((row) => row.id === session.id);
       try {
@@ -305,15 +321,28 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
     // Logged time stays; the dangling task link does not. Confirmed rows must
     // keep isDraft false or the client treats a taskless session as a draft.
     if (get().tasks.some((task) => task.id === id)) return;
+    const unlinked: Session[] = [];
     set({
       sessions: get().sessions.map((session) => {
         if (session.taskId !== id) return session;
-        const next = { ...session, taskId: "", updatedAt: Date.now() };
+        const next = { ...session, taskId: "", updatedAt: Date.now(), unacked: true };
         if ((next.state ?? "confirmed") !== "draft") next.isDraft = false;
+        unlinked.push(next);
         return next;
       }),
       selectedTaskId: get().selectedTaskId === id ? null : get().selectedTaskId,
     });
+    for (const session of unlinked) {
+      try {
+        await persistSessionPatch(session.id, {
+          taskId: "",
+          isDraft: session.isDraft,
+          updatedAt: session.updatedAt,
+        });
+      } catch (error) {
+        handleSessionApiError(session.id, error, "Failed to unlink logged time", set, get);
+      }
+    }
   },
 
   archiveTask: async (id) => {

@@ -20,7 +20,11 @@ export function normalizeSession(session: Session): Session {
     paused: state === "paused" || state === "finishing" || session.paused === true,
     state,
     notes: session.notes ?? [],
-    isDraft: session.isDraft ?? (state === "draft" || !session.taskId),
+    // A missing task used to mean "draft". After the task is deleted the hours
+    // stay classified, including older rows that never stored `isDraft`.
+    isDraft:
+      session.isDraft ??
+      (state === "draft" || (!session.taskId && state !== "confirmed" && !session.endedAt)),
     estimateMinutes: session.estimateMinutes,
   };
 }

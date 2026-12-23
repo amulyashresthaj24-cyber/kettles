@@ -71,8 +71,16 @@ describe("normalizeSession", () => {
     expect(normalizeSession(session({ state: undefined })).state).toBe("running");
   });
 
-  it("marks a session without a task as a draft", () => {
+  it("marks an open session without a task as a draft", () => {
     expect(normalizeSession(session({ taskId: "", isDraft: undefined })).isDraft).toBe(true);
+  });
+
+  it("does not treat confirmed hours as a draft after the task is gone", () => {
+    expect(
+      normalizeSession(
+        session({ taskId: "", isDraft: undefined, state: "confirmed", endedAt: NOW, paused: true })
+      ).isDraft
+    ).toBe(false);
   });
 
   it("does not treat a task with no project as a draft", () => {
@@ -145,6 +153,22 @@ describe("mergeSessionLists", () => {
   it("keeps a local pause the server has not stored yet", () => {
     const remote = session({ state: "running", paused: false, updatedAt: NOW - 5_000 });
     const local = session({ state: "paused", paused: true, durationSeconds: 40, updatedAt: NOW });
+    expect(mergeSessionLists([remote], [local])[0]).toMatchObject({
+      state: "paused",
+      paused: true,
+      durationSeconds: 40,
+    });
+  });
+
+  it("keeps an unacked local pause even when the server stamp is newer", () => {
+    const remote = session({ state: "running", paused: false, updatedAt: NOW + 60_000 });
+    const local = session({
+      state: "paused",
+      paused: true,
+      durationSeconds: 40,
+      updatedAt: NOW,
+      unacked: true,
+    });
     expect(mergeSessionLists([remote], [local])[0]).toMatchObject({
       state: "paused",
       paused: true,

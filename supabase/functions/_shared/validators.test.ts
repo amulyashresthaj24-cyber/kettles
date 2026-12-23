@@ -48,6 +48,7 @@ describe("sanitizeData", () => {
       projectId: "p",
       task_id: "t",
       createdAt: 1,
+      unacked: true,
       title: "Keep me",
     });
     expect(clean).toEqual({ title: "Keep me" });

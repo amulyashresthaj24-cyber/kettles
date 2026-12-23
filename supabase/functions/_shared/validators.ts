@@ -93,6 +93,7 @@ export function sanitizeData(data: Record<string, any>): Record<string, any> {
     clientId,
     projectId,
     taskId,
+    unacked,
     ...rest
   } = data || {};
 

@@ -26,7 +26,7 @@ function applyPendingParentDeletes(session: Session, local?: Session): Session {
   } else if (taskGone) {
     next.taskId = "";
   }
-  if ((projectGone || taskGone) && (next.state ?? "confirmed") === "confirmed") {
+  if ((projectGone || taskGone) && (next.state ?? "confirmed") !== "draft") {
     next.isDraft = false;
   }
   // The billed-through stamp is copied onto the session when its project is
@@ -54,10 +54,12 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
 
     if (!local) return applyPendingParentDeletes(remote);
 
-    // Prefer a newer local edit (offline / pre-sync) over a stale remote row.
+    // Prefer a local edit the server has not acknowledged, or one whose local
+    // stamp is newer. Clock comparison alone loses the edit when this device
+    // is behind the server.
     const localUpdated = local.updatedAt ?? 0;
     const remoteUpdated = remote.updatedAt ?? 0;
-    if (localUpdated > remoteUpdated) {
+    if (local.unacked || localUpdated > remoteUpdated) {
       return applyPendingParentDeletes(
         normalizeSession({
           ...remote,

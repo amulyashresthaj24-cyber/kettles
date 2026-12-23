@@ -29,6 +29,7 @@ import { createLoadingSlice } from "./store/slices/loading";
 import { createPreferencesSlice } from "./store/slices/preferences";
 import { createSessionsSlice } from "./store/slices/sessions";
 import { createSharesSlice } from "./store/slices/shares";
+import { bindSessionAckStore } from "./store/writes";
 
 export { DEFAULT_PREFERENCES } from "./store/defaults";
 export { remapStoreIds, repairStaleResumedAt } from "./store/model";
@@ -125,6 +126,11 @@ persist((set, get) => ({
     state.agentRuns = state.agentRuns ?? {};
   },
 })
+);
+
+bindSessionAckStore(
+  (patch) => useApp.setState(patch),
+  () => useApp.getState()
 );
 
 // The sync engine rewrites its own queue when a replayed create gets a server

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
+- Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
+- Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.
+
 ## [1.1.13] - 2026-12-23
 
 Analog mode is redesigned around a kettle that heats up as you work.

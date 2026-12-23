@@ -284,6 +284,12 @@ export interface Session {
   completionAckMinutes?: number;
   /** Client/server edit timestamp (ms) — used to keep local edits over stale remote rows. */
   updatedAt?: number;
+  /**
+   * Local-only. Set while a write for this row has not been acknowledged.
+   * Merge keeps the local copy even when the server clock is ahead of this device.
+   * Never sent to the server.
+   */
+  unacked?: boolean;
   /** How this time was recorded. Absent on rows predating the field. */
   source?: SessionSource;
   /**

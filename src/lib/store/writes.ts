@@ -8,7 +8,51 @@ import { api, isNetworkError } from "../supabase";
 import { getSyncEngine } from "../sync-engine";
 import type { Session } from "../types";
 import { isRemoteId, normalizeSession, remapStoreIds } from "./model";
-import type { State, SyncAction, SyncEntity } from "./types";
+import type { GetState, SetState, State, SyncAction, SyncEntity } from "./types";
+
+let ackStore: { set: SetState; get: GetState } | null = null;
+
+/** Lets session writes mark a row unacked without importing the store. */
+export function bindSessionAckStore(set: SetState, get: GetState) {
+  ackStore = { set, get };
+}
+
+function sessionMatches(session: Session, id: string) {
+  const targetId = resolveSessionId(id);
+  return session.id === id || session.id === targetId || resolveSessionId(session.id) === targetId;
+}
+
+/** Remember that this row has a local edit the server has not stored yet. */
+export function markSessionUnacked(id: string) {
+  if (!ackStore) return;
+  const { set, get } = ackStore;
+  set({
+    sessions: get().sessions.map((session) =>
+      sessionMatches(session, id) ? { ...session, unacked: true } : session
+    ),
+  });
+}
+
+/** Drop the local ack flag once this edit is on the server, unless a newer edit replaced it. */
+export function clearSessionUnacked(id: string, updatedAt?: number) {
+  if (!ackStore) return;
+  const { set, get } = ackStore;
+  set({
+    sessions: get().sessions.map((session) => {
+      if (!sessionMatches(session, id) || !session.unacked) return session;
+      if (updatedAt != null && session.updatedAt !== updatedAt) return session;
+      const next = { ...session };
+      delete next.unacked;
+      return next;
+    }),
+  });
+}
+
+function withoutLocalSessionFields(payload: Record<string, unknown>) {
+  if (!("unacked" in payload)) return payload;
+  const { unacked: _unacked, ...rest } = payload;
+  return rest;
+}
 
 /** Push a mutation onto the offline sync queue (replayed when back online). */
 export function queueMutation(
@@ -75,6 +119,7 @@ export async function writeEntity<T>(
   id: string,
   payload: Record<string, unknown>
 ): Promise<T | null> {
+  if (entity === "sessions") payload = withoutLocalSessionFields(payload);
   const engine = getSyncEngine();
   // The engine may already hold the server id for a row the store still knows
   // by its local one (the remap reaches the store when the flush ends). A
@@ -147,9 +192,12 @@ export function resolveSessionId(id: string): string {
 /** Persist a session patch in the session lane, under the server id if one is known. */
 export async function persistSessionPatch(id: string, patch: Partial<Session>) {
   const stamped = { ...patch, updatedAt: patch.updatedAt ?? Date.now() };
-  await serialWrite("sessions", () =>
+  markSessionUnacked(id);
+  const remote = await serialWrite("sessions", () =>
     writeEntity("sessions", "update", resolveSessionId(id), stamped as Record<string, unknown>)
   );
+  // A queued write is still unacked. Only a server response means this edit landed.
+  if (remote) clearSessionUnacked(id, stamped.updatedAt);
 }
 
 /**
@@ -200,7 +248,7 @@ export async function applySessionPatch(
   // Merge keeps a local row only when its updatedAt is newer than the server's.
   // Timer actions used to leave that stamp unchanged, so a reload before the
   // write landed put the older server row back on screen.
-  const stamped = { ...patch, updatedAt: Date.now() };
+  const stamped = { ...patch, updatedAt: Date.now(), unacked: true as const };
   set({
     error: null,
     sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...stamped } : s)),

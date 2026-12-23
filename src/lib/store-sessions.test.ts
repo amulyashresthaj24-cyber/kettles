@@ -707,6 +707,26 @@ describe("writeEntity", () => {
     expect(useApp.getState().sessions.find((row) => row.id === REMOTE_ID)?.state).toBe("confirmed");
   });
 
+  it("creates a stopped session after its task was deleted before the create landed", async () => {
+    const release = holdWrites();
+    const starting = useApp.getState().startSession(TASK_ID);
+    await tick();
+    useApp.setState({
+      tasks: [],
+      sessions: useApp.getState().sessions.map((session) => ({
+        ...session,
+        taskId: "",
+        isDraft: false,
+      })),
+    });
+    const stopping = useApp.getState().stopSession();
+    release();
+    await starting;
+    await stopping;
+    expect(apiCalls.some((call) => call.method === "create" || call.method === "update")).toBe(true);
+    expect(useApp.getState().sessions[0]?.state).toBe("confirmed");
+  });
+
   it("cancels the queued create when an offline task is deleted online", async () => {
     online = false;
     const task = await useApp.getState().addTask({ title: "Draft", projectId: PROJECT_ID } as never);
@@ -1489,6 +1509,34 @@ describe("reload keeps a session edit the server has not stored yet", () => {
 
     await useApp.getState().loadAll();
     const kept = useApp.getState().sessions.find((session) => session.id === paused!.id);
+    expect(kept?.state).toBe("paused");
+    expect(kept?.paused).toBe(true);
+  });
+
+  it("keeps an unacked pause when the server clock is ahead of this device", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSession();
+    const paused = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(paused?.state).toBe("paused");
+
+    useApp.setState({
+      sessions: [{ ...paused!, unacked: true }],
+    });
+    remoteSessions = [
+      {
+        ...paused!,
+        state: "running",
+        paused: false,
+        unacked: undefined,
+        updatedAt: (paused!.updatedAt ?? Date.now()) + 60_000,
+      },
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+    const kept = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
     expect(kept?.state).toBe("paused");
     expect(kept?.paused).toBe(true);
   });

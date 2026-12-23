@@ -207,6 +207,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const patch: Partial<Session> = {
         agentSegments,
         updatedAt: now,
+        unacked: true,
       };
       set({
         sessions: get().sessions.map((s) =>
@@ -291,6 +292,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       frozenAt: startedIdleAt,
       pendingIdleRecovery: recovery,
       updatedAt: now,
+      unacked: true,
     };
 
     const previousPending = get().pendingIdleRecoverySessionId;
@@ -324,7 +326,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     set({
       sessions: get().sessions.map((s) =>
-        s.id === id ? { ...s, pendingIdleRecovery, updatedAt } : s
+        s.id === id ? { ...s, pendingIdleRecovery, updatedAt, unacked: true } : s
       ),
       pendingIdleRecoverySessionId: id,
     });
@@ -352,7 +354,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     const now = Date.now();
     const resolution = resolveIdleRecoveryPatch(normalized, recovery, action, now);
-    const patch = { ...resolution.patch, updatedAt: now };
+    const patch = { ...resolution.patch, updatedAt: now, unacked: true as const };
     const clearActive = resolution.clearsActiveSession;
     const draft: Session | null = resolution.draft
       ? { ...resolution.draft, id: uid() }
@@ -544,6 +546,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       isDraft: false,
       frozenAt: undefined,
       updatedAt: Date.now(),
+      unacked: true,
     };
 
     // Banked on screen at once; the write follows in the session lane.
@@ -588,6 +591,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         isDraft: false,
         notes: normalized.notes,
       });
+      delete banked.unacked;
       const targetId = resolveSessionId(id);
       set({
         sessions: get()
@@ -671,7 +675,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!id) return;
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
-    const patch = { taskId, projectId, billable, isDraft: false, updatedAt: Date.now() };
+    const patch = { taskId, projectId, billable, isDraft: false, updatedAt: Date.now(), unacked: true as const };
     set({
       sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
     });
@@ -689,7 +693,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const note = { id: uid(), timestamp: elapsedFor(session), text: trimmed };
     const notes = [...(session.notes ?? []), note];
-    const patch = { notes, updatedAt: Date.now() };
+    const patch = { notes, updatedAt: Date.now(), unacked: true as const };
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
     persistSessionPatch(id, patch).catch((error) => {
       rollbackSessionPatch(id, patch, session, set, get);
@@ -704,7 +708,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
     const notes = (session.notes ?? []).map((note) => (note.id === noteId ? { ...note, text: trimmed } : note));
-    const patch = { notes, updatedAt: Date.now() };
+    const patch = { notes, updatedAt: Date.now(), unacked: true as const };
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
     persistSessionPatch(id, patch).catch((error) => {
       rollbackSessionPatch(id, patch, session, set, get);
@@ -718,7 +722,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
     const notes = (session.notes ?? []).filter((note) => note.id !== noteId);
-    const patch = { notes, updatedAt: Date.now() };
+    const patch = { notes, updatedAt: Date.now(), unacked: true as const };
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
     persistSessionPatch(id, patch).catch((error) => {
       rollbackSessionPatch(id, patch, session, set, get);
@@ -743,6 +747,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       state: "confirmed",
       isDraft: false,
       updatedAt: Date.now(),
+      unacked: true,
     };
 
     // Local-only and offline rows still have to be closed locally, or the row
@@ -763,7 +768,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         if (isRemoteId(target)) {
           return writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>);
         }
-        if (!updated.taskId) return Promise.resolve(null);
+        // Unclassified drafts stay on this device. A classified session whose
+        // task was deleted still has to be created on the server.
+        if (normalized.isDraft || normalized.state === "draft") return Promise.resolve(null);
         return writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
       });
       if (!remote) {
@@ -773,6 +780,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         return updated;
       }
       const stopped = normalizeSession({ ...remote });
+      delete stopped.unacked;
       const targetId = resolveSessionId(id);
       set({
         sessions: get().sessions.map((s) => (s.id === id || s.id === targetId ? stopped : s)),
@@ -799,7 +807,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
   adjustSessionDuration: async (id, seconds) => {
     const previous = get().sessions.find((s) => s.id === id);
-    const patch = { durationSeconds: seconds, updatedAt: Date.now() };
+    const patch = { durationSeconds: seconds, updatedAt: Date.now(), unacked: true as const };
     set({
       error: null,
       sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
@@ -808,7 +816,11 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const updated = await serialWrite("sessions", () =>
         writeEntity<Session>("sessions", "update", resolveSessionId(id), patch)
       );
-      if (updated) set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
+      if (updated) {
+        const next = normalizeSession({ ...updated });
+        delete next.unacked;
+        set({ sessions: get().sessions.map((s) => (s.id === id ? next : s)) });
+      }
     } catch (error) {
       if (previous) rollbackSessionPatch(id, patch, previous, set, get);
       set({ error: error instanceof Error ? error.message : 'Failed to adjust session' });
@@ -974,6 +986,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         isDraft: false,
         notes,
         updatedAt: Date.now(),
+        unacked: true as const,
       };
 
       // Local-only ids must be created on the server (same as confirmSession),
@@ -993,7 +1006,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
           set({ sessions: get().sessions.map((s) => (s.id === id ? session : s)) });
           return session;
         }
-        const updated = normalizeSession({ ...existing, ...patch, id });
+        const updated = normalizeSession({ ...existing, ...patch, id, unacked: true });
         set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
         return updated;
       }
@@ -1002,7 +1015,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         writeEntity<Session>("sessions", "update", id, { ...patch })
       );
       if (!remote) {
-        const updated = normalizeSession({ ...existing, ...patch, id });
+        const updated = normalizeSession({ ...existing, ...patch, id, unacked: true });
         set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
         return updated;
       }
@@ -1019,6 +1032,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         paused: true,
         isDraft: false,
       });
+      delete session.unacked;
 
       const startedDrift =
         typeof session.startedAt === "number" &&
