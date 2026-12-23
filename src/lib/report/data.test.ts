@@ -340,4 +340,47 @@ describe("report helpers", () => {
     );
     expect(buildTimeLog(rows, "dur_desc").map((row) => row.id)).toEqual(["long", "short"]);
   });
+
+  it("buckets a shared week on the owner's calendar, not the viewer's", () => {
+    // 2026-W51 in America/New_York. Sunday 23:00 there is already Monday in UTC+5:45 and in UTC.
+    const startMs = Date.parse("2026-12-14T05:00:00.000Z");
+    const endMs = Date.parse("2026-12-21T04:59:59.999Z");
+    const endedAt = Date.parse("2026-12-21T04:00:00.000Z");
+    const range = { start: new Date(startMs), end: new Date(endMs), label: "week", key: "2026-W51" };
+    const rows = selectSessions(
+      {
+        sessions: [
+          session({
+            startedAt: endedAt - HOUR * 1000,
+            endedAt,
+            durationSeconds: HOUR,
+          }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      { range, projectId: null, clientId: null, tag: null, billable: "all", timeZone: "America/New_York" }
+    );
+    const data = buildReportData(
+      {
+        sessions: [
+          session({
+            startedAt: endedAt - HOUR * 1000,
+            endedAt,
+            durationSeconds: HOUR,
+          }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      { range, projectId: null, clientId: null, tag: null, billable: "all", timeZone: "America/New_York" }
+    );
+    expect(rows).toHaveLength(1);
+    expect(data.series).toHaveLength(7);
+    expect(data.series.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["Dec 20"]);
+    expect(data.weekday.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["Sun"]);
+    expect(data.hourOfDay.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["10pm"]);
+  });
 });

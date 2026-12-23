@@ -349,6 +349,7 @@ export default function SharePage() {
         clientId: null,
         tag: null,
         billable: "all",
+        timeZone: report.share.timezone,
       }
     );
   }, [report]);
@@ -642,6 +643,7 @@ export default function SharePage() {
               totalEarningsCents={showEarnings ? totals.earningsCents : 0}
               groupByDay
               showNotes={showNotes}
+              timeZone={report.share.timezone}
             />
           </ReportCard>
         )}

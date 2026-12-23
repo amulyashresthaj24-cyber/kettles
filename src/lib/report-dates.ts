@@ -76,9 +76,91 @@ export function eachDayOf(range: DateRange): Date[] {
   return days;
 }
 
-/** Inclusive local calendar days in the range. A DST week is 23 or 25 hours on one day, so elapsed milliseconds under-count or over-count. */
-export function rangeDayCount(range: DateRange): number {
-  return eachDayOf(range).length;
+export interface CalendarParts {
+  year: number;
+  month: number;
+  day: number;
+  /** Sunday = 0, matching `Date#getDay`. */
+  weekday: number;
+  hour: number;
+}
+
+const WEEKDAY_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+/** Calendar fields for an instant. Without a zone, these are the runtime's local fields. */
+export function calendarParts(ms: number, timeZone?: string): CalendarParts {
+  if (!timeZone) {
+    const date = new Date(ms);
+    return {
+      year: date.getFullYear(),
+      month: date.getMonth() + 1,
+      day: date.getDate(),
+      weekday: date.getDay(),
+      hour: date.getHours(),
+    };
+  }
+  const bag: Record<string, string> = {};
+  for (const part of new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    weekday: "short",
+    hour: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(new Date(ms))) {
+    if (part.type !== "literal") bag[part.type] = part.value;
+  }
+  return {
+    year: Number(bag.year),
+    month: Number(bag.month),
+    day: Number(bag.day),
+    weekday: WEEKDAY_INDEX[bag.weekday] ?? 0,
+    hour: Number(bag.hour) % 24,
+  };
+}
+
+export function calendarDayKey(ms: number, timeZone?: string): string {
+  if (!timeZone) return new Date(ms).toDateString();
+  const parts = calendarParts(ms, timeZone);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function calendarDayLabel(ms: number, timeZone?: string): string {
+  return new Date(ms).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(timeZone ? { timeZone } : {}),
+  });
+}
+
+/** Inclusive calendar days in the range. A zone counts the owner's days, not the viewer's. */
+export function rangeDayCount(range: DateRange, timeZone?: string): number {
+  if (!timeZone) return eachDayOf(range).length;
+  const start = calendarParts(range.start.getTime(), timeZone);
+  const end = calendarParts(range.end.getTime(), timeZone);
+  const startUtc = Date.UTC(start.year, start.month - 1, start.day);
+  const endUtc = Date.UTC(end.year, end.month - 1, end.day);
+  return Math.round((endUtc - startUtc) / DAY_MS) + 1;
+}
+
+/** Each owner calendar day in the range, as a UTC noon instant on that date. */
+export function eachZonedDay(range: DateRange, timeZone: string): number[] {
+  const start = calendarParts(range.start.getTime(), timeZone);
+  const count = rangeDayCount(range, timeZone);
+  const days: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    days.push(Date.UTC(start.year, start.month - 1, start.day + i, 12));
+  }
+  return days;
 }
 
 /** ISO weeks (Mon–Sun) intersecting the range, in order. */
