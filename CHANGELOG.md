@@ -17,6 +17,7 @@
 - A task, project, or client edit stays queued until the server stores it, so a reload during that save no longer drops it.
 - Reloading while a timer create is still on the wire no longer leaves a second copy of that timer, and a timer the server never stored is queued again.
 - Retrying a create whose response was lost returns the row already stored instead of inserting a second one.
+- A timer left running past the stale cap is paused on the server too, so another device stops counting that stretch.
 
 ## [1.1.13] - 2026-12-23
 

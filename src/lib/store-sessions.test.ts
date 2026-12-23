@@ -1610,6 +1610,41 @@ describe("loadAll keeps offline creates", () => {
   });
 });
 
+describe("stale running timers", () => {
+  it("saves the pause when a timer left running too long is frozen on load", async () => {
+    const startedAt = Date.now() - 5 * 60 * 60 * 1000;
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, state: "paused", paused: true })
+    );
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({ state: "paused", paused: true }),
+      })
+    );
+  });
+});
+
 describe("reload recovers a timer whose create never finished locally", () => {
   it("adopts the server row when the local timer was paused before the create returned", async () => {
     const startedAt = Date.now() - 60_000;
