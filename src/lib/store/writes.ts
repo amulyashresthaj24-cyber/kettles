@@ -54,6 +54,46 @@ function withoutLocalSessionFields(payload: Record<string, unknown>) {
   return rest;
 }
 
+const PARENT_FIELDS: Partial<Record<SyncEntity, Array<{ field: string; parent: SyncEntity }>>> = {
+  projects: [{ field: "clientId", parent: "clients" }],
+  tasks: [{ field: "projectId", parent: "projects" }],
+  sessions: [
+    { field: "taskId", parent: "tasks" },
+    { field: "projectId", parent: "projects" },
+  ],
+};
+
+/** Swap local parent ids for the server ids the sync engine already minted. */
+function resolveParentIds(entity: SyncEntity, payload: Record<string, unknown>) {
+  const fields = PARENT_FIELDS[entity];
+  if (!fields) return payload;
+  const engine = getSyncEngine();
+  let next = payload;
+  for (const { field, parent } of fields) {
+    const value = next[field];
+    if (typeof value !== "string" || !value) continue;
+    const resolved = engine.resolveId(parent, value);
+    if (resolved !== value) next = { ...next, [field]: resolved };
+  }
+  return next;
+}
+
+/**
+ * A create still waiting on its parent cannot go out yet. The server rejects a
+ * local task or project id, and a reconnect can start a timer before that
+ * parent's create has been remapped.
+ */
+function blockedOnLocalParent(entity: SyncEntity, payload: Record<string, unknown>) {
+  const fields = PARENT_FIELDS[entity];
+  if (!fields) return false;
+  const engine = getSyncEngine();
+  return fields.some(({ field, parent }) => {
+    const value = payload[field];
+    if (typeof value !== "string" || !value || isRemoteId(value)) return false;
+    return engine.hasPendingCreate(parent, value) || engine.hasPending(parent, value);
+  });
+}
+
 /** Push a mutation onto the offline sync queue (replayed when back online). */
 export function queueMutation(
   entity: SyncEntity,
@@ -99,9 +139,9 @@ export function handleSessionApiError(
  *
  * - **Send now.** Online, and nothing is queued for this row. Returns the
  *   server's response.
- * - **Queue.** Offline, the server can't be reached, or an earlier write for
+ * - **Queue.** Offline, the server can't be reached, an earlier write for
  *   this row is still queued (sending this one first would let the older one
- *   land last). Returns `null`.
+ *   land last), or a parent create has not been remapped yet. Returns `null`.
  * - **Fold into the queued create.** A local row whose create hasn't gone out
  *   yet. The sync engine merges the patch into the create, or cancels both on
  *   delete. Sending it directly would hit the server with a local id it has
@@ -120,6 +160,7 @@ export async function writeEntity<T>(
   payload: Record<string, unknown>
 ): Promise<T | null> {
   if (entity === "sessions") payload = withoutLocalSessionFields(payload);
+  payload = resolveParentIds(entity, payload);
   const engine = getSyncEngine();
   // The engine may already hold the server id for a row the store still knows
   // by its local one (the remap reaches the store when the flush ends). A
@@ -127,10 +168,11 @@ export async function writeEntity<T>(
   const target = engine.resolveId(entity, id);
   if (action === "create" && target !== id) action = "update";
   const queued = engine.hasPending(entity, target);
+  const waitingOnParent = action !== "delete" && blockedOnLocalParent(entity, payload);
 
   if (action !== "create" && !isRemoteId(target) && !queued) return null;
 
-  if (isOnline() && !queued) {
+  if (isOnline() && !queued && !waitingOnParent) {
     try {
       if (action === "create") {
         const { id: _localId, ...body } = payload;

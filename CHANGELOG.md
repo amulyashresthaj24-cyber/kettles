@@ -7,6 +7,7 @@
 - A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
 - Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
 - Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.
+- Starting a timer, or adding a task, right after reconnecting waits until the offline parent has a server id instead of failing with an invalid id.
 
 ## [1.1.13] - 2026-12-23
 

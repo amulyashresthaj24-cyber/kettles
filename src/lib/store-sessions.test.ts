@@ -54,7 +54,7 @@ vi.mock("./sync-engine", () => ({
       queued.some((q) => q.entity === entity && q.entityId === entityId && q.action === "create"),
     hasPending: (entity: string, entityId: string) =>
       queued.some((q) => q.entity === entity && q.entityId === entityId),
-    resolveId: (_entity: string, entityId: string) => entityId,
+    resolveId: (entity: string, entityId: string) => remapped.get(`${entity}:${entityId}`) ?? entityId,
     getDeadLetters: () => [],
     getPendingUpdates: () => new Map(),
     getPendingCreates: () => new Map(),
@@ -90,6 +90,8 @@ let remoteClients: Array<Record<string, unknown>> = [];
  * so a test can act while a request is still on the wire.
  */
 let holdSessionWrites: Promise<void> | null = null;
+/** Server ids the sync engine has already minted for local rows. */
+const remapped = new Map<string, string>();
 
 function holdWrites() {
   let release!: () => void;
@@ -228,6 +230,7 @@ beforeEach(() => {
   remoteProjects = [];
   remoteClients = [];
   holdSessionWrites = null;
+  remapped.clear();
   serverSupportsDelta = true;
   useApp.setState({ sessionsCursor: undefined, sessionsFullSyncAt: undefined });
   vi.useRealTimers();
@@ -648,6 +651,60 @@ describe("local id invariant", () => {
 
 describe("writeEntity", () => {
   const taskWrites = (id: string) => queued.filter((q) => q.entity === "tasks" && q.entityId === id);
+
+  it("holds a timer until an offline task has a server id", async () => {
+    online = false;
+    const task = await useApp.getState().addTask({ title: "Draft", projectId: PROJECT_ID } as never);
+    online = true;
+
+    const session = await useApp.getState().startSession(task.id);
+
+    expect(session).not.toBeNull();
+    expect(active().state).toBe("running");
+    expect(apiCalls.filter((call) => call.method === "create")).toHaveLength(0);
+    expect(queued).toContainEqual(
+      expect.objectContaining({
+        entity: "sessions",
+        action: "create",
+        payload: expect.objectContaining({ taskId: task.id }),
+      })
+    );
+  });
+
+  it("starts a timer with the remapped task id once the offline create has landed", async () => {
+    online = false;
+    const task = await useApp.getState().addTask({ title: "Draft", projectId: PROJECT_ID } as never);
+    remapped.set(`tasks:${task.id}`, REMOTE_ID);
+    queued.length = 0;
+    online = true;
+
+    await useApp.getState().startSession(task.id);
+
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "create",
+        payload: expect.objectContaining({ taskId: REMOTE_ID }),
+      })
+    );
+  });
+
+  it("holds a task create until an offline project has a server id", async () => {
+    online = false;
+    const project = await useApp.getState().addProject({ name: "Offline", color: "#111", billable: false });
+    online = true;
+
+    const task = await useApp.getState().addTask({ title: "Draft", projectId: project.id } as never);
+
+    expect(task.projectId).toBe(project.id);
+    expect(apiCalls.filter((call) => call.method === "tasks.create")).toHaveLength(0);
+    expect(queued).toContainEqual(
+      expect.objectContaining({
+        entity: "tasks",
+        action: "create",
+        payload: expect.objectContaining({ projectId: project.id }),
+      })
+    );
+  });
 
   it("folds an edit into the queued create of a task made offline", async () => {
     // The reported bug: edited right after reconnecting, before the create was
