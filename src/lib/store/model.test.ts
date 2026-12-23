@@ -194,6 +194,20 @@ describe("mergeSessionLists", () => {
     expect(mergeSessionLists([remote], [copy]).map((s) => s.id)).toEqual([REMOTE]);
   });
 
+  it("keeps a local copy that still has a note the server row does not", () => {
+    const remote = session({ startedAt: NOW - 5000, durationSeconds: 30, notes: [] });
+    const copy = session({
+      id: "k3j4h5g6f7d8s9a0",
+      startedAt: NOW - 5000,
+      durationSeconds: 30,
+      notes: [{ id: "n1", timestamp: 12, text: "called the client" }],
+      unacked: true,
+    });
+    expect(mergeSessionLists([remote], [copy]).map((s) => s.id).sort()).toEqual(
+      [REMOTE, copy.id].sort()
+    );
+  });
+
   it("keeps a local copy whose duration does not match the server row", () => {
     const remote = session({ startedAt: NOW - 5000, durationSeconds: 30 });
     const copy = session({ id: "k3j4h5g6f7d8s9a0", startedAt: NOW - 5000, durationSeconds: 45 });

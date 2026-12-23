@@ -29,7 +29,9 @@ async function recoverOrphanLocalSessions(get: GetState, set: SetState, remoteSe
     if (isRemoteId(session.id) || pendingDeletes.has(session.id)) return false;
     if (engine.hasPending("sessions", session.id) || engine.hasPendingCreate("sessions", session.id)) return false;
     const normalized = normalizeSession(session);
-    return !(normalized.isDraft || normalized.state === "draft");
+    // An open unclassified timer stays on this device until it is stopped.
+    // A banked draft that was already meant for the server is recovered.
+    return normalized.state === "draft" || !normalized.isDraft;
   });
 
   for (const local of orphans) {
@@ -42,6 +44,7 @@ async function recoverOrphanLocalSessions(get: GetState, set: SetState, remoteSe
         (kept.state !== match.state ||
           kept.paused !== match.paused ||
           kept.durationSeconds !== match.durationSeconds ||
+          JSON.stringify(kept.notes ?? []) !== JSON.stringify(match.notes ?? []) ||
           kept.unacked)
       ) {
         const { id: _id, unacked: _flag, ...payload } = kept;

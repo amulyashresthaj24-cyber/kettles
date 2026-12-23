@@ -94,18 +94,40 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
 
   // Repair for rows left behind before id remaps were applied: a replayed
   // offline create reached the server, but its local copy kept the local id and
-  // was billed again beside the server row. A local id with nothing queued or
-  // parked, whose start (to the millisecond) and duration match a server row,
-  // is that copy. Duration has to match too: a local row that differs is not a
-  // duplicate, and dropping it would lose the hours it holds.
+  // was billed again beside the server row. Drop that copy only when the server
+  // row already holds the same hours, state, and notes. A note or pause added
+  // while the create was on the wire can leave duration unchanged, and dropping
+  // that local row would lose the edit.
   const replayKey = (session: Session) => `${session.startedAt}:${session.durationSeconds ?? 0}`;
-  const remoteKeys = new Set(remoteSessions.map(replayKey));
+  const remoteByReplay = new Map<string, Session[]>();
+  for (const row of remoteSessions) {
+    const key = replayKey(row);
+    const list = remoteByReplay.get(key);
+    if (list) list.push(row);
+    else remoteByReplay.set(key, [row]);
+  }
   const parked = new Set(getSyncEngine().getDeadLetters().map((op) => op.entityId));
-  const isReplayedCopy = (session: Session) =>
-    !isRemoteId(session.id) &&
-    !pendingUpdates.has(session.id) &&
-    !parked.has(session.id) &&
-    remoteKeys.has(replayKey(session));
+  const sameNotes = (left: Session["notes"], right: Session["notes"]) => {
+    const a = left ?? [];
+    const b = right ?? [];
+    if (a.length !== b.length) return false;
+    return a.every(
+      (note, index) =>
+        note.id === b[index]?.id && note.text === b[index]?.text && note.timestamp === b[index]?.timestamp
+    );
+  };
+  const isReplayedCopy = (session: Session) => {
+    if (isRemoteId(session.id) || pendingUpdates.has(session.id) || parked.has(session.id) || session.unacked) {
+      return false;
+    }
+    const matches = remoteByReplay.get(replayKey(session)) ?? [];
+    return matches.some(
+      (remote) =>
+        (session.state ?? "confirmed") === (remote.state ?? "confirmed") &&
+        !!session.paused === !!remote.paused &&
+        sameNotes(session.notes, remote.notes)
+    );
+  };
 
   // Keep local-only sessions (including confirmed offline entries) until the
   // server list includes them. Dropping confirmed locals made time logs vanish.

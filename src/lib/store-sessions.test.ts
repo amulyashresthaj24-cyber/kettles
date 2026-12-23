@@ -1727,6 +1727,117 @@ describe("reload recovers a timer whose create never finished locally", () => {
     expect(useApp.getState().sessions.some((session) => session.id === "localtimer2")).toBe(true);
   });
 
+  it("keeps a note added before the create returned", async () => {
+    const startedAt = Date.now() - 45_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: "localtimer-note",
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          durationSeconds: 0,
+          paused: false,
+          state: "running",
+          isDraft: false,
+          notes: [{ id: "n1", timestamp: 12, text: "called the client" }],
+          unacked: true,
+          updatedAt: Date.now(),
+        } as Session,
+      ],
+      activeSessionId: "localtimer-note",
+    });
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+        updatedAt: startedAt,
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().sessions).toHaveLength(1);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({
+        id: REMOTE_ID,
+        notes: [expect.objectContaining({ text: "called the client" })],
+      })
+    );
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({
+          notes: [expect.objectContaining({ text: "called the client" })],
+        }),
+      })
+    );
+  });
+
+  it("keeps a banked draft note after the create returned", async () => {
+    const startedAt = Date.now() - 90_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: "localdraft-note",
+          taskId: "",
+          projectId: PROJECT_ID,
+          billable: false,
+          startedAt,
+          endedAt: startedAt + 60_000,
+          durationSeconds: 60,
+          paused: true,
+          state: "draft",
+          isDraft: true,
+          notes: [{ id: "n2", timestamp: 20, text: "left a voicemail" }],
+          unacked: true,
+          updatedAt: Date.now(),
+        } as Session,
+      ],
+    });
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: "",
+        projectId: PROJECT_ID,
+        billable: false,
+        startedAt,
+        endedAt: startedAt + 60_000,
+        durationSeconds: 60,
+        paused: true,
+        state: "draft",
+        isDraft: true,
+        notes: [],
+        updatedAt: startedAt,
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().sessions).toHaveLength(1);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({
+        id: REMOTE_ID,
+        state: "draft",
+        notes: [expect.objectContaining({ text: "left a voicemail" })],
+      })
+    );
+  });
+
   it("does not queue another create when two server rows share the local start", async () => {
     const startedAt = Date.now() - 20_000;
     useApp.setState({
