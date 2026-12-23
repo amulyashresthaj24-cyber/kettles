@@ -98,6 +98,7 @@ let remoteClients: Array<Record<string, unknown>> = [];
  * so a test can act while a request is still on the wire.
  */
 let holdSessionWrites: Promise<void> | null = null;
+let holdTaskWrites: Promise<void> | null = null;
 /** Server ids the sync engine has already minted for local rows. */
 const remapped = new Map<string, string>();
 
@@ -149,6 +150,7 @@ vi.mock("./supabase", () => ({
         return {
           sessions: remoteSessions.filter((s) => (s.updatedAt ?? 0) >= since),
           total: remoteSessions.length,
+          ids: remoteSessions.map((s) => s.id),
         };
       },
     },
@@ -160,6 +162,7 @@ vi.mock("./supabase", () => ({
       },
       update: async (id: string, payload: Record<string, unknown>) => {
         apiCalls.push({ method: "tasks.update", id, payload });
+        if (holdTaskWrites) await holdTaskWrites;
         if (apiRefusesUpdates) throw new Error("400: refused");
         return { id, ...payload };
       },
@@ -238,6 +241,7 @@ beforeEach(() => {
   remoteProjects = [];
   remoteClients = [];
   holdSessionWrites = null;
+  holdTaskWrites = null;
   remapped.clear();
   serverSupportsDelta = true;
   useApp.setState({ sessionsCursor: undefined, sessionsFullSyncAt: undefined });
@@ -1670,5 +1674,47 @@ describe("idle return persists while the create is in flight", () => {
           (call.payload as { pendingIdleRecovery?: { returnedAt?: number } })?.pendingIdleRecovery?.returnedAt
       )
     ).toBe(true);
+  });
+});
+
+describe("load waits for in-flight task writes", () => {
+  it("keeps a task edit that is still on the wire", async () => {
+    const remoteId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    useApp.setState({
+      tasks: [
+        {
+          id: remoteId,
+          title: "Write the report",
+          projectId: PROJECT_ID,
+          status: "doing",
+          tags: [],
+          createdAt: Date.now(),
+        } as never,
+      ],
+    });
+    remoteTasks = [
+      { id: remoteId, title: "Write the report", projectId: PROJECT_ID, status: "doing" },
+    ];
+    let release!: () => void;
+    holdTaskWrites = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const saving = useApp.getState().updateTask(remoteId, { title: "Edited title" });
+    await tick();
+    expect(useApp.getState().tasks.find((task) => task.id === remoteId)?.title).toBe("Edited title");
+
+    const loading = useApp.getState().loadTasks();
+    await tick();
+    expect(useApp.getState().tasks.find((task) => task.id === remoteId)?.title).toBe("Edited title");
+
+    remoteTasks = [
+      { id: remoteId, title: "Edited title", projectId: PROJECT_ID, status: "doing" },
+    ];
+    release();
+    holdTaskWrites = null;
+    await saving;
+    await loading;
+    expect(useApp.getState().tasks.find((task) => task.id === remoteId)?.title).toBe("Edited title");
   });
 });

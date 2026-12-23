@@ -86,6 +86,31 @@ describe("fetchRemoteSessions", () => {
     vi.useRealTimers();
   });
 
+  it("uses a delta read when the cache ids still match the server", async () => {
+    list.mockResolvedValueOnce({ sessions: [], total: 1, ids: [REMOTE] });
+    const remote = await fetchRemoteSessions(state());
+    expect(remote.complete).toBe(false);
+    expect(remote.sessions.map((s) => s.id)).toEqual([REMOTE]);
+    vi.useRealTimers();
+  });
+
+  it("falls back to a full read when a delete and a create leave the total unchanged", async () => {
+    list
+      .mockResolvedValueOnce({
+        sessions: [session({ id: OTHER, updatedAt: NOW })],
+        total: 1,
+        ids: [OTHER],
+      })
+      .mockResolvedValueOnce({
+        sessions: [session({ id: OTHER })],
+      });
+    const remote = await fetchRemoteSessions(state());
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(remote.complete).toBe(true);
+    expect(remote.sessions.map((s) => s.id)).toEqual([OTHER]);
+    vi.useRealTimers();
+  });
+
   it("treats a delta response without a total as the complete list", async () => {
     list.mockResolvedValueOnce({ sessions: [session({ durationSeconds: 12 })] });
     const remote = await fetchRemoteSessions(state());

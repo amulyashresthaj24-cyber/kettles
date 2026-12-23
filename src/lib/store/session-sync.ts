@@ -164,13 +164,18 @@ export async function fetchRemoteSessions(state: State): Promise<RemoteSessions>
 
   if (cursor !== undefined && checkedRecently && cached.length > 0) {
     const delta = await api.sessions.list({ updatedSince: Math.max(0, cursor - SESSION_CURSOR_OVERLAP_MS) });
-    if (typeof delta.total !== "number") {
+    if (typeof delta.total !== "number" && !Array.isArray(delta.ids)) {
       // A server without delta support answered with the whole list.
       return { sessions: (delta.sessions ?? []).map(normalizeSession), complete: true, startedAt };
     }
     const byId = new Map(cached.map((s) => [s.id, s]));
     for (const row of delta.sessions ?? []) byId.set(row.id, normalizeSession(row));
-    if (byId.size === delta.total) {
+    // A matching count is not enough: one session deleted elsewhere and one
+    // created elsewhere leaves the total unchanged and the deleted row cached.
+    const idsMatch = Array.isArray(delta.ids)
+      ? delta.ids.length === byId.size && delta.ids.every((id) => byId.has(id))
+      : byId.size === delta.total;
+    if (idsMatch) {
       return { sessions: Array.from(byId.values()), complete: false, startedAt };
     }
   }

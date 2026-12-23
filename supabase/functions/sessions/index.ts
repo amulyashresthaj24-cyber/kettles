@@ -126,19 +126,27 @@ serve(withCors(async (req) => {
         });
 
         let total: number | undefined;
+        let ids: string[] | undefined;
         if (updatedSince !== null) {
-          const { count, error: countError } = await supabase
-            .from('sessions')
-            .select('id', { count: 'exact', head: true })
-            .eq('user_id', user.id);
-          if (countError) throw countError;
-          total = count ?? 0;
+          // Ids, not just a count: one delete and one create elsewhere leaves
+          // the total unchanged, and the client would keep the deleted row.
+          const idRows = await fetchAllPages((from, to) =>
+            supabase
+              .from('sessions')
+              .select('id')
+              .eq('user_id', user.id)
+              .order('id', { ascending: true })
+              .range(from, to)
+          );
+          ids = idRows.map((row: { id: string }) => row.id);
+          total = ids.length;
         }
 
         return new Response(
           JSON.stringify({
             sessions: data.map(formatEntityResponse),
             ...(total !== undefined ? { total } : {}),
+            ...(ids !== undefined ? { ids } : {}),
           }),
           { headers: jsonHeaders }
         );
