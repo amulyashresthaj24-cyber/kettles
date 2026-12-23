@@ -32,6 +32,7 @@
 - Confirming a timer that was saved as a draft keeps the original task instead of asking for a new one.
 - Saving a classified timer as a draft keeps it classified, including after the task was deleted, and a reload no longer turns that timer back into an unclassified draft.
 - Dashboard completed tasks are the ones finished today, even when they were due on another day.
+- Retrying a manual time log after the hours failed to save reuses the task already created for that log.
 
 ## [1.1.13] - 2026-12-23
 

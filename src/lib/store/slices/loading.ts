@@ -9,6 +9,7 @@ import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mer
 import { mergeRemoteRows } from "../entity-sync";
 import type { GetState, SetState, State } from "../types";
 import { adoptServerSessionId, clearSessionAliases, persistSessionPatch, queueMutation, serialWrite, settleWrites, writeEntity } from "../writes";
+import { clearPendingManualTasks } from "./sessions";
 import { DEFAULT_PREFERENCES } from "../defaults";
 import { toLocalDateString } from "../../billed";
 
@@ -416,6 +417,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
     // is current by then. AuthProvider.signOut flushes before signing out.
     cancelPreferencesPush();
     clearSessionAliases();
+    clearPendingManualTasks();
     set({
       clients: [],
       projects: [],

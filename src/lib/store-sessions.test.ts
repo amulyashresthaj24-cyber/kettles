@@ -99,6 +99,8 @@ let serverSupportsDelta = true;
 let apiRefusesUpdates = false;
 /** Only session updates are refused, so a project delete can still land. */
 let apiRefusesSessionUpdates = false;
+/** Session creates are refused by the server (a 4xx, not an outage). */
+let apiRefusesSessionCreates = false;
 let remoteTasks: Array<Record<string, unknown>> = [];
 let remoteProjects: Array<Record<string, unknown>> = [];
 let remoteClients: Array<Record<string, unknown>> = [];
@@ -137,6 +139,7 @@ vi.mock("./supabase", () => ({
       create: async (payload: Record<string, unknown>) => {
         apiCalls.push({ method: "create", payload });
         if (holdSessionWrites) await holdSessionWrites;
+        if (apiRefusesSessionCreates) throw new Error("400: refused");
         return { ...payload, id: REMOTE_ID };
       },
       update: async (id: string, payload: Record<string, unknown>) => {
@@ -246,6 +249,7 @@ beforeEach(() => {
   apiNetworkDown = false;
   apiRefusesUpdates = false;
   apiRefusesSessionUpdates = false;
+  apiRefusesSessionCreates = false;
   remoteTasks = [];
   remoteProjects = [];
   remoteClients = [];
@@ -1696,6 +1700,27 @@ describe("manual sessions are marked as manual", () => {
     });
     expect(updated?.projectId).toBe("");
     expect(updated?.durationSeconds).toBe(900);
+  });
+
+  it("reuses the task when a manual log is retried after the session write fails", async () => {
+    const startedAt = Date.now() - 1_800_000;
+    const input = {
+      projectId: PROJECT_ID,
+      taskTitle: "Homepage copy",
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+    };
+    apiRefusesSessionCreates = true;
+    expect(await useApp.getState().addManualSession(input)).toBeNull();
+    expect(useApp.getState().tasks.filter((task) => task.title === "Homepage copy")).toHaveLength(1);
+
+    apiRefusesSessionCreates = false;
+    const created = await useApp.getState().addManualSession(input);
+    expect(created?.taskId).toBe(
+      useApp.getState().tasks.find((task) => task.title === "Homepage copy")?.id
+    );
+    expect(useApp.getState().tasks.filter((task) => task.title === "Homepage copy")).toHaveLength(1);
   });
 });
 

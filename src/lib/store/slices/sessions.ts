@@ -10,9 +10,58 @@ import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from ".
 import { elapsedFor, isClassifiedSession, isRemoteId, normalizeSession } from "../model";
 import type { GetState, SetState, State } from "../types";
 import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, queueMutation, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
+import { getSyncEngine } from "../../sync-engine";
 
 function idleBlocksTimer(session: Session): boolean {
   return isResolvable(normalizeSession(session).pendingIdleRecovery);
+}
+
+/**
+ * A manual log can create its task and then fail to store the hours. Retrying
+ * used to create the task again. Remember the task until the hours land.
+ */
+const pendingManualTasks = new Map<string, string>();
+
+function manualTaskKey(projectId: string, title: string) {
+  return `${projectId}\0${title}`;
+}
+
+function reusedManualTask(get: GetState, projectId: string, title: string): string | null {
+  const key = manualTaskKey(projectId, title);
+  const remembered = pendingManualTasks.get(key);
+  if (!remembered) return null;
+  const resolved = getSyncEngine().resolveId("tasks", remembered);
+  const task = get().tasks.find((row) => row.id === remembered || row.id === resolved);
+  if (!task) {
+    pendingManualTasks.delete(key);
+    return null;
+  }
+  return task.id;
+}
+
+async function taskForManualLog(
+  get: GetState,
+  projectId: string,
+  title: string
+): Promise<string> {
+  const reused = reusedManualTask(get, projectId, title);
+  if (reused) return reused;
+  const task = await get().addTask({
+    title,
+    projectId: projectId || null,
+    urgency: "normal",
+  });
+  pendingManualTasks.set(manualTaskKey(projectId, title), task.id);
+  return task.id;
+}
+
+function forgetManualTask(projectId: string, title: string) {
+  pendingManualTasks.delete(manualTaskKey(projectId, title));
+}
+
+/** Drop remembered manual-log tasks. Sign-out must not reuse them. */
+export function clearPendingManualTasks() {
+  pendingManualTasks.clear();
 }
 
 export type SessionsSlice = Pick<
@@ -865,18 +914,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     set({ isLoading: true, error: null });
     try {
       let taskId = input.taskId ?? "";
+      const createdTitle = !taskId ? (input.taskTitle ?? "").trim() : "";
       if (!taskId) {
-        const title = (input.taskTitle ?? "").trim();
-        if (!title) {
+        if (!createdTitle) {
           set({ error: "Task is required" });
           return null;
         }
-        const task = await get().addTask({
-          title,
-          projectId: projectId || null,
-          urgency: "normal",
-        });
-        taskId = task.id;
+        taskId = await taskForManualLog(get, projectId, createdTitle);
       } else {
         const existing = get().tasks.find((t) => t.id === taskId);
         if (!existing) {
@@ -915,6 +959,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       );
       if (!created) {
         set({ sessions: [...get().sessions, local] });
+        if (createdTitle) forgetManualTask(projectId, createdTitle);
         if (get().preferences?.gameModeEnabled) {
           void get().awardSessionConfirmation(local, true);
         }
@@ -931,6 +976,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         durationSeconds: created.durationSeconds || durationSeconds,
       });
       set({ sessions: [...get().sessions, session] });
+      if (createdTitle) forgetManualTask(projectId, createdTitle);
       if (get().preferences?.gameModeEnabled) {
         void get().awardSessionConfirmation(session, true);
       }
@@ -962,13 +1008,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     set({ isLoading: true, error: null });
     try {
       let taskId = input.taskId ?? existing.taskId ?? "";
-      if (input.taskTitle?.trim() && !input.taskId) {
-        const task = await get().addTask({
-          title: input.taskTitle.trim(),
-          projectId: projectId || null,
-          urgency: "normal",
-        });
-        taskId = task.id;
+      const createdTitle = input.taskTitle?.trim() && !input.taskId ? input.taskTitle.trim() : "";
+      if (createdTitle) {
+        taskId = await taskForManualLog(get, projectId, createdTitle);
       } else if (taskId) {
         const t = get().tasks.find((x) => x.id === taskId);
         if (!t) {
@@ -1026,10 +1068,12 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
             notes: created.notes?.length ? created.notes : notes,
           });
           set({ sessions: get().sessions.map((s) => (s.id === id ? session : s)) });
+          if (createdTitle) forgetManualTask(projectId, createdTitle);
           return session;
         }
         const updated = normalizeSession({ ...existing, ...patch, id, unacked: true });
         set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
+        if (createdTitle) forgetManualTask(projectId, createdTitle);
         return updated;
       }
 
@@ -1039,6 +1083,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       if (!remote) {
         const updated = normalizeSession({ ...existing, ...patch, id, unacked: true });
         set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });
+        if (createdTitle) forgetManualTask(projectId, createdTitle);
         return updated;
       }
       // Trust what the server actually stored — overlaying `patch` last hid
@@ -1071,6 +1116,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       }
 
       set({ sessions: get().sessions.map((s) => (s.id === id ? session : s)) });
+      if (createdTitle) forgetManualTask(projectId, createdTitle);
       return session;
     } catch (error) {
       set({ error: error instanceof Error ? error.message : "Failed to update time entry" });
