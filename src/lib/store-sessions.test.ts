@@ -1226,6 +1226,85 @@ describe("reopened drafts stay timers", () => {
       })
     );
   });
+
+  it("keeps a saved timer classified after going back to the timer and reloading", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().saveSessionAsDraft();
+    const draft = useApp.getState().sessions[0];
+    expect(draft?.taskId).toBe(TASK_ID);
+
+    useApp.getState().reviewDraftSession(draft!.id);
+    await settleWrites("sessions");
+    await useApp.getState().resumeFromFinishing();
+    await settleWrites("sessions");
+
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ state: "draft", isDraft: false }),
+      })
+    );
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ state: "finishing", isDraft: false, endedAt: null }),
+      })
+    );
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ state: "running", isDraft: false, endedAt: null }),
+      })
+    );
+
+    const local = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(local?.isDraft).toBe(false);
+
+    // The server still has the draft flag from the save. A reload must not
+    // turn the running timer back into an unclassified draft.
+    remoteSessions = [
+      {
+        ...local!,
+        isDraft: true,
+        state: "running",
+        paused: false,
+        endedAt: undefined,
+        updatedAt: Date.now() + 1_000,
+        unacked: undefined,
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+    useApp.setState({ sessions: [], activeSessionId: null });
+
+    await useApp.getState().loadAll();
+
+    const loaded = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(loaded?.isDraft).toBe(false);
+    expect(loaded?.taskId).toBe(TASK_ID);
+    expect(loaded?.state).toBe("running");
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+  });
+
+  it("keeps a deleted-task timer classified when it is saved as a draft", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().deleteTask(TASK_ID);
+    await settleWrites("sessions");
+    expect(active().taskId).toBe("");
+    expect(active().isDraft).toBe(false);
+
+    await useApp.getState().saveSessionAsDraft();
+    const draft = useApp.getState().sessions[0];
+    expect(draft?.state).toBe("draft");
+    expect(draft?.isDraft).toBe(false);
+
+    useApp.getState().reviewDraftSession(draft!.id);
+    const reviewed = useApp.getState().sessions[0];
+    expect(reviewed?.state).toBe("finishing");
+    expect(reviewed?.isDraft).toBe(false);
+  });
 });
 
 describe("draft expiry and AI tracking", () => {
@@ -1319,6 +1398,7 @@ describe("refused writes roll back", () => {
     await useApp.getState().saveSessionAsDraft();
     const draft = useApp.getState().sessions[0];
     useApp.getState().reviewDraftSession(draft.id);
+    await settleWrites("sessions");
     apiRefusesUpdates = true;
     useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false);
     await settleWrites("sessions");

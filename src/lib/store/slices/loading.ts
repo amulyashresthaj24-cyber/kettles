@@ -3,7 +3,7 @@
 import { api } from "../../supabase";
 import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
-import { freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, reopenEndedTimers, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
+import { freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
 import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
@@ -75,6 +75,20 @@ async function recoverOrphanLocalSessions(get: GetState, set: SetState, remoteSe
  * A timer left running past the stale cap is paused on this device. Persist
  * that pause so the server and other devices stop counting the forgotten stretch.
  */
+/** Persist a cleared draft flag so a classified timer stays classified on the server. */
+async function persistClassifiedTimers(before: Session[], after: Session[]) {
+  const previous = new Map(before.map((session) => [session.id, session]));
+  for (const session of after) {
+    const prior = previous.get(session.id);
+    if (!prior || prior.isDraft !== true || session.isDraft !== false || !isRemoteId(session.id)) continue;
+    try {
+      await persistSessionPatch(session.id, { isDraft: false });
+    } catch (error) {
+      console.warn("Could not clear a stale draft flag on a classified timer:", error);
+    }
+  }
+}
+
 /** Persist a cleared end time so a reopened timer stays open on the server. */
 async function persistReopenedTimers(before: Session[], after: Session[]) {
   const previous = new Map(before.map((session) => [session.id, session]));
@@ -202,10 +216,11 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         remote,
         get().activeSessionId
       );
-      const repaired = reopenEndedTimers(repairStaleResumedAt(merged));
+      const repaired = repairClassifiedTimers(reopenEndedTimers(repairStaleResumedAt(merged)));
       const mergedSessions = freezeStaleRunning(repaired);
       set({ sessions: mergedSessions, ...sessionSyncMarks(remote) });
       await persistReopenedTimers(merged, repaired);
+      await persistClassifiedTimers(merged, repaired);
       await persistFrozenSessions(repaired, mergedSessions);
       await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
       await replayUnackedSessions(get);
@@ -257,7 +272,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         remoteSessions,
         get().activeSessionId
       );
-      const repairedSessions = reopenEndedTimers(repairStaleResumedAt(mergedSessions));
+      const repairedSessions = repairClassifiedTimers(reopenEndedTimers(repairStaleResumedAt(mergedSessions)));
       const sessions = freezeStaleRunning(repairedSessions);
 
       const tasks = reconcileSessionTasks(
@@ -288,6 +303,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         ...sessionSyncMarks(remoteSessions),
       });
       await persistReopenedTimers(mergedSessions, repairedSessions);
+      await persistClassifiedTimers(mergedSessions, repairedSessions);
       await persistFrozenSessions(repairedSessions, sessions);
       await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
       await replayUnackedSessions(get);

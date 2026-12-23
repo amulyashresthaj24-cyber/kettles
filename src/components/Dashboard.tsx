@@ -23,7 +23,7 @@ import { useApp } from "@/lib/store-supabase";
 import { formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
 import { localDayBounds } from "@/lib/local-day";
-import { isTaskOnDay } from "@/lib/task-dates";
+import { isTaskCompletedOnDay, isTaskOnDay } from "@/lib/task-dates";
 import { TASK_COMPLETE_MS, useTaskUi } from "@/lib/task-ui";
 import { PriorityIcon } from "@/components/TaskGlyphs";
 import { AddTaskModal } from "./AddTaskModal";
@@ -288,7 +288,7 @@ export default function Dashboard() {
   );
 
   const doneTasks = useMemo(
-    () => tasks.filter((t) => !t.archived && !t.deletedAt && t.status === "done" && isTaskOnDay(t, todayStart, todayEnd)),
+    () => tasks.filter((t) => !t.archived && !t.deletedAt && isTaskCompletedOnDay(t, todayStart, todayEnd)),
     [tasks, todayStart, todayEnd]
   );
 

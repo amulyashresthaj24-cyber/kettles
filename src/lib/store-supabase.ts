@@ -20,7 +20,7 @@ import { createDeferredStorage } from "./persist-storage";
 import { getSyncEngine } from "./sync-engine";
 import { onConnectionChange } from "./desktop";
 import { DEFAULT_PREFERENCES } from "./store/defaults";
-import { freezeStaleRunning, normalizeSession, remapStoreIds, reopenEndedTimers, repairStaleResumedAt } from "./store/model";
+import { freezeStaleRunning, normalizeSession, remapStoreIds, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt } from "./store/model";
 import type { PersistedState, State } from "./store/types";
 import { createCalendarSlice } from "./store/slices/calendar";
 import { createCharacterSlice } from "./store/slices/character";
@@ -116,7 +116,7 @@ persist((set, get) => ({
   }),
   onRehydrateStorage: () => (state) => {
     if (!state) return;
-    const sessions = freezeStaleRunning(reopenEndedTimers(repairStaleResumedAt(state.sessions)));
+    const sessions = freezeStaleRunning(repairClassifiedTimers(reopenEndedTimers(repairStaleResumedAt(state.sessions))));
     state.sessions = sessions;
     const active = sessions.find((s) => s.id === state.activeSessionId);
     if (!active || normalizeSession(active).state === "confirmed") {

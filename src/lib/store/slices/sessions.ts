@@ -7,7 +7,7 @@ import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdl
 import { parseBilledThrough, shouldAdvanceBilledThrough } from "../../billed";
 import { TIMELINE_VERSION, durationAtIdleStart, idleStartedAt } from "../../session-timeline";
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
-import { elapsedFor, isRemoteId, normalizeSession } from "../model";
+import { elapsedFor, isClassifiedSession, isRemoteId, normalizeSession } from "../model";
 import type { GetState, SetState, State } from "../types";
 import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, queueMutation, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
 
@@ -478,6 +478,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       // Review already clears the local end. The server row can still hold it,
       // and a later load would treat that row as finished.
       endedAt: null,
+      // Saving a classified timer as a draft used to leave `isDraft` on the
+      // server. Resume has to write the local flag back or a reload asks for
+      // a new task name.
+      isDraft: normalized.isDraft === true,
     };
     await applySessionPatch(id, patch, "Failed to resume session", set, get);
   },
@@ -522,6 +526,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       resumedAt: Date.now(),
       frozenAt: undefined,
       endedAt: null,
+      isDraft: normalized.isDraft === true,
     };
 
     await applySessionPatch(id, patch, "Failed to resume session", set, get);
@@ -562,7 +567,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     });
     // Unclassified drafts stay on this device until they have a task. A
     // classified session whose task was deleted still has to close on the server.
-    if (normalized.isDraft || normalized.state === "draft") {
+    if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
       if (get().preferences?.gameModeEnabled) {
         void get().awardSessionConfirmation(updated, false);
       }
@@ -630,7 +635,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const normalized = normalizeSession(session);
     const patch: Partial<Session> = {
       state: "draft",
-      isDraft: true,
+      // A timer that already has a task, or that stayed classified after the
+      // task was deleted, is parked. It is not waiting for a new name.
+      isDraft: !isClassifiedSession(normalized),
       paused: true,
       durationSeconds: elapsedFor(normalized),
       frozenAt: normalized.frozenAt ?? Date.now(),
@@ -644,25 +651,22 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   reviewDraftSession: (id) => {
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
-    // A timer saved as a draft still has its task. Asking for a new task name
-    // would log the hours on a second task and leave the original one empty.
-    const task = session.taskId
-      ? get().tasks.find((item) => item.id === session.taskId && !item.deletedAt)
-      : undefined;
-    set({
-      sessions: get().sessions.map((s) => {
-        if (s.id !== id) return s;
-        const next = {
-          ...s,
-          state: "finishing" as const,
-          paused: true,
-          isDraft: !task,
-          frozenAt: s.frozenAt ?? Date.now(),
-        };
-        delete next.endedAt;
-        return next;
-      }),
-      activeSessionId: id,
+    // A timer saved as a draft still has its task, or stayed classified after
+    // that task was deleted. Asking for a new task name would log the hours
+    // on a second task and leave the original one empty.
+    const wasActive = get().activeSessionId;
+    const patch = {
+      state: "finishing" as const,
+      paused: true,
+      isDraft: !isClassifiedSession(session),
+      frozenAt: session.frozenAt ?? Date.now(),
+      endedAt: null,
+    };
+    set({ activeSessionId: id });
+    void applySessionPatch(id, patch, "Failed to review draft", set, get).then((saved) => {
+      if (!saved && get().activeSessionId === id && wasActive !== id) {
+        set({ activeSessionId: wasActive });
+      }
     });
   },
 
@@ -786,7 +790,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         }
         // Unclassified drafts stay on this device. A classified session whose
         // task was deleted still has to be created on the server.
-        if (normalized.isDraft || normalized.state === "draft") return Promise.resolve(null);
+        if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
+          return Promise.resolve(null);
+        }
         return writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
       });
       if (!remote) {

@@ -30,6 +30,8 @@
 - Retrying a draft confirm reuses the task already created for that draft.
 - A shared report charts days, weekdays, hours, the time log, and exports in the owner's timezone.
 - Confirming a timer that was saved as a draft keeps the original task instead of asking for a new one.
+- Saving a classified timer as a draft keeps it classified, including after the task was deleted, and a reload no longer turns that timer back into an unclassified draft.
+- Dashboard completed tasks are the ones finished today, even when they were due on another day.
 
 ## [1.1.13] - 2026-12-23
 

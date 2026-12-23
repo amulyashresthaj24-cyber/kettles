@@ -63,6 +63,25 @@ export function reopenEndedTimers(sessions: Session[]): Session[] {
   });
 }
 
+/**
+ * A timer that already has a task, or that stayed classified after the task
+ * was deleted, is not waiting for a name. Saving it as a draft used to stamp
+ * `isDraft`, and a later reload treated the running timer as unclassified.
+ */
+export function isClassifiedSession(session: Pick<Session, "taskId" | "isDraft">): boolean {
+  return !!session.taskId || session.isDraft === false;
+}
+
+/** Clear a stale draft flag on a live timer that is already classified. */
+export function repairClassifiedTimers(sessions: Session[]): Session[] {
+  return sessions.map((session) => {
+    const state = normalizeSession(session).state;
+    if (state !== "running" && state !== "paused" && state !== "finishing") return session;
+    if (!session.taskId || session.isDraft !== true) return session;
+    return { ...session, isDraft: false };
+  });
+}
+
 export function freezeStaleRunning(sessions: Session[]): Session[] {
   const now = Date.now();
   return sessions.map((s) => {

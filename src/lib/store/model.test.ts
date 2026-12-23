@@ -26,6 +26,8 @@ import {
   STALE_RUNNING_THRESHOLD_MS,
   freezeStaleRunning,
   reopenEndedTimers,
+  repairClassifiedTimers,
+  isClassifiedSession,
   isRemoteId,
   reconcileSessionTasks,
   normalizeSession,
@@ -103,6 +105,22 @@ describe("reopenEndedTimers", () => {
     const endedAt = NOW;
     const confirmed = session({ state: "confirmed", paused: true, endedAt });
     expect(reopenEndedTimers([confirmed])[0]).toBe(confirmed);
+  });
+});
+
+describe("repairClassifiedTimers", () => {
+  it("clears a stale draft flag on a live timer that still has its task", () => {
+    const [repaired] = repairClassifiedTimers([
+      session({ state: "running", paused: false, taskId: "task-1", isDraft: true }),
+    ]);
+    expect(repaired.isDraft).toBe(false);
+    expect(isClassifiedSession(repaired)).toBe(true);
+  });
+
+  it("leaves an unclassified live draft alone", () => {
+    const draft = session({ state: "running", paused: false, taskId: "", isDraft: true });
+    expect(repairClassifiedTimers([draft])[0]).toBe(draft);
+    expect(isClassifiedSession(draft)).toBe(false);
   });
 });
 

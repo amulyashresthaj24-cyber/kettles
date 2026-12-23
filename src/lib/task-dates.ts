@@ -33,3 +33,13 @@ export function isTaskOnDay(task: Task, start: number, end: number): boolean {
   const timestamp = taskDateTimestamp(task);
   return timestamp >= start && timestamp < end;
 }
+
+/**
+ * Dashboard "Completed" is about the day the task was finished, not the day
+ * it was due. A task due last week and finished today still belongs there.
+ */
+export function isTaskCompletedOnDay(task: Task, start: number, end: number): boolean {
+  if (task.status !== "done") return false;
+  if (task.completedAt) return task.completedAt >= start && task.completedAt < end;
+  return isTaskOnDay(task, start, end);
+}

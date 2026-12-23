@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTaskOnDay, normalizeDueDay, taskDateTimestamp } from "./task-dates";
+import { isTaskCompletedOnDay, isTaskOnDay, normalizeDueDay, taskDateTimestamp } from "./task-dates";
 import type { Task } from "./types";
 
 function task(partial: Partial<Task> = {}): Task {
@@ -48,5 +48,30 @@ describe("isTaskOnDay", () => {
     const end = new Date(2026, 8, 11).getTime();
     expect(isTaskOnDay(task({ dateRange: "2026-09-10" }), start, end)).toBe(true);
     expect(isTaskOnDay(task({ dateRange: "2026-09-11" }), start, end)).toBe(false);
+  });
+});
+
+describe("isTaskCompletedOnDay", () => {
+  const start = new Date(2026, 8, 10).getTime();
+  const end = new Date(2026, 8, 11).getTime();
+
+  it("counts a task finished today even when it was due earlier", () => {
+    expect(
+      isTaskCompletedOnDay(
+        task({ status: "done", dateRange: "2026-09-09", completedAt: start + 3_600_000 }),
+        start,
+        end
+      )
+    ).toBe(true);
+  });
+
+  it("does not count a task finished yesterday just because it was due today", () => {
+    expect(
+      isTaskCompletedOnDay(
+        task({ status: "done", dateRange: "2026-09-10", completedAt: start - 1 }),
+        start,
+        end
+      )
+    ).toBe(false);
   });
 });
