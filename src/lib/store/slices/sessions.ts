@@ -9,7 +9,7 @@ import { TIMELINE_VERSION, durationAtIdleStart, idleStartedAt } from "../../sess
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
 import { elapsedFor, isRemoteId, normalizeSession } from "../model";
 import type { GetState, SetState, State } from "../types";
-import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, queueMutation, queueSessionPatch, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
+import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, queueMutation, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
 
 function idleBlocksTimer(session: Session): boolean {
   return isResolvable(normalizeSession(session).pendingIdleRecovery);
@@ -326,7 +326,11 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       ),
       pendingIdleRecoverySessionId: id,
     });
-    queueSessionPatch(id, { pendingIdleRecovery });
+    // Persist through the session lane so a timer whose create is still on the
+    // wire writes `returnedAt` under the server id once that create lands.
+    void persistSessionPatch(id, { pendingIdleRecovery }).catch((error) => {
+      handleSessionApiError(id, error, "Failed to mark idle return", set, get);
+    });
   },
 
   resolveIdleRecovery: async (action: IdleRecoveryAction) => {

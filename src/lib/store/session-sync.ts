@@ -9,40 +9,85 @@ import type { Session } from "../types";
 import { isRemoteId, normalizeSession } from "./model";
 import type { State } from "./types";
 
+function applyPendingParentDeletes(session: Session, local?: Session): Session {
+  const engine = getSyncEngine();
+  const pendingProjects = engine.getPendingDeletes("projects");
+  const pendingTasks = engine.getPendingDeletes("tasks");
+  const projectGone = !!session.projectId && pendingProjects.has(session.projectId);
+  const taskGone = !!session.taskId && pendingTasks.has(session.taskId);
+  if (!projectGone && !taskGone && !(local?.billedThrough && !session.billedThrough)) {
+    return session;
+  }
+
+  const next = { ...session };
+  if (projectGone) {
+    next.projectId = "";
+    next.taskId = "";
+  } else if (taskGone) {
+    next.taskId = "";
+  }
+  if ((projectGone || taskGone) && (next.state ?? "confirmed") === "confirmed") {
+    next.isDraft = false;
+  }
+  // The billed-through stamp is copied onto the session when its project is
+  // deleted. Keep that local cutoff if the server row has not stored it yet.
+  if (local?.billedThrough && !next.billedThrough) {
+    next.billedThrough = local.billedThrough;
+  }
+  return next;
+}
+
 export function mergeSessionLists(remoteSessions: Session[], localSessions: Session[]) {
   const localSessionsMap = new Map(localSessions.map((s) => [s.id, s]));
   const remoteIds = new Set(remoteSessions.map((session) => session.id));
   const pendingUpdates = getSyncEngine().getPendingUpdates("sessions");
 
   const mergedRemote = remoteSessions.map((remote) => {
+    const local = localSessionsMap.get(remote.id);
     const pending = pendingUpdates.get(remote.id);
     if (pending) {
-      return normalizeSession({ ...remote, ...(pending as Partial<Session>) });
+      return applyPendingParentDeletes(
+        normalizeSession({ ...remote, ...(pending as Partial<Session>) }),
+        local
+      );
     }
 
-    const local = localSessionsMap.get(remote.id);
-    if (!local) return remote;
+    if (!local) return applyPendingParentDeletes(remote);
 
     // Prefer a newer local edit (offline / pre-sync) over a stale remote row.
     const localUpdated = local.updatedAt ?? 0;
     const remoteUpdated = remote.updatedAt ?? 0;
     if (localUpdated > remoteUpdated) {
-      return normalizeSession({
-        ...remote,
-        ...local,
-        estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
-        completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
-      });
+      return applyPendingParentDeletes(
+        normalizeSession({
+          ...remote,
+          ...local,
+          estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
+          completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
+        }),
+        local
+      );
     }
 
-    if (local.estimateMinutes || local.completionAckMinutes) {
-      return {
-        ...remote,
-        estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
-        completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
-      };
+    const keptIdleReturn =
+      local.pendingIdleRecovery?.returnedAt &&
+      remote.pendingIdleRecovery?.status === "pending" &&
+      !remote.pendingIdleRecovery.returnedAt
+        ? local.pendingIdleRecovery
+        : undefined;
+
+    if (local.estimateMinutes || local.completionAckMinutes || keptIdleReturn) {
+      return applyPendingParentDeletes(
+        {
+          ...remote,
+          estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
+          completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
+          ...(keptIdleReturn ? { pendingIdleRecovery: keptIdleReturn } : {}),
+        },
+        local
+      );
     }
-    return remote;
+    return applyPendingParentDeletes(remote, local);
   });
 
   // Repair for rows left behind before id remaps were applied: a replayed
@@ -67,7 +112,10 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
     (session) =>
       !remoteIds.has(session.id) && !pendingDeletes.has(session.id) && !isReplayedCopy(session)
   );
-  return [...mergedRemote, ...localOnly].map(normalizeSession);
+  return [
+    ...mergedRemote,
+    ...localOnly.map((session) => applyPendingParentDeletes(session, session)),
+  ].map(normalizeSession);
 }
 
 /** A complete read happens at least this often, whatever the counts say. */

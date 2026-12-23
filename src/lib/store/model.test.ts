@@ -3,12 +3,20 @@ import type { Project, Session } from "../types";
 
 // session-sync reads pending writes from the sync engine; give it an empty one.
 const pendingUpdates = new Map<string, Record<string, unknown>>();
-const pendingDeletes = new Set<string>();
+const pendingDeletes = new Map<string, Set<string>>();
 const deadLetters: Array<{ entityId: string }> = [];
+function deletesFor(entity: string) {
+  let set = pendingDeletes.get(entity);
+  if (!set) {
+    set = new Set();
+    pendingDeletes.set(entity, set);
+  }
+  return set;
+}
 vi.mock("../sync-engine", () => ({
   getSyncEngine: () => ({
     getPendingUpdates: () => pendingUpdates,
-    getPendingDeletes: () => pendingDeletes,
+    getPendingDeletes: (entity: string) => deletesFor(entity),
     getDeadLetters: () => deadLetters,
   }),
 }));
@@ -161,11 +169,42 @@ describe("mergeSessionLists", () => {
   });
 
   it("leaves out sessions waiting to be deleted", () => {
-    pendingDeletes.add("k3j4h5g6f7d8s9a0");
+    deletesFor("sessions").add("k3j4h5g6f7d8s9a0");
     const local = session({ id: "k3j4h5g6f7d8s9a0" });
     const merged = mergeSessionLists([], [local]);
     pendingDeletes.clear();
     expect(merged).toHaveLength(0);
+  });
+
+  it("unlinks logged time while a project delete is still queued", () => {
+    deletesFor("projects").add("p");
+    const remote = session({ projectId: "p", taskId: "t", billedThrough: undefined });
+    const local = session({ projectId: "", taskId: "", billedThrough: "2026-09-15" });
+    const merged = mergeSessionLists([remote], [local]);
+    pendingDeletes.clear();
+    expect(merged[0]).toEqual(
+      expect.objectContaining({ projectId: "", taskId: "", billedThrough: "2026-09-15", isDraft: false })
+    );
+  });
+
+  it("keeps a local idle return the server row has not stored yet", () => {
+    const remote = session({
+      state: "paused",
+      paused: true,
+      pendingIdleRecovery: {
+        id: "idle-1",
+        detectedAt: NOW,
+        idleStartedAt: NOW - 60_000,
+        idleSeconds: 60,
+        status: "pending",
+      },
+    });
+    const local = session({
+      state: "paused",
+      paused: true,
+      pendingIdleRecovery: { ...remote.pendingIdleRecovery!, returnedAt: NOW },
+    });
+    expect(mergeSessionLists([remote], [local])[0].pendingIdleRecovery?.returnedAt).toBe(NOW);
   });
 });
 

@@ -144,17 +144,6 @@ export function resolveSessionId(id: string): string {
   return sessionAliases.get(id) ?? id;
 }
 
-/**
- * Queue a session patch without trying the network first. For writes made from
- * a path that must not wait on a request (idle detection, unload).
- */
-export function queueSessionPatch(id: string, patch: Partial<Session>) {
-  const engine = getSyncEngine();
-  const target = engine.resolveId("sessions", resolveSessionId(id));
-  if (!isRemoteId(target) && !engine.hasPendingCreate("sessions", target)) return;
-  queueMutation("sessions", "update", target, patch as Record<string, unknown>);
-}
-
 /** Persist a session patch in the session lane, under the server id if one is known. */
 export async function persistSessionPatch(id: string, patch: Partial<Session>) {
   await serialWrite("sessions", () =>

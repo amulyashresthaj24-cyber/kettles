@@ -2,13 +2,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "../types";
 import type { State } from "./types";
 
-const pendingDeletes = new Set<string>();
+const pendingDeletes = new Map<string, Set<string>>();
 const list = vi.fn();
+
+function deletesFor(entity: string) {
+  let set = pendingDeletes.get(entity);
+  if (!set) {
+    set = new Set();
+    pendingDeletes.set(entity, set);
+  }
+  return set;
+}
 
 vi.mock("../sync-engine", () => ({
   getSyncEngine: () => ({
     getPendingUpdates: () => new Map(),
-    getPendingDeletes: () => pendingDeletes,
+    getPendingDeletes: (entity: string) => deletesFor(entity),
     getDeadLetters: () => [],
   }),
 }));

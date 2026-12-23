@@ -6,7 +6,7 @@ import { uid } from "../../format";
 import type { Client, Project, Session, Task } from "../../types";
 import { applyProjectPatchFields, projectWithPatch, taskUpdatePayload } from "../model";
 import type { GetState, SetState, State, TaskPatch } from "../types";
-import { optimisticRowWrite, persistSessionPatch, writeEntity } from "../writes";
+import { handleSessionApiError, optimisticRowWrite, persistSessionPatch, rollbackSessionPatch, writeEntity } from "../writes";
 
 export type EntitiesSlice = Pick<
   State,
@@ -176,6 +176,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
     const removedTaskIds = new Set(
       get().tasks.filter((task) => task.projectId === id).map((task) => task.id)
     );
+    const previousSessions = get().sessions;
     const stamped: Session[] = [];
     set({
       tasks: get().tasks.filter((task) => task.projectId !== id),
@@ -212,11 +213,17 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
           : get().selectedTaskId,
     });
     for (const session of stamped) {
+      const previous = previousSessions.find((row) => row.id === session.id);
       try {
         await persistSessionPatch(session.id, { billedThrough: cutoff });
-      } catch {
-        // Local stamp stays. A refused write is retried the next time these
-        // hours are marked billed from the invoice.
+      } catch (error) {
+        // A refused stamp must not hide the hours. Mark billed can close them
+        // again from the invoice. A network failure never reaches here: that
+        // write is queued.
+        if (previous) {
+          rollbackSessionPatch(session.id, { billedThrough: cutoff }, previous, set, get);
+        }
+        handleSessionApiError(session.id, error, "Failed to keep billed hours closed", set, get);
       }
     }
   },

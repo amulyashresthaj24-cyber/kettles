@@ -1,13 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const pendingDeletes = new Set<string>();
+const pendingDeletes = new Map<string, Set<string>>();
 const pendingUpdates = new Map<string, Record<string, unknown>>();
 const pendingCreates = new Set<string>();
 const pendingIds = new Set<string>();
 
+function deletesFor(entity: string) {
+  let set = pendingDeletes.get(entity);
+  if (!set) {
+    set = new Set();
+    pendingDeletes.set(entity, set);
+  }
+  return set;
+}
+
 vi.mock("../sync-engine", () => ({
   getSyncEngine: () => ({
-    getPendingDeletes: () => pendingDeletes,
+    getPendingDeletes: (entity: string) => deletesFor(entity),
     getPendingUpdates: () => pendingUpdates,
     hasPendingCreate: (_entity: string, id: string) => pendingCreates.has(id),
     hasPending: (_entity: string, id: string) => pendingIds.has(id),
@@ -50,7 +59,7 @@ describe("mergeRemoteRows", () => {
   });
 
   it("drops a remote row that is queued for delete", () => {
-    pendingDeletes.add(REMOTE);
+    deletesFor("clients").add(REMOTE);
     const merged = mergeRemoteRows("clients", [{ id: REMOTE, name: "Acme" }], [{ id: REMOTE, name: "Acme" }]);
     expect(merged).toEqual([]);
   });
@@ -72,5 +81,27 @@ describe("mergeRemoteRows", () => {
       [{ id: REMOTE, title: "Write in flight" }]
     );
     expect(merged).toEqual([{ id: REMOTE, title: "Write in flight" }]);
+  });
+
+  it("hides tasks whose project delete is still queued", () => {
+    const projectId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    deletesFor("projects").add(projectId);
+    const merged = mergeRemoteRows(
+      "tasks",
+      [{ id: REMOTE, title: "On server", projectId }],
+      []
+    );
+    expect(merged).toEqual([]);
+  });
+
+  it("clears a client link while that client delete is still queued", () => {
+    const clientId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    deletesFor("clients").add(clientId);
+    const merged = mergeRemoteRows(
+      "projects",
+      [{ id: REMOTE, name: "Acme", clientId }],
+      []
+    );
+    expect(merged).toEqual([{ id: REMOTE, name: "Acme" }]);
   });
 });

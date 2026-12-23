@@ -10,6 +10,29 @@ import { getSyncEngine } from "../sync-engine";
 import { isRemoteId } from "./model";
 import type { SyncEntity } from "./types";
 
+function projectIdOf(row: { id: string }): string | null {
+  const projectId = (row as { projectId?: string | null }).projectId;
+  return projectId || null;
+}
+
+function clientIdOf(row: { id: string }): string | null {
+  const clientId = (row as { clientId?: string | null }).clientId;
+  return clientId || null;
+}
+
+function unlinkPendingClient<T extends { id: string }>(
+  entity: Exclude<SyncEntity, "sessions">,
+  row: T,
+  pendingClients: Set<string>
+): T {
+  if (entity !== "projects") return row;
+  const clientId = clientIdOf(row);
+  if (!clientId || !pendingClients.has(clientId)) return row;
+  const next = { ...row };
+  delete (next as { clientId?: string | null }).clientId;
+  return next;
+}
+
 export function mergeRemoteRows<T extends { id: string }>(
   entity: Exclude<SyncEntity, "sessions">,
   remote: T[],
@@ -18,18 +41,31 @@ export function mergeRemoteRows<T extends { id: string }>(
   const engine = getSyncEngine();
   const deleted = engine.getPendingDeletes(entity);
   const pending = engine.getPendingUpdates(entity);
+  const pendingProjects = entity === "tasks" ? engine.getPendingDeletes("projects") : new Set<string>();
+  const pendingClients = entity === "projects" ? engine.getPendingDeletes("clients") : new Set<string>();
   const remoteIds = new Set<string>();
   const merged: T[] = [];
 
   for (const row of remote) {
     if (deleted.has(row.id)) continue;
+    // A queued project delete has not cascaded on the server yet. Keep those
+    // tasks off the screen, matching the local delete.
+    if (entity === "tasks") {
+      const projectId = projectIdOf(row);
+      if (projectId && pendingProjects.has(projectId)) continue;
+    }
     remoteIds.add(row.id);
     const patch = pending.get(row.id);
-    merged.push(patch ? ({ ...row, ...patch } as T) : row);
+    const next = patch ? ({ ...row, ...patch } as T) : row;
+    merged.push(unlinkPendingClient(entity, next, pendingClients));
   }
 
   for (const row of local) {
     if (remoteIds.has(row.id) || deleted.has(row.id)) continue;
+    if (entity === "tasks") {
+      const projectId = projectIdOf(row);
+      if (projectId && pendingProjects.has(projectId)) continue;
+    }
     // A local id is a row the server has never listed. A remote id that is
     // missing from this read was deleted elsewhere, unless a write for it is
     // still queued (create remap in flight, or an update the list raced).
@@ -37,7 +73,7 @@ export function mergeRemoteRows<T extends { id: string }>(
       !isRemoteId(row.id) ||
       engine.hasPendingCreate(entity, row.id) ||
       engine.hasPending(entity, row.id);
-    if (keepLocal) merged.push(row);
+    if (keepLocal) merged.push(unlinkPendingClient(entity, row, pendingClients));
   }
 
   return merged;

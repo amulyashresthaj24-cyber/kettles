@@ -74,7 +74,13 @@ serve(withCors(async (req) => {
             .eq('user_id', user.id);
           if (projectId) query = query.eq('project_id', projectId);
           if (status && ['todo', 'doing', 'done'].includes(status)) {
-            query = query.filter('data->>status', 'eq', status);
+            // Legacy rows still store `in_progress`. The list response already
+            // maps that to `doing`, so a doing filter has to include both.
+            if (status === 'doing') {
+              query = query.or('data->>status.eq.doing,data->>status.eq.in_progress');
+            } else {
+              query = query.filter('data->>status', 'eq', status);
+            }
           }
           return query
             .order('created_at', { ascending: false })

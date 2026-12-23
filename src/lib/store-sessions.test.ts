@@ -58,7 +58,8 @@ vi.mock("./sync-engine", () => ({
     getDeadLetters: () => [],
     getPendingUpdates: () => new Map(),
     getPendingCreates: () => new Map(),
-    getPendingDeletes: () => new Set(),
+    getPendingDeletes: (entity: string) =>
+      new Set(queued.filter((q) => q.entity === entity && q.action === "delete").map((q) => q.entityId)),
     getStatus: () => ({ pending: 0, deadLetters: 0, syncing: false }),
     subscribe: () => () => {},
     flush: async () => {},
@@ -79,6 +80,11 @@ let apiNetworkDown = false;
 let serverSupportsDelta = true;
 /** Session updates are refused by the server (a 4xx, not an outage). */
 let apiRefusesUpdates = false;
+/** Only session updates are refused, so a project delete can still land. */
+let apiRefusesSessionUpdates = false;
+let remoteTasks: Array<Record<string, unknown>> = [];
+let remoteProjects: Array<Record<string, unknown>> = [];
+let remoteClients: Array<Record<string, unknown>> = [];
 /**
  * When set, every session create/update/delete waits on this before answering,
  * so a test can act while a request is still on the wire.
@@ -117,7 +123,7 @@ vi.mock("./supabase", () => ({
         apiCalls.push({ method: "update", id, payload });
         if (holdSessionWrites) await holdSessionWrites;
         if (apiNetworkDown) throw networkError();
-        if (apiRefusesUpdates) throw new Error("400: refused");
+        if (apiRefusesUpdates || apiRefusesSessionUpdates) throw new Error("400: refused");
         return { id, ...payload };
       },
       delete: async (id: string) => {
@@ -137,7 +143,7 @@ vi.mock("./supabase", () => ({
       },
     },
     tasks: {
-      list: async () => ({ tasks: [] }),
+      list: async () => ({ tasks: remoteTasks }),
       create: async (payload: Record<string, unknown>) => {
         apiCalls.push({ method: "tasks.create", payload });
         return { ...payload, id: REMOTE_ID };
@@ -153,7 +159,7 @@ vi.mock("./supabase", () => ({
       },
     },
     projects: {
-      list: async () => ({ projects: [] }),
+      list: async () => ({ projects: remoteProjects }),
       create: async () => ({}),
       update: async (id: string) => ({ id }),
       delete: async (id: string) => {
@@ -163,7 +169,7 @@ vi.mock("./supabase", () => ({
       },
     },
     clients: {
-      list: async () => ({ clients: [] }),
+      list: async () => ({ clients: remoteClients }),
       create: async () => ({}),
       update: async (id: string) => ({ id }),
       delete: async () => ({}),
@@ -217,6 +223,10 @@ beforeEach(() => {
   remoteSessions = [];
   apiNetworkDown = false;
   apiRefusesUpdates = false;
+  apiRefusesSessionUpdates = false;
+  remoteTasks = [];
+  remoteProjects = [];
+  remoteClients = [];
   holdSessionWrites = null;
   serverSupportsDelta = true;
   useApp.setState({ sessionsCursor: undefined, sessionsFullSyncAt: undefined });
@@ -1241,6 +1251,35 @@ describe("deleteProject mirrors the server cascade", () => {
     expect(apiCalls.some((call) => call.method === "update" && (call.payload as { billedThrough?: string })?.billedThrough === "2026-09-15")).toBe(true);
   });
 
+  it("does not keep a billed stamp the server refused after the project is deleted", async () => {
+    const endedAt = new Date(2026, 8, 10, 11).getTime();
+    useApp.setState({
+      projects: [{ id: PROJECT_ID, name: "Acme", billable: true, billedThrough: "2026-09-15" } as never],
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt: endedAt - 3_600_000,
+          endedAt,
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+    apiRefusesSessionUpdates = true;
+
+    await useApp.getState().deleteProject(PROJECT_ID);
+
+    expect(useApp.getState().projects.some((project) => project.id === PROJECT_ID)).toBe(false);
+    expect(useApp.getState().sessions[0].billedThrough).toBeUndefined();
+    expect(useApp.getState().sessions[0].projectId).toBe("");
+  });
+
   it("rolls a billed stamp back when the server refuses it", async () => {
     useApp.setState({
       sessions: [
@@ -1305,5 +1344,80 @@ describe("loadAll keeps offline creates", () => {
     });
     await useApp.getState().loadAll();
     expect(useApp.getState().projects.some((project) => project.id === localId)).toBe(true);
+  });
+
+  it("keeps a queued project delete cascaded when the server still lists the old rows", async () => {
+    const projectId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const taskId = "ffffffff-1111-2222-3333-444444444444";
+    const endedAt = new Date(2026, 8, 10, 11).getTime();
+    useApp.setState({
+      projects: [{ id: projectId, name: "Acme", billable: true, billedThrough: "2026-09-15" } as never],
+      tasks: [{ id: taskId, title: "Write the report", projectId, status: "doing" } as never],
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId,
+          projectId,
+          billable: true,
+          startedAt: endedAt - 3_600_000,
+          endedAt,
+          durationSeconds: 3600,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+    online = false;
+    await useApp.getState().deleteProject(projectId);
+    remoteProjects = [{ id: projectId, name: "Acme", billable: true, billedThrough: "2026-09-15" }];
+    remoteTasks = [{ id: taskId, title: "Write the report", projectId, status: "doing" }];
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId,
+        projectId,
+        billable: true,
+        startedAt: endedAt - 3_600_000,
+        endedAt,
+        durationSeconds: 3600,
+        paused: true,
+        state: "confirmed",
+        isDraft: false,
+        notes: [],
+      } as Session,
+    ];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().projects.some((project) => project.id === projectId)).toBe(false);
+    expect(useApp.getState().tasks.some((task) => task.id === taskId)).toBe(false);
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, projectId: "", taskId: "", billedThrough: "2026-09-15" })
+    );
+  });
+});
+
+describe("idle return persists while the create is in flight", () => {
+  it("writes returnedAt after the server mints the session id", async () => {
+    const release = holdWrites();
+    const starting = useApp.getState().startSession(TASK_ID);
+    await tick();
+    const pausing = useApp.getState().pauseSessionForIdle(300);
+    await tick();
+    useApp.getState().markIdleReturn(300);
+    expect(active().pendingIdleRecovery?.returnedAt).toBeTruthy();
+    release();
+    await starting;
+    await pausing;
+    await settleWrites("sessions");
+    expect(
+      apiCalls.some(
+        (call) =>
+          call.method === "update" &&
+          (call.payload as { pendingIdleRecovery?: { returnedAt?: number } })?.pendingIdleRecovery?.returnedAt
+      )
+    ).toBe(true);
   });
 });
