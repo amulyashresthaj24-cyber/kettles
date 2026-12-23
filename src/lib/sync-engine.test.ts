@@ -706,3 +706,38 @@ describe("SyncEngine writes made while a create is on the wire", () => {
     expect(calls[1]).toMatchObject({ action: "delete", id: "remote-tasks" });
   });
 });
+
+describe("SyncEngine direct writes", () => {
+  let engine: ReturnType<typeof getSyncEngine>;
+
+  beforeEach(() => {
+    online = true;
+    calls.length = 0;
+    failEntities = new Set();
+    engine = getSyncEngine();
+    engine.clear();
+    engine.setOwner(TEST_ACCOUNT);
+  });
+
+  it("keeps a direct update queued until the store reports it sent", async () => {
+    engine.beginDirectWrite("tasks", "update", "remote-task", { title: "Edited" });
+    expect(queueOf(engine)).toHaveLength(1);
+    await engine.flush();
+    expect(calls).toHaveLength(0);
+    expect(queueOf(engine)).toHaveLength(1);
+
+    engine.finishDirectWrite("sent");
+    expect(queueOf(engine)).toHaveLength(0);
+  });
+
+  it("replays a direct update that never reached the server", async () => {
+    engine.beginDirectWrite("tasks", "update", "remote-task", { title: "Edited" });
+    engine.finishDirectWrite("unreachable");
+    expect(queueOf(engine)).toHaveLength(1);
+    await engine.flush();
+    expect(calls).toEqual([
+      expect.objectContaining({ entity: "tasks", action: "update", id: "remote-task" }),
+    ]);
+    expect(queueOf(engine)).toHaveLength(0);
+  });
+});

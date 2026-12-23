@@ -173,13 +173,32 @@ export async function writeEntity<T>(
   if (action !== "create" && !isRemoteId(target) && !queued) return null;
 
   if (isOnline() && !queued && !waitingOnParent) {
-    try {
-      if (action === "create") {
-        const { id: _localId, ...body } = payload;
-        return (await api[entity].create(body)) as T;
+    // Creates wait for the server id before the row is shown, so a reload
+    // during the request either finds the new row or never had it. Updates and
+    // deletes are already on screen, and tasks, projects and clients are not
+    // cached, so the write has to be in the queue before it goes out.
+    if (action === "update" || action === "delete") {
+      engine.beginDirectWrite(entity, action, target, payload);
+      try {
+        const result =
+          action === "update"
+            ? ((await api[entity].update(target, payload)) as T)
+            : ((await api[entity].delete(target)) as T);
+        engine.finishDirectWrite("sent");
+        return result;
+      } catch (error) {
+        // Never reached the server, so nothing was rejected: keep the queued copy.
+        if (!isNetworkError(error)) {
+          engine.finishDirectWrite("refused");
+          throw error;
+        }
+        engine.finishDirectWrite("unreachable");
+        return null;
       }
-      if (action === "update") return (await api[entity].update(target, payload)) as T;
-      return (await api[entity].delete(target)) as T;
+    }
+    try {
+      const { id: _localId, ...body } = payload;
+      return (await api[entity].create(body)) as T;
     } catch (error) {
       // Never reached the server, so nothing was rejected: queue it instead.
       if (!isNetworkError(error)) throw error;

@@ -50,6 +50,15 @@ const queued: Queued[] = [];
 vi.mock("./sync-engine", () => ({
   getSyncEngine: () => ({
     enqueue: (op: Queued) => queued.push(op),
+    beginDirectWrite: (entity: string, action: string, entityId: string, payload: Record<string, unknown>) => {
+      queued.push({ entity, action, entityId, payload });
+    },
+    finishDirectWrite: (outcome: "sent" | "unreachable" | "refused") => {
+      if (outcome === "unreachable") return;
+      const index = [...queued].reverse().findIndex((op) => op.action === "update" || op.action === "delete");
+      if (index === -1) return;
+      queued.splice(queued.length - 1 - index, 1);
+    },
     hasPendingCreate: (entity: string, entityId: string) =>
       queued.some((q) => q.entity === entity && q.entityId === entityId && q.action === "create"),
     hasPending: (entity: string, entityId: string) =>
@@ -1703,6 +1712,11 @@ describe("load waits for in-flight task writes", () => {
     const saving = useApp.getState().updateTask(remoteId, { title: "Edited title" });
     await tick();
     expect(useApp.getState().tasks.find((task) => task.id === remoteId)?.title).toBe("Edited title");
+    expect(queued).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ entity: "tasks", action: "update", entityId: remoteId }),
+      ])
+    );
 
     const loading = useApp.getState().loadTasks();
     await tick();
@@ -1716,5 +1730,6 @@ describe("load waits for in-flight task writes", () => {
     await saving;
     await loading;
     expect(useApp.getState().tasks.find((task) => task.id === remoteId)?.title).toBe("Edited title");
+    expect(queued.filter((op) => op.entityId === remoteId)).toHaveLength(0);
   });
 });

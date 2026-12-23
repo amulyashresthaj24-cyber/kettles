@@ -14,6 +14,7 @@
 - A reload keeps the Game Mode ledger, so the daily reward cap still counts awards the server has not stored yet.
 - A session deleted on another device drops off this device even when another session was created at the same time.
 - Loading the workspace waits for task, project, and client writes that are still on the wire.
+- A task, project, or client edit stays queued until the server stores it, so a reload during that save no longer drops it.
 
 ## [1.1.13] - 2026-12-23
 

@@ -156,6 +156,12 @@ class SyncEngine {
   /** Operation currently on the wire. Its payload is already sent, so nothing may fold into it. */
   private inFlight: string | null = null;
   /**
+   * Update or delete sent directly by the store, already recorded in the queue
+   * so a reload can replay it. Flush must not send it a second time.
+   */
+  private directFlight: string | null = null;
+  private directPayload: string | null = null;
+  /**
    * Server ids minted this run, keyed `entity:localId`. The store learns about a
    * remap only when the flush ends; until then it still holds the local id, and
    * a write for it has to go to the real one.
@@ -215,13 +221,15 @@ class SyncEngine {
    * - `create` over anything → replace; a fresh create supersedes.
    * - `delete` over a pending `create` → cancel both; the server never saw it.
    */
-  enqueue(op: Omit<SyncOperation, "id" | "timestamp" | "retries">): void {
+  enqueue(op: Omit<SyncOperation, "id" | "timestamp" | "retries">, options?: { flush?: boolean }): void {
+    const flush = options?.flush !== false;
+    const held = (id: string) => id === this.inFlight || id === this.directFlight;
     const isSameEntity = (q: SyncOperation) =>
       q.entity === op.entity && q.entityId === op.entityId;
     const queuedCreate = this.queue.find((q) => isSameEntity(q) && q.action === "create");
     // A create already on the wire cannot absorb anything. The edit goes out as
     // its own operation, and the remap rewrites its id once the create lands.
-    const pendingCreate = queuedCreate && queuedCreate.id !== this.inFlight ? queuedCreate : undefined;
+    const pendingCreate = queuedCreate && !held(queuedCreate.id) ? queuedCreate : undefined;
 
     if (op.action === "update" && pendingCreate) {
       // Fold the patch in so the row lands complete in a single round trip.
@@ -230,7 +238,7 @@ class SyncEngine {
       this.queue = this.queue.filter((q) => !(isSameEntity(q) && q.action === "update"));
       this.saveQueue();
       this.notify();
-      if (isOnline()) this.flush();
+      if (flush && isOnline()) this.flush();
       return;
     }
 
@@ -244,14 +252,14 @@ class SyncEngine {
 
     if (op.action === "update") {
       const pendingUpdate = this.queue.find(
-        (q) => isSameEntity(q) && q.action === "update" && q.id !== this.inFlight
+        (q) => isSameEntity(q) && q.action === "update" && !held(q.id)
       );
       if (pendingUpdate) {
         pendingUpdate.payload = { ...pendingUpdate.payload, ...op.payload };
         pendingUpdate.timestamp = Date.now();
         this.saveQueue();
         this.notify();
-        if (isOnline()) this.flush();
+        if (flush && isOnline()) this.flush();
         return;
       }
     }
@@ -262,7 +270,7 @@ class SyncEngine {
     // first in a batch, so a leftover update would 404 against the gone row.
     const superseded = (q: SyncOperation) =>
       isSameEntity(q) &&
-      q.id !== this.inFlight &&
+      !held(q.id) &&
       (op.action === "delete"
         ? q.action === "update"
         : q.action === "create" || q.action === "update");
@@ -279,9 +287,51 @@ class SyncEngine {
     this.notify();
 
     // Attempt immediate flush if online
-    if (isOnline()) {
+    if (flush && isOnline()) {
       this.flush();
     }
+  }
+
+  /**
+   * Record an update or delete before the store sends it directly. Tasks,
+   * projects and clients are not cached, so a reload during that request used
+   * to drop the edit unless it was already in this queue.
+   */
+  beginDirectWrite(
+    entity: SyncEntity,
+    action: "update" | "delete",
+    entityId: string,
+    payload: Record<string, unknown>
+  ): void {
+    this.enqueue({ entity, action, entityId, payload }, { flush: false });
+    const op = [...this.queue].reverse().find(
+      (row) => row.entity === entity && row.entityId === entityId && row.action === action
+    );
+    this.directFlight = op?.id ?? null;
+    this.directPayload = op ? JSON.stringify(op.payload) : null;
+  }
+
+  /**
+   * The direct send finished. Drop the queued copy when it still matches what
+   * went out. Leave it when the request never reached the server, or when a
+   * later edit changed the queued payload.
+   */
+  finishDirectWrite(outcome: "sent" | "unreachable" | "refused"): void {
+    const id = this.directFlight;
+    const snapshot = this.directPayload;
+    this.directFlight = null;
+    this.directPayload = null;
+    if (!id) return;
+    const op = this.queue.find((row) => row.id === id);
+    if (!op) return;
+    const unchanged = snapshot !== null && JSON.stringify(op.payload) === snapshot;
+    if (outcome === "unreachable" || !unchanged) {
+      if (outcome !== "unreachable" && isOnline()) void this.flush();
+      return;
+    }
+    this.queue = this.queue.filter((row) => row.id !== id);
+    this.saveQueue();
+    this.notify();
   }
 
   /** Get current sync status. */
@@ -522,7 +572,7 @@ class SyncEngine {
     for (const op of batch) {
       // Holding a child back is not a failure: it keeps its retry count and its
       // place in the queue, and goes out once the parent has a real id.
-      if (this.dependsOnUnresolved(op, unresolved)) {
+      if (this.dependsOnUnresolved(op, unresolved) || op.id === this.directFlight) {
         failed.push(op);
         continue;
       }

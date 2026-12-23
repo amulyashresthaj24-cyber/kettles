@@ -120,6 +120,8 @@ vi.mock("./sync-engine", () => ({
     getPendingUpdates: () => new Map<string, Record<string, unknown>>(),
     hasPendingCreate: () => false,
     enqueue: () => undefined,
+    beginDirectWrite: () => undefined,
+    finishDirectWrite: () => undefined,
     subscribeIdRemaps: () => () => undefined,
   }),
 }));
