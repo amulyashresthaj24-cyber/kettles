@@ -5,6 +5,7 @@ import {
   validateUUID,
   sanitizeData,
   formatEntityResponse,
+  formatSessionWriteResponse,
   assertOwnedRow,
   readJsonBody,
   publicErrorMessage,
@@ -60,19 +61,7 @@ async function replaySessionCreate(
 }
 
 function sessionResponse(data: any) {
-  const response = formatEntityResponse(data);
-  response.taskId = data.task_id ?? null;
-  response.projectId = data.project_id ?? null;
-  response.durationSeconds = data.duration_seconds;
-  response.billable = data.billable;
-  // Keep JSONB-repaired bounds when the column is empty or disagrees.
-  if (response.startedAt == null && data.started_at) {
-    response.startedAt = new Date(data.started_at).getTime();
-  }
-  if (response.endedAt == null && data.ended_at) {
-    response.endedAt = new Date(data.ended_at).getTime();
-  }
-  return response;
+  return formatSessionWriteResponse(data);
 }
 
 serve(withCors(async (req) => {

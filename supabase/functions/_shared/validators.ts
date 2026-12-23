@@ -325,6 +325,27 @@ function fallbackLabel(prefix: string, id: string | undefined) {
   return `${prefix} ${suffix}`;
 }
 
+/**
+ * Create and update responses used to overwrite the repaired duration with the
+ * column. Confirm, stop, and duration edits replace the on-screen session with
+ * that response, so a stale column put the old hours back until the next list.
+ */
+export function formatSessionWriteResponse(row: any): any {
+  const response = formatEntityResponse(row);
+  if (!response) return response;
+  response.taskId = row.task_id ?? null;
+  response.projectId = row.project_id ?? null;
+  if (row.billable !== undefined) response.billable = row.billable;
+  // Keep JSONB-repaired bounds when the column is empty or disagrees.
+  if (response.startedAt == null && row.started_at) {
+    response.startedAt = new Date(row.started_at).getTime();
+  }
+  if (response.endedAt == null && row.ended_at) {
+    response.endedAt = new Date(row.ended_at).getTime();
+  }
+  return response;
+}
+
 export function formatEntityResponse(row: any): any {
   if (!row) return null;
   const rowData = getData(row);
