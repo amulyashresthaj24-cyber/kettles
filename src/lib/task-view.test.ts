@@ -93,6 +93,31 @@ describe("moveFocus", () => {
   });
 });
 
+describe("sortTasks", () => {
+  it("orders by due date, then priority, and leaves the input untouched", () => {
+    const input = [
+      task("later", { dateRange: "2026-12-24", urgency: "urgent" }),
+      task("sooner-low", { dateRange: "2026-12-22", urgency: "low" }),
+      task("sooner-high", { dateRange: "2026-12-22", urgency: "high" }),
+    ];
+    expect(sortTasks(input, "due").map((row) => row.id)).toEqual([
+      "sooner-high",
+      "sooner-low",
+      "later",
+    ]);
+    expect(input.map((row) => row.id)).toEqual(["later", "sooner-low", "sooner-high"]);
+  });
+
+  it("orders by created time and title", () => {
+    const input = [
+      task("b", { title: "Beta", createdAt: 2 }),
+      task("a", { title: "Alpha", createdAt: 1 }),
+    ];
+    expect(sortTasks(input, "created").map((row) => row.id)).toEqual(["b", "a"]);
+    expect(sortTasks(input, "title").map((row) => row.id)).toEqual(["a", "b"]);
+  });
+});
+
 describe("rangeBetween", () => {
   it("covers both directions", () => {
     expect(rangeBetween(["a", "b", "c", "d"], "c", "a")).toEqual(["a", "b", "c"]);

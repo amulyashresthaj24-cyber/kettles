@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  bucketByDay,
   buildReportData,
+  buildTimeLog,
   computeTotals,
+  isReportableSession,
   rollupByClient,
   rollupByProject,
+  rollupByTag,
   selectSessions,
   summarizeOlderUnbilled,
 } from "./data";
@@ -278,5 +282,62 @@ describe("buildReportData", () => {
     expect(data.totals.unbilledEarningsCents).toBe(20000);
     expect(data.timeLog[0].description).toBe("Hero copy");
     expect(data.clients[0].unbilledSeconds).toBe(2 * HOUR);
+  });
+});
+
+describe("report helpers", () => {
+  it("treats only confirmed ended sessions as reportable", () => {
+    expect(isReportableSession(session())).toBe(true);
+    expect(isReportableSession(session({ endedAt: undefined, state: "running" }))).toBe(false);
+    expect(isReportableSession(session({ state: "draft" }))).toBe(false);
+  });
+
+  it("puts untagged time in its own tag bucket", () => {
+    const rows = selectSessions(
+      {
+        sessions: [session({ id: "plain" }), session({ id: "tagged" })],
+        projects: [project()],
+        tasks: [task({ tags: ["design"] }), task({ id: "t2", tags: [] })],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    // selectSessions attaches tags from the task; rebuild with explicit tags.
+    const tagged = rows.map((row) =>
+      row.session.id === "tagged" ? { ...row, tags: ["design"] } : { ...row, tags: [] }
+    );
+    const rollup = rollupByTag(tagged);
+    expect(rollup.map((entry) => entry.tag).sort()).toEqual(["Untagged", "design"]);
+  });
+
+  it("lands a session on its endedAt day", () => {
+    const rows = selectSessions(
+      {
+        sessions: [session()],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    const buckets = bucketByDay(rows, september);
+    const day = buckets.find((bucket) => bucket.seconds > 0);
+    expect(day?.seconds).toBe(2 * HOUR);
+  });
+
+  it("sorts the time log by duration", () => {
+    const rows = selectSessions(
+      {
+        sessions: [
+          session({ id: "short", durationSeconds: HOUR, endedAt: atLocal(2026, 9, 10, 10) }),
+          session({ id: "long", durationSeconds: 3 * HOUR, endedAt: atLocal(2026, 9, 11, 12) }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    expect(buildTimeLog(rows, "dur_desc").map((row) => row.id)).toEqual(["long", "short"]);
   });
 });

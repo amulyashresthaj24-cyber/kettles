@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { eachDayOf, getMonthRange, getWeekRange, getYearRange } from "./report-dates";
+
+describe("getWeekRange", () => {
+  it("starts Monday when the reference day is Sunday", () => {
+    const sunday = new Date(2026, 11, 20, 15); // 20 Dec 2026 is a Sunday
+    const range = getWeekRange(0, sunday);
+    expect(range.start.getDay()).toBe(1);
+    expect(range.start.getDate()).toBe(14);
+    expect(range.end.getDay()).toBe(0);
+    expect(range.key).toBe("2026-W51");
+  });
+
+  it("labels the current and previous week", () => {
+    const wednesday = new Date(2026, 11, 23, 9);
+    expect(getWeekRange(0, wednesday).label).toBe("This week");
+    expect(getWeekRange(-1, wednesday).label).toBe("Last week");
+  });
+});
+
+describe("getMonthRange", () => {
+  it("covers the whole calendar month", () => {
+    const range = getMonthRange(0, new Date(2026, 11, 23));
+    expect(range.start).toEqual(new Date(2026, 11, 1));
+    expect(range.end.getDate()).toBe(31);
+    expect(range.key).toBe("2026-12");
+    expect(range.label).toBe("This month");
+  });
+});
+
+describe("getYearRange", () => {
+  it("uses a stable year key", () => {
+    const range = getYearRange(2025);
+    expect(range.key).toBe("2025");
+    expect(range.start).toEqual(new Date(2025, 0, 1));
+    expect(range.end.getMonth()).toBe(11);
+    expect(range.end.getDate()).toBe(31);
+  });
+});
+
+describe("eachDayOf", () => {
+  it("includes both ends of the range", () => {
+    const days = eachDayOf(getWeekRange(0, new Date(2026, 11, 23)));
+    expect(days).toHaveLength(7);
+    expect(days[0].getDay()).toBe(1);
+    expect(days[6].getDay()).toBe(0);
+  });
+});

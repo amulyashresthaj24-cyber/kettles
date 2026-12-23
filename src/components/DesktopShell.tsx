@@ -77,8 +77,14 @@ const PET_STATUS_HEARTBEAT_MS = 5000;
 export function DesktopShell() {
   const { notify } = useNotification();
   const activeSessionId = useApp((s) => s.activeSessionId);
-  const sessions = useApp((s) => s.sessions);
-  const tasks = useApp((s) => s.tasks);
+  const activeSession = useApp((s) =>
+    s.activeSessionId ? s.sessions.find((session) => session.id === s.activeSessionId) : undefined
+  );
+  const alarmSession = useApp((s) =>
+    s.completionAlarmSessionId
+      ? s.sessions.find((session) => session.id === s.completionAlarmSessionId)
+      : undefined
+  );
   const agentRuns = useApp((s) => s.agentRuns);
   const pauseSession = useApp((s) => s.pauseSession);
   const resumeSession = useApp((s) => s.resumeSession);
@@ -96,8 +102,6 @@ export function DesktopShell() {
   const completionAlarmSessionId = useApp((s) => s.completionAlarmSessionId);
   const unlistenRefs = useRef<Array<() => void>>([]);
   const prevPhaseRef = useRef<PetPhase>("none");
-
-  const activeSession = sessions.find((s) => s.id === activeSessionId);
 
   // -----------------------------------------------------------------------
   // Global timer completion — single owner of detection, auto-pause, alarm
@@ -120,7 +124,9 @@ export function DesktopShell() {
   useEffect(() => {
     if (!activeSession || activeSession.state !== "running" || activeSession.paused) return;
 
-    const task = activeSession.taskId ? tasks.find((t) => t.id === activeSession.taskId) : undefined;
+    const task = activeSession.taskId
+      ? useApp.getState().tasks.find((t) => t.id === activeSession.taskId)
+      : undefined;
     const estimateMinutes = activeSession.estimateMinutes ?? task?.estimateMinutes;
     if (!estimateMinutes || estimateMinutes <= 0) return;
     // Latch: this target already alarmed (e.g. user chose "Keep going").
@@ -163,7 +169,7 @@ export function DesktopShell() {
     checkCompletion();
     const intervalId = window.setInterval(checkCompletion, 1000);
     return () => window.clearInterval(intervalId);
-  }, [activeSession, tasks, pauseSession]);
+  }, [activeSession, pauseSession]);
 
   // Looping alarm audio — rings until the alarm is dismissed from any surface.
   useEffect(() => {
@@ -183,7 +189,7 @@ export function DesktopShell() {
       alarmEngagedRef.current = false;
       return;
     }
-    const s = sessions.find((x) => x.id === completionAlarmSessionId);
+    const s = alarmSession;
     const isActive = !!s && activeSessionId === completionAlarmSessionId;
 
     if (isActive && s!.state === "paused") {
@@ -195,7 +201,7 @@ export function DesktopShell() {
     }
     alarmEngagedRef.current = false;
     useApp.getState().dismissCompletionAlarm();
-  }, [completionAlarmSessionId, sessions, activeSessionId]);
+  }, [completionAlarmSessionId, alarmSession, activeSessionId]);
 
   // -----------------------------------------------------------------------
   // Global shortcut handler (from Rust backend)
@@ -811,7 +817,7 @@ export function DesktopShell() {
       const task =
         state === "idle"
           ? undefined
-          : tasks.find((t) => t.id === activeSession?.taskId)?.title ?? "Focus session";
+          : useApp.getState().tasks.find((t) => t.id === activeSession?.taskId)?.title ?? "Focus session";
       const elapsed =
         state === "idle" || !activeSession ? undefined : formatHMS(sessionElapsed(activeSession));
 
@@ -828,7 +834,7 @@ export function DesktopShell() {
     if (!activeSession || activeSession.state === "confirmed") return;
     const id = window.setInterval(push, 1000);
     return () => window.clearInterval(id);
-  }, [activeSession, tasks]);
+  }, [activeSession]);
 
   // Personal app-usage capture: only accrue while a timer is actually running.
   useEffect(() => {
@@ -847,7 +853,7 @@ export function DesktopShell() {
     const prev = prevPhaseRef.current;
     if (next === prev) return;
 
-    const taskTitle = tasks.find((t) => t.id === activeSession?.taskId)?.title;
+    const taskTitle = useApp.getState().tasks.find((t) => t.id === activeSession?.taskId)?.title;
 
     if (prev === "none" && next === "running") {
       petSignal({ event: "timerStart", phase: "running", source: taskTitle || "Focus session", detail: "00:00:00" });
@@ -867,7 +873,7 @@ export function DesktopShell() {
     // finishing → none: silent — timerFinish already signalled
 
     prevPhaseRef.current = next;
-  }, [activeSession, tasks, completionAlarmSessionId]);
+  }, [activeSession, completionAlarmSessionId]);
 
   // -----------------------------------------------------------------------
   // Proactive ledger warnings.
@@ -1062,7 +1068,7 @@ export function DesktopShell() {
               : "ok";
 
       if (!activeSession) {
-        const doingCount = tasks.filter((task) => task.status === "doing").length;
+        const doingCount = useApp.getState().tasks.filter((task) => task.status === "doing").length;
         // M2: with no session, surface agent presence on the clock card.
         sendPetStatus({
           phase: agentActive ? "running" : "idle",
@@ -1084,7 +1090,7 @@ export function DesktopShell() {
         return;
       }
 
-      const task = tasks.find((t) => t.id === activeSession.taskId);
+      const task = useApp.getState().tasks.find((t) => t.id === activeSession.taskId);
       const alarmRinging = completionAlarmSessionId === activeSession.id;
       const isComplete = activeSession.state === "finishing" || alarmRinging;
       const isPaused = activeSession.paused || activeSession.state === "paused";
@@ -1123,7 +1129,7 @@ export function DesktopShell() {
     syncPetStatus();
     const intervalId = window.setInterval(syncPetStatus, 1000);
     return () => window.clearInterval(intervalId);
-  }, [activeSession, tasks, completionAlarmSessionId, agentRuns]);
+  }, [activeSession, completionAlarmSessionId, agentRuns]);
 
   // Pending break-end/snooze nudges survive session re-renders; clear on unmount.
   useEffect(() => () => {

@@ -1,8 +1,7 @@
 "use client";
 
 import { DotsThreeOutline, Play, Spinner } from "@/components/ui/icon";
-import type { Task } from "@/lib/types";
-import { useApp } from "@/lib/store-supabase";
+import type { Client, Project, Task } from "@/lib/types";
 import { useTaskActions } from "@/lib/use-task-actions";
 import { useTaskRow } from "@/lib/use-task-row";
 import { cn } from "@/lib/utils";
@@ -11,14 +10,20 @@ import { ProjectTag } from "./ProjectTag";
 import { DueTag, PriorityIcon, StatusIcon } from "./TaskGlyphs";
 import { RowPicker, useToggleDone } from "./TaskList";
 
-export function TaskCard({ task, lifted = false }: { task: Task; /** The copy under the pointer while dragging. */ lifted?: boolean }) {
-  const project = useApp((s) => s.projects.find((p) => p.id === task.projectId));
-  const client = useApp((s) =>
-    project?.clientId ? s.clients.find((c) => c.id === project.clientId) : undefined
-  );
-  const isActive = useApp(
-    (s) => !!s.activeSessionId && s.sessions.find((x) => x.id === s.activeSessionId)?.taskId === task.id
-  );
+export function TaskCard({
+  task,
+  project,
+  client,
+  isActive = false,
+  lifted = false,
+}: {
+  task: Task;
+  project?: Project;
+  client?: Client;
+  isActive?: boolean;
+  /** The copy under the pointer while dragging. */
+  lifted?: boolean;
+}) {
   const actions = useTaskActions();
   const { focused, selected, openMenuAt, rowProps } = useTaskRow(task.id);
   const { status, leaving, toggle } = useToggleDone(task, actions);

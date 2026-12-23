@@ -19,8 +19,9 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Plus } from "@/components/ui/icon";
-import type { Task, TaskStatus } from "@/lib/types";
+import type { Client, Project, Task, TaskStatus } from "@/lib/types";
 import { useApp } from "@/lib/store-supabase";
+import { indexById } from "@/lib/collections";
 import { useNotification } from "@/components/ui/notification";
 import { TaskCard } from "./TaskCard";
 import { StatusIcon } from "./TaskGlyphs";
@@ -42,9 +43,15 @@ const KanbanColumn = memo(function KanbanColumn({
   emptyText,
   tasks,
   onAddTask,
+  projectById,
+  clientById,
+  activeTaskId,
 }: (typeof COLUMNS)[number] & {
   tasks: Task[];
   onAddTask: (status: TaskStatus) => void;
+  projectById: Map<string, Project>;
+  clientById: Map<string, Client>;
+  activeTaskId: string | null;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id });
 
@@ -84,7 +91,15 @@ const KanbanColumn = memo(function KanbanColumn({
               {emptyText}
             </button>
           ) : (
-            tasks.map((task) => <SortableTaskCard key={task.id} task={task} />)
+            tasks.map((task) => (
+              <SortableTaskCard
+                key={task.id}
+                task={task}
+                projectById={projectById}
+                clientById={clientById}
+                activeTaskId={activeTaskId}
+              />
+            ))
           )}
         </div>
       </SortableContext>
@@ -92,7 +107,28 @@ const KanbanColumn = memo(function KanbanColumn({
   );
 });
 
-function SortableTaskCard({ task }: { task: Task }) {
+function cardLookups(
+  task: Task,
+  projectById: Map<string, Project>,
+  clientById: Map<string, Client>,
+  activeTaskId: string | null
+) {
+  const project = task.projectId ? projectById.get(task.projectId) : undefined;
+  const client = project?.clientId ? clientById.get(project.clientId) : undefined;
+  return { project, client, isActive: activeTaskId === task.id };
+}
+
+function SortableTaskCard({
+  task,
+  projectById,
+  clientById,
+  activeTaskId,
+}: {
+  task: Task;
+  projectById: Map<string, Project>;
+  clientById: Map<string, Client>;
+  activeTaskId: string | null;
+}) {
   // `attributes` is left off on purpose: it adds a second tab stop and a
   // "button" role around a card that already has both, and dragging here is
   // pointer only. The keyboard moves cards with S.
@@ -110,7 +146,7 @@ function SortableTaskCard({ task }: { task: Task }) {
   }
   return (
     <div ref={setNodeRef} style={style} {...listeners}>
-      <TaskCard task={task} />
+      <TaskCard task={task} {...cardLookups(task, projectById, clientById, activeTaskId)} />
     </div>
   );
 }
@@ -125,6 +161,14 @@ export function KanbanBoard({
   ordering?: TaskOrdering;
 }) {
   const setTaskStatus = useApp((s) => s.setTaskStatus);
+  const projects = useApp((s) => s.projects);
+  const clients = useApp((s) => s.clients);
+  const liveTaskId = useApp((s) => {
+    if (!s.activeSessionId) return null;
+    return s.sessions.find((session) => session.id === s.activeSessionId)?.taskId ?? null;
+  });
+  const projectById = useMemo(() => indexById(projects), [projects]);
+  const clientById = useMemo(() => indexById(clients), [clients]);
   const { notify } = useNotification();
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
 
@@ -196,12 +240,25 @@ export function KanbanBoard({
     >
       <div className="grid grid-cols-1 items-start gap-2 lg:grid-cols-3">
         {grouped.map((col) => (
-          <KanbanColumn key={col.id} {...col} onAddTask={onAddTask} />
+          <KanbanColumn
+            key={col.id}
+            {...col}
+            onAddTask={onAddTask}
+            projectById={projectById}
+            clientById={clientById}
+            activeTaskId={liveTaskId}
+          />
         ))}
       </div>
 
       <DragOverlay dropAnimation={{ duration: 180, easing: "cubic-bezier(0.16,1,0.3,1)" }}>
-        {activeTask ? <TaskCard task={activeTask} lifted /> : null}
+        {activeTask ? (
+          <TaskCard
+            task={activeTask}
+            lifted
+            {...cardLookups(activeTask, projectById, clientById, liveTaskId)}
+          />
+        ) : null}
       </DragOverlay>
     </DndContext>
   );

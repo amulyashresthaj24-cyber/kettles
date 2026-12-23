@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { Plus, Archive as ArchiveIcon } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
-import { KanbanBoard } from "@/components/KanbanBoard";
 import { TaskList } from "@/components/TaskList";
 import { TaskArchive } from "@/components/TaskArchive";
 import { AddTaskModal } from "@/components/AddTaskModal";
@@ -15,6 +15,11 @@ import { PageLayout, PageHeader, PageToolbar, PageContent } from "@/components/l
 import { SkeletonRows } from "@/components/ui/skeleton";
 import type { TaskStatus, Urgency } from "@/lib/types";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
+
+const KanbanBoard = dynamic(
+  () => import("@/components/KanbanBoard").then((mod) => mod.KanbanBoard),
+  { ssr: false }
+);
 
 const NO_PROJECT = "__none__";
 
