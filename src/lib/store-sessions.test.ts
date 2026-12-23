@@ -1328,6 +1328,59 @@ describe("manual sessions are marked as manual", () => {
     });
     expect(created?.source).toBe("manual");
   });
+
+  it("stores a description as a note at the start of the entry", async () => {
+    const startedAt = Date.now() - 1_800_000;
+    const created = await useApp.getState().addManualSession({
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+      description: "Homepage copy",
+    });
+    expect(created?.notes).toEqual([
+      expect.objectContaining({ timestamp: 0, text: "Homepage copy" }),
+    ]);
+  });
+
+  it("logs time for a task that has no project", async () => {
+    const looseId = "task-loose";
+    useApp.setState({
+      tasks: [
+        ...useApp.getState().tasks,
+        {
+          id: looseId,
+          title: "Inbox",
+          projectId: null,
+          status: "todo",
+          tags: [],
+          createdAt: Date.now(),
+        } as never,
+      ],
+    });
+    const startedAt = Date.now() - 1_800_000;
+    const created = await useApp.getState().addManualSession({
+      projectId: "",
+      taskId: looseId,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: false,
+    });
+    expect(created?.projectId).toBe("");
+    expect(created?.taskId).toBe(looseId);
+    expect(created?.billable).toBe(false);
+
+    const updated = await useApp.getState().updateManualSession(created!.id, {
+      projectId: "",
+      taskId: looseId,
+      startedAt,
+      endedAt: startedAt + 900_000,
+      billable: false,
+    });
+    expect(updated?.projectId).toBe("");
+    expect(updated?.durationSeconds).toBe(900);
+  });
 });
 
 describe("loadAll keeps offline creates", () => {

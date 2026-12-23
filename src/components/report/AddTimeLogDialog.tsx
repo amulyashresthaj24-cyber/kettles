@@ -102,7 +102,7 @@ export function AddTimeLogDialog({
 
   const projectTasks = useMemo(() => {
     const list = tasks.filter(
-      (t) => t.projectId === projectId && !t.archived && !t.deletedAt
+      (t) => (t.projectId || "") === projectId && !t.archived && !t.deletedAt
     );
     // Keep the currently linked task visible even if archived / project-mismatched,
     // otherwise the custom Select falls back to "Select task…".
@@ -123,14 +123,15 @@ export function AddTimeLogDialog({
       const linkedTask = editing.taskId
         ? tasks.find((t) => t.id === editing.taskId)
         : undefined;
-      const pref =
-        (editing.projectId &&
-        (list.some((p) => p.id === editing.projectId) ||
-          projects.some((p) => p.id === editing.projectId))
-          ? editing.projectId
-          : linkedTask?.projectId && list.some((p) => p.id === linkedTask.projectId)
-            ? linkedTask.projectId
-            : list[0]?.id) ?? "";
+      const knownProject = (id: string | null | undefined) =>
+        !!id && (list.some((p) => p.id === id) || projects.some((p) => p.id === id));
+      // Keep hours with no project unassigned. Falling back to the first
+      // project rewrote the entry as soon as the dialog opened.
+      const pref = knownProject(editing.projectId)
+        ? editing.projectId!
+        : knownProject(linkedTask?.projectId)
+          ? linkedTask!.projectId!
+          : "";
       setProjectId(pref);
       const hasTask = !!linkedTask;
       setTaskMode(hasTask ? "existing" : "new");
@@ -147,9 +148,11 @@ export function AddTimeLogDialog({
     }
 
     const pref =
-      (defaultProjectId && list.some((p) => p.id === defaultProjectId)
-        ? defaultProjectId
-        : list[0]?.id) ?? "";
+      defaultProjectId === "_none"
+        ? ""
+        : (defaultProjectId && list.some((p) => p.id === defaultProjectId)
+          ? defaultProjectId
+          : list[0]?.id) ?? "";
     setProjectId(pref);
     setTaskMode("new");
     setTaskId("");
@@ -160,7 +163,7 @@ export function AddTimeLogDialog({
     setDescription("");
     setError(null);
     const proj = list.find((p) => p.id === pref);
-    setBillable(proj?.billable ?? true);
+    setBillable(proj?.billable ?? false);
   }, [open, defaultProjectId, projects, editing, tasks, range]);
 
   const handleProjectChange = (id: string) => {
@@ -169,7 +172,7 @@ export function AddTimeLogDialog({
     if (taskMode === "existing") setTaskTitle("");
     if (!isEdit) {
       const proj = projects.find((p) => p.id === id);
-      if (proj) setBillable(proj.billable);
+      setBillable(proj?.billable ?? false);
     }
   };
 
@@ -206,10 +209,6 @@ export function AddTimeLogDialog({
 
   const handleSave = async () => {
     setError(null);
-    if (!projectId) {
-      setError("Select a project.");
-      return;
-    }
     if (taskMode === "existing" && !taskId) {
       setError("Select a task.");
       return;
@@ -290,7 +289,7 @@ export function AddTimeLogDialog({
             onChange={(e) => handleProjectChange(e.target.value)}
             className="w-full"
           >
-            {projectOptions.length === 0 && <option value="">No projects</option>}
+            <option value="">No project</option>
             {projectOptions.map((p) => (
               <option key={p.id} value={p.id}>
                 <ProjectOptionLabel

@@ -134,7 +134,8 @@ export interface State {
   addManualSession: (input: {
     taskId?: string;
     taskTitle?: string;
-    projectId: string;
+    /** Empty when the hours have no project. */
+    projectId?: string | null;
     startedAt: number;
     endedAt: number;
     billable?: boolean;
@@ -148,7 +149,8 @@ export interface State {
     input: {
       taskId?: string;
       taskTitle?: string;
-      projectId: string;
+      /** Empty when the hours have no project. */
+      projectId?: string | null;
       startedAt: number;
       endedAt: number;
       billable?: boolean;

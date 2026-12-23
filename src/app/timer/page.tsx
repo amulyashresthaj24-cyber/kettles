@@ -28,7 +28,7 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 import { PageLayout, PageHeader } from "@/components/layout";
 import { useAnalog } from "@/lib/use-analog";
-import { formatDuration, formatHMS, formatMinSec, formatMSS, formatWallTime } from "@/lib/format";
+import { formatDuration, formatHMS, formatMinSec, formatMSS, formatWallTime, noteElapsedSeconds } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { ProjectMark, ProjectOptionLabel } from "@/components/ProjectMark";
@@ -882,6 +882,7 @@ export default function TimerPage() {
               </div>
               <NotesEditor
                 inputRef={railNoteRef}
+                startedAt={session.startedAt}
                 notes={session.notes ?? []}
                 noteInput={noteInput}
                 noteWarning={noteWarning}
@@ -922,6 +923,7 @@ export default function TimerPage() {
 
           <SessionNotesPanel
             open={showNotes}
+            startedAt={session.startedAt}
             notes={session.notes ?? []}
             noteInput={noteInput}
             noteWarning={noteWarning}
@@ -1387,6 +1389,7 @@ function FinishOverlay(props: {
 }
 
 type NotesEditorProps = {
+  startedAt: number;
   notes: { id: string; timestamp: number; text: string }[];
   noteInput: string;
   noteWarning: string;
@@ -1398,7 +1401,7 @@ type NotesEditorProps = {
 };
 
 /** Composer and list. Shared by the side rail and the narrow-screen sheet. */
-function NotesEditor({ notes, noteInput, noteWarning, onChangeNote, onSubmit, onEdit, onDelete, inputRef }: NotesEditorProps) {
+function NotesEditor({ startedAt, notes, noteInput, noteWarning, onChangeNote, onSubmit, onEdit, onDelete, inputRef }: NotesEditorProps) {
   return (
     <>
       <form className="flex flex-col gap-sm" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
@@ -1433,7 +1436,7 @@ function NotesEditor({ notes, noteInput, noteWarning, onChangeNote, onSubmit, on
       ) : (
         <div className="flex max-h-[320px] flex-col gap-sm overflow-y-auto">
           {notes.map((note) => (
-            <NoteRow key={note.id} note={note} onEdit={onEdit} onDelete={onDelete} />
+            <NoteRow key={note.id} note={note} startedAt={startedAt} onEdit={onEdit} onDelete={onDelete} />
           ))}
         </div>
       )}
@@ -1459,10 +1462,12 @@ function SessionNotesPanel({ open, onClose, ...editor }: NotesEditorProps & { op
  */
 function NoteRow({
   note,
+  startedAt,
   onEdit,
   onDelete,
 }: {
   note: { id: string; timestamp: number; text: string };
+  startedAt: number;
   onEdit: (id: string, text: string) => void;
   onDelete: (id: string) => void;
 }) {
@@ -1502,7 +1507,7 @@ function NoteRow({
   return (
     <div className="group rounded-lg p-3" style={{ background: "var(--surface-mid)", border: "1px solid var(--border-subtle)" }}>
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[12px] text-text-primary"><span className="font-mono text-text-faint">{formatHMS(note.timestamp)}</span> — {note.text}</p>
+        <p className="text-[12px] text-text-primary"><span className="font-mono text-text-faint">{formatHMS(noteElapsedSeconds(note.timestamp, startedAt))}</span> — {note.text}</p>
         <div className="flex gap-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
           <button className="rounded-xs text-text-muted hover:text-text-primary focus-ring" onClick={() => { setDraft(note.text); setEditing(true); }} aria-label="Edit note"><PencilSimple size={13} /></button>
           <button className="rounded-xs text-text-muted hover:text-error focus-ring" onClick={() => onDelete(note.id)} aria-label="Delete note"><Trash size={13} /></button>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCurrency, formatDuration, formatHMS, formatMinSec, formatMSS, uid } from "./format";
+import { formatCurrency, formatDuration, formatHMS, formatMinSec, formatMSS, noteElapsedSeconds, uid } from "./format";
 
 describe("duration formatting", () => {
   it("clamps negatives and pads clocks", () => {
@@ -15,6 +15,15 @@ describe("duration formatting", () => {
     expect(formatDuration(90)).toBe("1m");
     expect(formatDuration(3600)).toBe("1h");
     expect(formatDuration(5400)).toBe("1h 30m");
+  });
+});
+
+describe("noteElapsedSeconds", () => {
+  it("keeps elapsed-second stamps and repairs wall-clock note times", () => {
+    const startedAt = Date.UTC(2026, 8, 20, 10);
+    expect(noteElapsedSeconds(90, startedAt)).toBe(90);
+    expect(noteElapsedSeconds(startedAt, startedAt)).toBe(0);
+    expect(noteElapsedSeconds(startedAt + 90_000, startedAt)).toBe(90);
   });
 });
 

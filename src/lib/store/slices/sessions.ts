@@ -808,8 +808,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   },
 
   addManualSession: async (input) => {
-    const project = get().projects.find((p) => p.id === input.projectId);
-    if (!project) {
+    const projectId = input.projectId?.trim() || "";
+    const project = projectId ? get().projects.find((p) => p.id === projectId) : undefined;
+    if (projectId && !project) {
       set({ error: "Project not found" });
       return null;
     }
@@ -829,7 +830,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         }
         const task = await get().addTask({
           title,
-          projectId: input.projectId,
+          projectId: projectId || null,
           urgency: "normal",
         });
         taskId = task.id;
@@ -848,12 +849,12 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const durationSeconds = Math.max(1, Math.round((input.endedAt - input.startedAt) / 1000));
       const notes =
         input.description?.trim()
-          ? [{ id: uid(), timestamp: input.startedAt, text: input.description.trim() }]
+          ? [{ id: uid(), timestamp: 0, text: input.description.trim() }]
           : [];
       const payload = {
         taskId,
-        projectId: input.projectId,
-        billable: input.billable ?? project.billable ?? false,
+        projectId,
+        billable: input.billable ?? project?.billable ?? false,
         startedAt: input.startedAt,
         endedAt: input.endedAt,
         durationSeconds,
@@ -905,8 +906,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       set({ error: "Session not found" });
       return null;
     }
-    const project = get().projects.find((p) => p.id === input.projectId);
-    if (!project) {
+    const projectId = input.projectId?.trim() || "";
+    if (projectId && !get().projects.some((p) => p.id === projectId)) {
       set({ error: "Project not found" });
       return null;
     }
@@ -921,7 +922,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       if (input.taskTitle?.trim() && !input.taskId) {
         const task = await get().addTask({
           title: input.taskTitle.trim(),
-          projectId: input.projectId,
+          projectId: projectId || null,
           urgency: "normal",
         });
         taskId = task.id;
@@ -932,10 +933,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
           return null;
         }
         const nextTitle = input.taskTitle?.trim();
-        const taskPatch: { title?: string; projectId?: string } = {};
+        const taskPatch: { title?: string; projectId?: string | null } = {};
         if (nextTitle && nextTitle !== t.title) taskPatch.title = nextTitle;
         // Keep task ↔ project consistent when the entry moves projects.
-        if (t.projectId !== input.projectId) taskPatch.projectId = input.projectId;
+        if ((t.projectId || "") !== projectId) taskPatch.projectId = projectId || null;
         if (Object.keys(taskPatch).length > 0) {
           await get().updateTask(taskId, taskPatch);
         }
@@ -948,13 +949,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const notes =
         input.description !== undefined
           ? input.description.trim()
-            ? [{ id: uid(), timestamp: input.startedAt, text: input.description.trim() }]
+            ? [{ id: uid(), timestamp: 0, text: input.description.trim() }]
             : []
           : existing.notes ?? [];
 
       const patch = {
         taskId,
-        projectId: input.projectId,
+        projectId,
         billable: input.billable ?? existing.billable,
         startedAt: input.startedAt,
         endedAt: input.endedAt,
