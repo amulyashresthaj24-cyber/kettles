@@ -5,10 +5,12 @@ import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
 import { freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
-import { applyPendingTaskUpdates, dropDeletedElsewhere, fetchRemoteSessions, mergeSessionLists, sessionSyncMarks } from "../session-sync";
+import { dropDeletedElsewhere, fetchRemoteSessions, mergeSessionLists, sessionSyncMarks } from "../session-sync";
+import { mergeRemoteRows } from "../entity-sync";
 import type { GetState, SetState, State } from "../types";
 import { clearSessionAliases, serialWrite, writeEntity } from "../writes";
 import { DEFAULT_PREFERENCES } from "../defaults";
+import { toLocalDateString } from "../../billed";
 
 export type LoadingSlice = Pick<
   State,
@@ -25,8 +27,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
   loadClients: async () => {
     try {
       const { clients } = await api.clients.list();
-      const deletedClients = getSyncEngine().getPendingDeletes("clients");
-      set({ clients: (clients || []).filter((c) => !deletedClients.has(c.id)) });
+      set({ clients: mergeRemoteRows("clients", clients || [], get().clients) });
     } catch (error) {
       console.error('Failed to load clients:', error);
     }
@@ -35,8 +36,11 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
   loadProjects: async () => {
     try {
       const { projects } = await api.projects.list();
-      const deletedProjects = getSyncEngine().getPendingDeletes("projects");
-      set({ projects: withProjectDisplayFallbacks(projects || []).filter((p) => !deletedProjects.has(p.id)) });
+      set({
+        projects: withProjectDisplayFallbacks(
+          mergeRemoteRows("projects", projects || [], get().projects)
+        ),
+      });
     } catch (error) {
       console.error('Failed to load projects:', error);
     }
@@ -45,8 +49,9 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
   loadTasks: async () => {
     try {
       const { tasks } = await api.tasks.list();
-      const deletedTasks = getSyncEngine().getPendingDeletes("tasks");
-      set({ tasks: withTaskDisplayFallbacks(tasks || []).filter((t) => !deletedTasks.has(t.id)) });
+      set({
+        tasks: withTaskDisplayFallbacks(mergeRemoteRows("tasks", tasks || [], get().tasks)),
+      });
     } catch (error) {
       console.error('Failed to load tasks:', error);
     }
@@ -105,9 +110,6 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
 
       const syncEngine = getSyncEngine();
       const deletedSessions = syncEngine.getPendingDeletes("sessions");
-      const deletedTasks = syncEngine.getPendingDeletes("tasks");
-      const deletedProjects = syncEngine.getPendingDeletes("projects");
-      const deletedClients = syncEngine.getPendingDeletes("clients");
 
       const remoteSessionsFiltered = remoteSessions.sessions.filter((s) => !deletedSessions.has(s.id));
 
@@ -121,21 +123,21 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         )
       );
 
-      const remoteTasksFiltered = applyPendingTaskUpdates(
-        (tasksResult.tasks || []).filter((t) => !deletedTasks.has(t.id))
-      );
-
       const tasks = reconcileSessionTasks(
-        withTaskDisplayFallbacks(remoteTasksFiltered),
+        withTaskDisplayFallbacks(mergeRemoteRows("tasks", tasksResult.tasks || [], get().tasks)),
         sessions,
         (taskId) => !isRemoteId(taskId) || syncEngine.hasPendingCreate("tasks", taskId)
       );
 
-      const remoteProjectsFiltered = withProjectDisplayFallbacks(projectsResult.projects || [])
-        .filter((p) => !deletedProjects.has(p.id));
+      const remoteProjectsFiltered = withProjectDisplayFallbacks(
+        mergeRemoteRows("projects", projectsResult.projects || [], get().projects)
+      );
 
-      const remoteClientsFiltered = (clientsResult.clients || [])
-        .filter((c) => !deletedClients.has(c.id));
+      const remoteClientsFiltered = mergeRemoteRows(
+        "clients",
+        clientsResult.clients || [],
+        get().clients
+      );
 
       set({
         clients: remoteClientsFiltered,
@@ -165,20 +167,23 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
   },
 
   performDailyArchive: async () => {
-    const today = new Date().toISOString().split('T')[0];
+    // Local calendar day, not UTC: a Nepal morning is still "yesterday" in ISO.
+    const today = toLocalDateString(new Date());
     const lastArchiveDate = get().lastDailyArchiveDate;
-    
+
     if (lastArchiveDate === today) {
       return;
     }
 
-    const todayStart = new Date(today).getTime();
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todayStartMs = todayStart.getTime();
     const tasksToArchive = get().tasks.filter(
-      (t) => t.status === "done" && t.completedAt && t.completedAt < todayStart && !t.archived
+      (t) => t.status === "done" && t.completedAt && t.completedAt < todayStartMs && !t.archived
     );
 
     const projectsToArchive = get().projects.filter(
-      (p) => p.status === "completed" && p.completedAt && p.completedAt < todayStart && !p.archived && !p.archivedAt
+      (p) => p.status === "completed" && p.completedAt && p.completedAt < todayStartMs && !p.archived && !p.archivedAt
     );
 
     if (tasksToArchive.length === 0 && projectsToArchive.length === 0) {
@@ -189,20 +194,24 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
     const now = Date.now();
     const taskIds = new Set(tasksToArchive.map((t) => t.id));
     const projectIds = new Set(projectsToArchive.map((p) => p.id));
+    const previousTasks = get().tasks;
+    const previousProjects = get().projects;
     // Archive on screen first; the writes follow, each in its entity's lane.
     set({
       tasks: get().tasks.map((t) => (taskIds.has(t.id) ? { ...t, archived: true, archivedAt: now } : t)),
       projects: get().projects.map((p) =>
         projectIds.has(p.id) ? { ...p, archived: true, archivedAt: now, status: "archived" } : p
       ),
-      lastDailyArchiveDate: today,
     });
 
+    const failedTaskIds = new Set<string>();
+    const failedProjectIds = new Set<string>();
     await Promise.all([
       ...tasksToArchive.map((task) =>
         serialWrite("tasks", () =>
           writeEntity("tasks", "update", task.id, taskUpdatePayload(task, { archived: true, archivedAt: now }))
         ).catch((error) => {
+          failedTaskIds.add(task.id);
           console.error(`Failed to archive task ${task.id}:`, error);
         })
       ),
@@ -210,10 +219,27 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         serialWrite("projects", () =>
           writeEntity("projects", "update", project.id, { archived: true, archivedAt: now, status: "archived" })
         ).catch((error) => {
+          failedProjectIds.add(project.id);
           console.error(`Failed to archive project ${project.id}:`, error);
         })
       ),
     ]);
+
+    if (failedTaskIds.size > 0 || failedProjectIds.size > 0) {
+      set({
+        tasks: get().tasks.map((t) => {
+          if (!failedTaskIds.has(t.id)) return t;
+          return previousTasks.find((row) => row.id === t.id) ?? t;
+        }),
+        projects: get().projects.map((p) => {
+          if (!failedProjectIds.has(p.id)) return p;
+          return previousProjects.find((row) => row.id === p.id) ?? p;
+        }),
+      });
+      return;
+    }
+
+    set({ lastDailyArchiveDate: today });
   },
 
   clearAll: () => {

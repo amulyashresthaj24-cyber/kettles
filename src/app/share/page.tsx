@@ -327,8 +327,8 @@ export default function SharePage() {
   }, [report]);
 
   const showEarnings = report?.share.options.showEarnings !== false;
-  const showNotes = report?.share.options.showNotes === true;
-  const allowExport = report?.share.options.allowExport === true;
+  const showNotes = report?.share.options.showNotes !== false;
+  const allowExport = report?.share.options.allowExport !== false;
 
   const navigate = (delta: number) => {
     if (!report) return;

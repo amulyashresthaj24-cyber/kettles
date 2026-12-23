@@ -5,7 +5,7 @@
 
 import { api } from "../supabase";
 import { getSyncEngine } from "../sync-engine";
-import type { Session, Task } from "../types";
+import type { Session } from "../types";
 import { isRemoteId, normalizeSession } from "./model";
 import type { State } from "./types";
 
@@ -161,13 +161,4 @@ export function sessionSyncMarks(remote: RemoteSessions): Partial<State> {
     ...(newest > 0 ? { sessionsCursor: newest } : {}),
     ...(remote.complete ? { sessionsFullSyncAt: remote.startedAt } : {}),
   };
-}
-
-export function applyPendingTaskUpdates(tasks: Task[]): Task[] {
-  const pending = getSyncEngine().getPendingUpdates("tasks");
-  if (pending.size === 0) return tasks;
-  return tasks.map((task) => {
-    const patch = pending.get(task.id);
-    return patch ? ({ ...task, ...(patch as Partial<Task>) } as Task) : task;
-  });
 }

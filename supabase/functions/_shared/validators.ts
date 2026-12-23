@@ -48,6 +48,35 @@ export function normalizeLogoPath(
   return { data: { ...data, logoPath: normalized } };
 }
 
+const BILLED_THROUGH_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Valid `YYYY-MM-DD`, empty/null to clear, or an error for garbage. */
+export function normalizeBilledThrough(
+  data: Record<string, any>
+): { data: Record<string, any>; error?: string } {
+  if (!Object.prototype.hasOwnProperty.call(data, 'billedThrough')) return { data };
+  const value = data.billedThrough;
+  if (value === null || value === undefined || value === '') {
+    return { data: { ...data, billedThrough: null } };
+  }
+  if (typeof value !== 'string') return { data, error: 'Invalid billedThrough' };
+  const trimmed = value.trim();
+  const match = BILLED_THROUGH_RE.exec(trimmed);
+  if (!match) return { data, error: 'Invalid billedThrough' };
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return { data, error: 'Invalid billedThrough' };
+  }
+  return { data: { ...data, billedThrough: trimmed } };
+}
+
 /** Strip internal / FK columns and dangerous prototype keys from client JSONB payloads. */
 export function sanitizeData(data: Record<string, any>): Record<string, any> {
   const {

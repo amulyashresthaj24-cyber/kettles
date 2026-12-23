@@ -137,6 +137,7 @@ vi.mock("./supabase", () => ({
       },
     },
     tasks: {
+      list: async () => ({ tasks: [] }),
       create: async (payload: Record<string, unknown>) => {
         apiCalls.push({ method: "tasks.create", payload });
         return { ...payload, id: REMOTE_ID };
@@ -151,8 +152,18 @@ vi.mock("./supabase", () => ({
         return { success: true };
       },
     },
-    projects: { create: async () => ({}), update: async (id: string) => ({ id }), delete: async () => ({}) },
-    clients: { create: async () => ({}), update: async (id: string) => ({ id }), delete: async () => ({}) },
+    projects: {
+      list: async () => ({ projects: [] }),
+      create: async () => ({}),
+      update: async (id: string) => ({ id }),
+      delete: async () => ({}),
+    },
+    clients: {
+      list: async () => ({ clients: [] }),
+      create: async () => ({}),
+      update: async (id: string) => ({ id }),
+      delete: async () => ({}),
+    },
     profile: { get: async () => null, upsert: async () => ({}) },
   },
 }));
@@ -383,9 +394,9 @@ describe("timer started offline", () => {
     const id = await startOffline();
     await useApp.getState().stopSession();
 
-    expect(writesFor(id)).toContainEqual(
-      expect.objectContaining({ action: "update", payload: expect.objectContaining({ state: "confirmed" }) })
-    );
+    const last = writesFor(id).at(-1);
+    expect(last?.action).toBe("create");
+    expect(last?.payload).toEqual(expect.objectContaining({ state: "confirmed" }));
   });
 
   it("cancels the queued create when the timer is discarded", async () => {
@@ -986,5 +997,54 @@ describe("draft expiry and AI tracking", () => {
     expect(active().agentSegments).toEqual([
       expect.objectContaining({ runId: "run-on", agent: "claude-code", label: "refactor", status: "ok" }),
     ]);
+  });
+});
+
+describe("refused writes roll back", () => {
+  it("puts an idle pause back when the server refuses it", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    apiRefusesUpdates = true;
+    await useApp.getState().pauseSessionForIdle(300);
+    expect(active().state).toBe("running");
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBeNull();
+    expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("puts a note back when the server refuses it", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    apiRefusesUpdates = true;
+    useApp.getState().addSessionNote("Keep this");
+    await settleWrites("sessions");
+    expect(active().notes ?? []).toHaveLength(0);
+    expect(useApp.getState().error).toContain("refused");
+  });
+});
+
+describe("local drafts persist when stopped", () => {
+  it("creates a classified draft on the server when it is stopped", async () => {
+    await useApp.getState().startDraftSession(PROJECT_ID);
+    useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, true);
+    await settleWrites("sessions");
+    apiCalls = [];
+    await useApp.getState().stopSession();
+    expect(apiCalls.some((call) => call.method === "create")).toBe(true);
+    expect(useApp.getState().sessions[0].state).toBe("confirmed");
+  });
+});
+
+describe("loadAll keeps offline creates", () => {
+  it("does not drop a local project the server list does not include yet", async () => {
+    const localId = "offlineproj";
+    useApp.setState({
+      projects: [{ id: localId, name: "Offline", billable: false } as never],
+    });
+    queued.push({
+      entity: "projects",
+      action: "create",
+      entityId: localId,
+      payload: { name: "Offline" },
+    });
+    await useApp.getState().loadAll();
+    expect(useApp.getState().projects.some((project) => project.id === localId)).toBe(true);
   });
 });

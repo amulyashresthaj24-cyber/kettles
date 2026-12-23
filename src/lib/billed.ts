@@ -75,6 +75,18 @@ export function isTimestampBilled(ts: number, billedThrough?: string | null): bo
   return end != null && ts < end;
 }
 
+/**
+ * True when `next` is a valid billed-through day later than the project's
+ * current cutoff. Garbage stored values are treated as unset, matching
+ * `parseBilledThrough`, so a bad string cannot block Mark billed.
+ */
+export function shouldAdvanceBilledThrough(current: unknown, next: unknown): boolean {
+  const nextDate = parseBilledThrough(next);
+  if (!nextDate) return false;
+  const currentDate = parseBilledThrough(current);
+  return !currentDate || currentDate < nextDate;
+}
+
 export function isSessionBilled(
   session: Pick<Session, "endedAt">,
   billedThrough?: string | null

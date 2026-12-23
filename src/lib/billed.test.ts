@@ -6,6 +6,7 @@ import {
   isSessionBilled,
   isTimestampBilled,
   parseBilledThrough,
+  shouldAdvanceBilledThrough,
   summarizeProjectBilled,
   toLocalDateString,
 } from "./billed";
@@ -236,5 +237,22 @@ describe("selectSessions billed filter", () => {
     });
     expect(rows.map((r) => r.session.id)).toEqual(["billed"]);
     expect(rows[0].billed).toBe(true);
+  });
+});
+
+describe("shouldAdvanceBilledThrough", () => {
+  it("advances when the stored cutoff is missing or earlier", () => {
+    expect(shouldAdvanceBilledThrough(undefined, "2026-09-10")).toBe(true);
+    expect(shouldAdvanceBilledThrough("2026-09-01", "2026-09-10")).toBe(true);
+  });
+
+  it("does not treat a garbage stored value as already billed", () => {
+    expect(shouldAdvanceBilledThrough("zzzz-invalid", "2026-09-10")).toBe(true);
+  });
+
+  it("refuses to move the cutoff backwards or onto an invalid next day", () => {
+    expect(shouldAdvanceBilledThrough("2026-09-10", "2026-09-10")).toBe(false);
+    expect(shouldAdvanceBilledThrough("2026-09-11", "2026-09-10")).toBe(false);
+    expect(shouldAdvanceBilledThrough("2026-09-01", "nope")).toBe(false);
   });
 });

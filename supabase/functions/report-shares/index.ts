@@ -8,6 +8,7 @@ import {
   budgetDollars as resolveBudgetDollars,
   canonicalLogoPath,
   PROJECT_LOGO_BUCKET,
+  formatEntityResponse,
 } from '../_shared/validators.ts';
 
 // ─── Constants (keep in sync with src/lib/report/share-types.ts) ─────────────
@@ -529,9 +530,35 @@ async function buildPublicSource(
   startMs: number,
   endMs: number
 ) {
-  const startIso = new Date(startMs).toISOString();
-  const endIso = new Date(endMs).toISOString();
+  // Column ended_at can drift from JSONB on legacy rows. Fetch a padded window,
+  // repair bounds the same way the owner session list does, then keep only
+  // sessions whose reconciled endedAt falls in the requested period.
+  const PAD_MS = 14 * 24 * 60 * 60 * 1000;
+  const startIso = new Date(startMs - PAD_MS).toISOString();
+  const endIso = new Date(endMs + PAD_MS).toISOString();
   let sessions = await fetchSessionsPaginated(service, userId, startIso, endIso, filters);
+  sessions = sessions
+    .map((row) => {
+      const formatted = formatEntityResponse(row);
+      return {
+        ...row,
+        started_at: formatted?.startedAt != null ? new Date(formatted.startedAt).toISOString() : row.started_at,
+        ended_at: formatted?.endedAt != null ? new Date(formatted.endedAt).toISOString() : row.ended_at,
+        duration_seconds: formatted?.durationSeconds ?? row.duration_seconds,
+        data: {
+          ...getData(row),
+          ...(formatted?.startedAt != null ? { startedAt: formatted.startedAt } : {}),
+          ...(formatted?.endedAt != null ? { endedAt: formatted.endedAt } : {}),
+          ...(formatted?.durationSeconds != null ? { durationSeconds: formatted.durationSeconds } : {}),
+          ...(Array.isArray(formatted?.notes) ? { notes: formatted.notes } : {}),
+        },
+      };
+    })
+    .filter((row) => {
+      if (!row.ended_at) return false;
+      const ended = new Date(row.ended_at).getTime();
+      return ended >= startMs && ended <= endMs;
+    });
 
   // Client filter via project.client_id
   let projects = await chunkById(

@@ -211,6 +211,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         try {
           await persistSessionPatch(activeId, { agentSegments });
         } catch (error) {
+          rollbackSessionPatch(activeId, { agentSegments }, active, set, get);
           handleSessionApiError(
             activeId,
             error,
@@ -231,11 +232,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     void (async () => {
       try {
-        const created = await writeEntity<Session>(
-          "sessions",
-          "create",
-          draft.id,
-          draft as unknown as Record<string, unknown>
+        const created = await serialWrite("sessions", () =>
+          writeEntity<Session>(
+            "sessions",
+            "create",
+            draft.id,
+            draft as unknown as Record<string, unknown>
+          )
         );
         if (created) {
           set({
@@ -246,6 +249,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         }
       } catch (error) {
         set({
+          sessions: get().sessions.filter((s) => s.id !== draft.id),
           error:
             error instanceof Error
               ? error.message
@@ -282,6 +286,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       pendingIdleRecovery: recovery,
     };
 
+    const previousPending = get().pendingIdleRecoverySessionId;
     set({
       sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
       pendingIdleRecoverySessionId: id,
@@ -289,6 +294,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     try {
       await persistSessionPatch(id, patch);
     } catch (error) {
+      rollbackSessionPatch(id, patch, session, set, get);
+      if (get().pendingIdleRecoverySessionId === id) {
+        set({ pendingIdleRecoverySessionId: previousPending });
+      }
       handleSessionApiError(id, error, "Failed to pause for idle", set, get);
     }
   },
@@ -349,11 +358,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       await persistSessionPatch(id, patch);
 
       if (draft) {
-        const created = await writeEntity<Session>(
-          "sessions",
-          "create",
-          draft.id,
-          draft as unknown as Record<string, unknown>
+        const created = await serialWrite("sessions", () =>
+          writeEntity<Session>(
+            "sessions",
+            "create",
+            draft.id,
+            draft as unknown as Record<string, unknown>
+          )
         );
         if (created) {
           set({
@@ -362,6 +373,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         }
       }
     } catch (error) {
+      set({
+        sessions: get()
+          .sessions.filter((s) => !draft || s.id !== draft.id)
+          .map((s) => (s.id === id ? session : s)),
+        pendingIdleRecoverySessionId: id,
+        ...(clearActive ? { activeSessionId: id } : {}),
+      });
       handleSessionApiError(id, error, "Failed to resolve idle time", set, get);
     }
 
@@ -562,7 +580,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const targetId = resolveSessionId(id);
       set({
         sessions: get().sessions.map((s) =>
-          (s.id === id || s.id === targetId) && s === updated ? session : s
+          (s.id === id || s.id === targetId) && s.state === "confirmed" && s.endedAt === updated.endedAt
+            ? session
+            : s
         ),
         ...(get().activeSessionId === null ? { activeSessionId: session.id } : {}),
       });
@@ -625,10 +645,12 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   classifyDraftSession: (taskId, projectId, billable) => {
     const id = get().activeSessionId;
     if (!id) return;
+    const patch = { taskId, projectId, billable, isDraft: false };
     set({
-      sessions: get().sessions.map((s) =>
-        s.id === id ? { ...s, taskId, projectId, billable, isDraft: false } : s
-      ),
+      sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    });
+    persistSessionPatch(id, patch).catch((error) => {
+      handleSessionApiError(id, error, "Failed to classify draft", set, get);
     });
   },
 
@@ -641,7 +663,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const note = { id: uid(), timestamp: elapsedFor(session), text: trimmed };
     const notes = [...(session.notes ?? []), note];
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    persistSessionPatch(id, { notes }).catch(() => undefined);
+    persistSessionPatch(id, { notes }).catch((error) => {
+      rollbackSessionPatch(id, { notes }, session, set, get);
+      handleSessionApiError(id, error, "Failed to save note", set, get);
+    });
   },
 
   updateSessionNote: (noteId, text) => {
@@ -652,7 +677,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const notes = (session.notes ?? []).map((note) => (note.id === noteId ? { ...note, text: trimmed } : note));
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    persistSessionPatch(id, { notes }).catch(() => undefined);
+    persistSessionPatch(id, { notes }).catch((error) => {
+      rollbackSessionPatch(id, { notes }, session, set, get);
+      handleSessionApiError(id, error, "Failed to save note", set, get);
+    });
   },
 
   deleteSessionNote: (noteId) => {
@@ -662,7 +690,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return;
     const notes = (session.notes ?? []).filter((note) => note.id !== noteId);
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, notes } : s)) });
-    persistSessionPatch(id, { notes }).catch(() => undefined);
+    persistSessionPatch(id, { notes }).catch((error) => {
+      rollbackSessionPatch(id, { notes }, session, set, get);
+      handleSessionApiError(id, error, "Failed to delete note", set, get);
+    });
   },
 
   stopSession: async () => {
@@ -693,9 +724,16 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     });
 
     try {
-      const remote = await serialWrite("sessions", () =>
-        writeEntity<Session>("sessions", "update", resolveSessionId(id), patch as Record<string, unknown>)
-      );
+      // Same create-on-close path as confirmSession: a local draft has no
+      // server row yet, and an update against that id is skipped.
+      const remote = await serialWrite("sessions", () => {
+        const target = resolveSessionId(id);
+        if (isRemoteId(target)) {
+          return writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>);
+        }
+        if (!updated.taskId || !updated.projectId) return Promise.resolve(null);
+        return writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
+      });
       if (!remote) {
         if (get().preferences?.gameModeEnabled) {
           void get().awardSessionConfirmation(updated, false);
@@ -716,7 +754,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const targetId = resolveSessionId(id);
       set({
         sessions: get().sessions.map((s) =>
-          (s.id === id || s.id === targetId) && s === updated ? session : s
+          (s.id === id || s.id === targetId) && s.state === "confirmed" && s.endedAt === updated.endedAt
+            ? session
+            : s
         ),
         ...(get().activeSessionId === null ? { activeSessionId: session.id } : {}),
         error: error instanceof Error ? error.message : "Failed to stop session",
@@ -802,7 +842,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       };
 
       const local = normalizeSession({ ...payload, id: uid() });
-      const created = await writeEntity<Session>("sessions", "create", local.id, { ...payload });
+      const created = await serialWrite("sessions", () =>
+        writeEntity<Session>("sessions", "create", local.id, { ...payload })
+      );
       if (!created) {
         set({ sessions: [...get().sessions, local] });
         if (get().preferences?.gameModeEnabled) {
@@ -905,7 +947,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       if (!isRemoteId(id)) {
         // With a create already queued, writeEntity replaces it rather than
         // creating the row a second time.
-        const created = await writeEntity<Session>("sessions", "create", id, { ...patch });
+        const created = await serialWrite("sessions", () =>
+          writeEntity<Session>("sessions", "create", id, { ...patch })
+        );
         if (created) {
           const session = normalizeSession({
             ...created,
@@ -920,7 +964,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         return updated;
       }
 
-      const remote = await writeEntity<Session>("sessions", "update", id, { ...patch });
+      const remote = await serialWrite("sessions", () =>
+        writeEntity<Session>("sessions", "update", id, { ...patch })
+      );
       if (!remote) {
         const updated = normalizeSession({ ...existing, ...patch, id });
         set({ sessions: get().sessions.map((s) => (s.id === id ? updated : s)) });

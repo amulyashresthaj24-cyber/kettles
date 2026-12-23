@@ -12,6 +12,7 @@ import {
   selectInvoiceDraft,
   type InvoiceDraft,
 } from "@/lib/invoice";
+import { shouldAdvanceBilledThrough } from "@/lib/billed";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -81,7 +82,7 @@ function InvoicesContent() {
     const known = draft.lines.filter((line) => line.knownProject);
     const lines = known.filter((line) => {
       const current = projects.find((project) => project.id === line.projectId);
-      return !current?.billedThrough || current.billedThrough < line.billedThrough;
+      return shouldAdvanceBilledThrough(current?.billedThrough, line.billedThrough);
     });
     if (lines.length === 0) {
       notify({

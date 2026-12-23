@@ -4,6 +4,7 @@ import {
   canonicalLogoPath,
   formatEntityResponse,
   mergeEntityData,
+  normalizeBilledThrough,
   normalizeLogoPath,
   normalizeMoneyFields,
   publicErrorMessage,
@@ -173,5 +174,35 @@ describe("formatEntityResponse", () => {
     expect(row.urgency).toBe("high");
     expect(row.createdAt).toBe(Date.UTC(2026, 0, 1));
     expect(row.updatedAt).toBe(Date.UTC(2026, 0, 2));
+  });
+
+  it("repairs session bounds when the column and JSONB disagree", () => {
+    const started = Date.UTC(2026, 0, 1, 10);
+    const ended = started + 2 * 60 * 60 * 1000;
+    const row = formatEntityResponse({
+      id: FILE,
+      started_at: new Date(started).toISOString(),
+      ended_at: new Date(started + 30 * 60 * 1000).toISOString(),
+      duration_seconds: 7200,
+      data: { startedAt: started, endedAt: ended, durationSeconds: 7200 },
+    });
+    expect(row.startedAt).toBe(started);
+    expect(row.endedAt).toBe(ended);
+  });
+});
+
+describe("normalizeBilledThrough", () => {
+  it("accepts a real calendar day and clears blanks", () => {
+    expect(normalizeBilledThrough({ billedThrough: "2026-09-10" })).toEqual({
+      data: { billedThrough: "2026-09-10" },
+    });
+    expect(normalizeBilledThrough({ billedThrough: "" })).toEqual({
+      data: { billedThrough: null },
+    });
+  });
+
+  it("rejects garbage and impossible dates", () => {
+    expect(normalizeBilledThrough({ billedThrough: "zzzz-invalid" }).error).toBe("Invalid billedThrough");
+    expect(normalizeBilledThrough({ billedThrough: "2026-02-31" }).error).toBe("Invalid billedThrough");
   });
 });

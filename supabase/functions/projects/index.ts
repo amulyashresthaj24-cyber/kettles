@@ -5,6 +5,7 @@ import {
   validateUUID,
   validateRequired,
   sanitizeData,
+  normalizeBilledThrough,
   formatEntityResponse,
   normalizeMoneyFields,
   mergeEntityData,
@@ -105,10 +106,17 @@ serve(withCors(async (req) => {
             headers: jsonHeaders,
           });
         }
+        const billed = normalizeBilledThrough(logo.data);
+        if (billed.error) {
+          return new Response(JSON.stringify({ error: billed.error }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
 
         const insertData: any = {
           user_id: user.id,
-          data: mergeEntityData({}, logo.data),
+          data: mergeEntityData({}, billed.data),
         };
 
         if (body.clientId) {
@@ -187,9 +195,16 @@ serve(withCors(async (req) => {
             headers: jsonHeaders,
           });
         }
+        const billed = normalizeBilledThrough(logo.data);
+        if (billed.error) {
+          return new Response(JSON.stringify({ error: billed.error }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
 
         const previousLogo = canonicalLogoPath(currentData?.data?.logoPath, user.id);
-        const mergedData = mergeEntityData(currentData?.data, logo.data);
+        const mergedData = mergeEntityData(currentData?.data, billed.data);
         
         const updateData: any = { data: mergedData };
         
