@@ -4,7 +4,8 @@ import { useEffect, useRef } from "react";
 import { PANEL, SCENE, VERT } from "./shaders";
 
 /**
- * The kettle on the hero hob, drawn as a one-ink dot-matrix panel.
+ * The live kettle, drawn as a one-ink dot-matrix panel. `heat` runs from 0 cold
+ * to 1 at a full boil, and the kettle takes a moment to get there.
  *
  * `anchorRef` is an empty box the page lays out normally. The kettle's foot sits
  * on that box's bottom edge and scales to its width, so placement stays in CSS.
@@ -13,19 +14,29 @@ import { PANEL, SCENE, VERT } from "./shaders";
  */
 
 type Props = {
-  boiling: boolean;
+  heat: number;
   night: boolean;
   anchorRef: React.RefObject<HTMLDivElement>;
   copyRef: React.RefObject<HTMLDivElement>;
+  /**
+   * For a kettle that stays on screen for hours: half the frames, and a still
+   * image instead of drawing on the processor when there is no graphics card.
+   */
+  allDay?: boolean;
+  /** Hold still, as it does when the system asks for reduced motion. */
+  still?: boolean;
   className?: string;
 };
 
 /** Slow enough to read as a display, not a render. */
-const FRAME_MS = 1000 / 24;
+const FPS = 24;
+const ALL_DAY_FPS = 12;
 /** Dot size in CSS pixels. */
 const DOT_CSS = 3;
-/** Resting heat: the kettle is warm, never dead. */
-const WARM = 0.24;
+/** Reduced motion draws one frame, short of the rattling lid. */
+const CALM_MAX = 0.8;
+/** Frames the display takes to finish fading once nothing is moving. */
+const SETTLE_FRAMES = 10;
 /** World units the anchor's width covers, spout to handle side. */
 const WORLD_WIDTH = 3.2;
 /** Clear air between the steam and the copy above it, in CSS pixels. */
@@ -60,27 +71,29 @@ function parseRgb(color: string): [number, number, number] {
   return [(parts[0] ?? 0) / 255, (parts[1] ?? 0) / 255, (parts[2] ?? 0) / 255];
 }
 
-export function KettleDisplay({ boiling, night, anchorRef, copyRef, className = "" }: Props) {
+export function KettleDisplay({ heat: target, night, anchorRef, copyRef, allDay = false, still: held = false, className = "" }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ boiling, night });
+  const live = useRef({ target, night });
   const redraw = useRef<() => void>(() => {});
 
   useEffect(() => {
-    live.current = { boiling, night };
+    live.current = { target, night };
     redraw.current();
-  }, [boiling, night]);
+  }, [target, night]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const host = canvas?.parentElement;
     if (!canvas || !host) return;
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const frameMs = 1000 / (allDay ? ALL_DAY_FPS : FPS);
+    const calm = held || matchMedia("(prefers-reduced-motion: reduce)").matches;
     const gl = canvas.getContext("webgl2", {
       alpha: true,
       antialias: false,
       premultipliedAlpha: true,
       // A still frame is drawn once. Without this the browser may drop it.
       preserveDrawingBuffer: calm,
+      failIfMajorPerformanceCaveat: allDay,
     });
     if (!gl) return;
     const scene = link(gl, SCENE);
@@ -163,7 +176,7 @@ export function KettleDisplay({ boiling, night, anchorRef, copyRef, className = 
     const BASE_YAW = 0.30;
     const pointer = { x: -1e4, y: -1e4, gust: 0, yaw: BASE_YAW };
     let yaw = BASE_YAW;
-    let heat = calm ? (live.current.boiling ? 0.8 : WARM) : 0;
+    let heat = calm ? Math.min(CALM_MAX, live.current.target) : 0;
     let time = 8;
 
     const draw = () => {
@@ -206,22 +219,26 @@ export function KettleDisplay({ boiling, night, anchorRef, copyRef, className = 
     let raf = 0;
     let last = 0;
     let visible = true;
+    let still = 0;
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
       const dt = now - last;
-      if (dt < FRAME_MS - 2) return;
+      if (dt < frameMs - 2) return;
       last = now;
       const step = Math.min(dt, 100) / 1000;
-      const goal = live.current.boiling ? 1 : WARM;
+      const goal = live.current.target;
       heat += (goal - heat) * (1 - Math.exp(-step * (goal > heat ? 1.1 : 0.8)));
       yaw += (pointer.yaw - yaw) * (1 - Math.exp(-step * 3.2));
       pointer.gust *= Math.exp(-step * 1.8);
       time += step;
-      draw();
+      // A cold kettle nobody is touching has nothing to redraw.
+      const moving = goal > 0.01 || heat > 0.01 || Math.abs(pointer.yaw - yaw) > 0.002;
+      still = moving ? 0 : still + 1;
+      if (still <= SETTLE_FRAMES) draw();
     };
     const start = () => {
       if (calm || raf || !visible || document.hidden) return;
-      last = performance.now() - FRAME_MS;
+      last = performance.now() - frameMs;
       raf = requestAnimationFrame(tick);
     };
     const stop = () => {
@@ -243,8 +260,9 @@ export function KettleDisplay({ boiling, night, anchorRef, copyRef, className = 
     };
 
     redraw.current = () => {
+      still = 0;
       if (!calm) return;
-      heat = live.current.boiling ? 0.8 : WARM;
+      heat = Math.min(CALM_MAX, live.current.target);
       fresh = true;
       draw();
     };
@@ -254,6 +272,7 @@ export function KettleDisplay({ boiling, night, anchorRef, copyRef, className = 
     canvas.dataset.ready = "";
     const ro = new ResizeObserver(() => {
       resize();
+      still = 0;
       if (!raf) draw();
     });
     ro.observe(host);
@@ -292,7 +311,7 @@ export function KettleDisplay({ boiling, night, anchorRef, copyRef, className = 
       gl.deleteProgram(scene);
       gl.deleteProgram(panel);
     };
-  }, [anchorRef, copyRef]);
+  }, [anchorRef, copyRef, allDay, held]);
 
-  return <canvas ref={canvasRef} className={`k-kettle ${className}`} aria-hidden />;
+  return <canvas ref={canvasRef} className={`lcd-kettle ${className}`} aria-hidden />;
 }

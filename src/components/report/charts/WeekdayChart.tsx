@@ -12,7 +12,7 @@ import {
   Tooltip,
 } from "recharts";
 import type { TimeBucket } from "@/lib/report/data";
-import { TICK_STYLE, GRID_STROKE, CURSOR_FILL, hoursTick, DurationTooltip } from "./chart-theme";
+import { TICK_STYLE, GRID_STROKE, CURSOR_FILL, SEGMENTS, hoursTick, DurationTooltip } from "./chart-theme";
 
 interface WeekdayChartProps {
   data: TimeBucket[]; // 7 buckets, Monday-first
@@ -50,7 +50,7 @@ export function WeekdayChart({ data, height = 180 }: WeekdayChartProps) {
           {chartData.map((d) => (
             <Cell
               key={d.label}
-              fill="var(--accent)"
+              fill={analog ? SEGMENTS : "var(--accent)"}
               fillOpacity={d.isWeekend ? 0.35 : 1}
             />
           ))}

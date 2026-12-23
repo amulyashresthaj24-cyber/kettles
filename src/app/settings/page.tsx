@@ -20,7 +20,8 @@ import {
   type PhosphorIcon,
 } from "@/components/ui/icon";
 import { PetSprite } from "@/components/PetSprite";
-import { setAnalog, useAnalog } from "@/lib/use-analog";
+import { Digits } from "@/components/lcd/parts";
+import { setAnalog, setStill, useAnalog, useStill } from "@/lib/use-analog";
 import { toLocalDateString } from "@/lib/billed";
 import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
@@ -93,6 +94,7 @@ function mascotChoice(value: string | undefined): "kettle" | "female" {
 
 function SettingsContent() {
   const analog = useAnalog();
+  const still = useStill();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { notify } = useNotification();
@@ -699,7 +701,7 @@ function SettingsContent() {
                       </SettingsGroup>
                     )}
                     <SettingsGroup
-                      footer="One color, like a timer screen. Works with light and dark."
+                      footer="One color, like a kitchen timer. The kettle heats up as you work. Works with light and dark."
                       footerId="analog-help"
                     >
                       <SwitchRow
@@ -710,6 +712,14 @@ function SettingsContent() {
                         checked={analog}
                         onChange={(value) => setAnalog(value)}
                       />
+                      {analog && (
+                        <SwitchRow
+                          id="analog-still"
+                          label="Hold the kettle still"
+                          checked={still}
+                          onChange={(value) => setStill(value)}
+                        />
+                      )}
                     </SettingsGroup>
                     <SettingsGroup>
                       <SegmentedRow
@@ -722,25 +732,12 @@ function SettingsContent() {
                         onChange={(value) => handleThemeChange(value === "light" ? "light" : "dark")}
                       />
                     </SettingsGroup>
-                    <figure
-                      aria-label="Analog timer preview"
-                      data-analog-preview
-                      className="flex min-h-[132px] flex-col justify-between gap-3 overflow-visible rounded-lg border border-[var(--lcd-preview-border)] bg-[var(--lcd-screen)] p-4 font-mono text-[var(--lcd-ink)]"
-                    >
-                      <figcaption className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="flex items-center gap-1.5">
-                          <span
-                            aria-hidden
-                            className="h-4 w-4 bg-current"
-                            style={{ mask: "url(/images/kettlesicon-ink.svg) center / contain no-repeat" }}
-                          />
-                          Analog preview
-                        </span>
-                        <span>{currentTheme === "dark" ? "Night" : "Day"}</span>
+                    <figure aria-label="Analog display preview" data-analog-preview className="lcd-preview">
+                      <span aria-hidden className="lcd-preview-kettle" />
+                      <figcaption>
+                        <span>{analog ? "Analog is on" : "Preview"}, {currentTheme === "dark" ? "Night" : "Day"}</span>
+                        <Digits value="00:08:42" />
                       </figcaption>
-                      <span aria-hidden className="border-t border-current pt-2 text-[28px] font-medium leading-none tabular-nums sm:text-[30px]">
-                        00:08:42
-                      </span>
                     </figure>
                   </div>
                 )}

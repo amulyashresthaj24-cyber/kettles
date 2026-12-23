@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatHMS, formatMinSec } from "@/lib/format";
+import { WARM } from "@/lib/kettle-heat";
 import { Pause, Play } from "@/components/marketing/icons";
-import { KettleDisplay } from "@/components/marketing/kettle/KettleDisplay";
-import { Cat, Digits } from "@/components/marketing/pieces";
+import { KettleDisplay } from "@/components/lcd/KettleDisplay";
+import { Cat, Digits } from "@/components/lcd/parts";
 import { useDisplay } from "@/components/marketing/use-display";
 import { VISIT_TASKS, useVisit, useVisitSeconds } from "@/components/marketing/visit-session";
 
@@ -19,7 +20,7 @@ export function Hero() {
     <section className="k-hero" id="top">
       <div className="k-stage">
         <KettleDisplay
-          boiling={visit.status === "running"}
+          heat={visit.status === "running" ? 1 : WARM}
           night={display === "night"}
           anchorRef={anchor}
           copyRef={copy}

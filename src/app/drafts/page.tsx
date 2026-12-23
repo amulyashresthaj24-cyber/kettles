@@ -6,6 +6,7 @@ import { Archive, Clock } from "@/components/ui/icon";
 import { AuthGuard } from "@/components/AuthGuard";
 import { PageLayout, PageHeader, PageContent } from "@/components/layout";
 import { Button } from "@/components/ui/button";
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 import { SkeletonRows } from "@/components/ui/skeleton";
@@ -70,7 +71,7 @@ function DraftsContent() {
 
         {drafts.length === 0 ? (
           <EmptyState
-            icon={<Archive size={20} />}
+            icon={<AnalogSpot kind="sessions"><Archive size={20} /></AnalogSpot>}
             title="No drafts waiting"
             description="Saved drafts and unclassified AI time show up here until you confirm or discard them."
             action={{ label: "Open timer", onClick: () => router.push("/timer") }}

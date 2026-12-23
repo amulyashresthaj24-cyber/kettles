@@ -4,6 +4,8 @@ import { ArrowRight } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { formatDuration, formatHMS } from "@/lib/format";
 import { panelClass } from "@/components/ui/system";
+import { SessionReceipt } from "@/components/lcd/SessionReceipt";
+import { useAnalog } from "@/lib/use-analog";
 
 interface TaskFinishedStateProps {
   taskName: string;
@@ -36,11 +38,40 @@ export function TaskFinishedState({
   onViewWorkLog,
   onBackToDashboard,
 }: TaskFinishedStateProps) {
+  const analog = useAnalog();
   const projectClient = [projectName, clientName].filter(Boolean).join(" / ") || "No project";
   const headline = isCompleted ? "Task completed" : "Session logged";
   const subline = isCompleted
     ? (projectName ? `${taskName} is done for ${projectName}. Nice work.` : `${taskName} is done. Nice work.`)
     : (projectName ? `Progress logged on ${taskName} for ${projectName}.` : `Progress logged on ${taskName}.`);
+
+  if (analog) {
+    return (
+      <SessionReceipt
+        headline={headline}
+        task={taskName}
+        project={projectClient}
+        rows={[
+          ["This session", formatHMS(sessionDurationSeconds)],
+          ["Sessions", String(sessionCount)],
+          ...(notesCount > 0 ? [["Notes", String(notesCount)] as [string, string]] : []),
+          ...(projectProgressLabel ? [["Project", projectProgressLabel] as [string, string]] : []),
+        ]}
+        total={formatDuration(totalLoggedSeconds)}
+        remark={reflection}
+      >
+        <Button variant="primary" size="lg" onClick={onStartAnother}>
+          Start another session
+        </Button>
+        <Button variant="secondary" size="lg" onClick={onViewWorkLog}>
+          View work log
+        </Button>
+        <Button variant="ghost" size="lg" onClick={onBackToDashboard}>
+          Back to dashboard
+        </Button>
+      </SessionReceipt>
+    );
+  }
 
   return (
     <section

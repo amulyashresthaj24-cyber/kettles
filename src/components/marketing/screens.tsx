@@ -1,6 +1,6 @@
 import { buildInvoiceLedger, formatInvoiceText } from "@/lib/invoice";
 import type { Client, Project, Session } from "@/lib/types";
-import { Cat, Digits } from "@/components/marketing/pieces";
+import { Cat, Digits } from "@/components/lcd/parts";
 
 /**
  * The app, drawn in its Analog display. Every screen shows one made-up week for

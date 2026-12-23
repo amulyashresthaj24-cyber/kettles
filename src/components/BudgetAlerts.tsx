@@ -47,8 +47,9 @@ export function BudgetAlerts() {
           <Link
             key={project.id}
             href={`/projects/view?id=${project.id}`}
+            data-over={over ? "" : undefined}
             className={cn(
-              "flex items-center justify-between gap-3 rounded-xl px-4 py-3 transition-colors",
+              "lcd-alert flex items-center justify-between gap-3 rounded-xl px-4 py-3 transition-colors",
               "border",
               over
                 ? "border-error-border bg-error-subtle hover:bg-error-subtle/80"

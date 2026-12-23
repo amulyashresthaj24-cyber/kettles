@@ -375,11 +375,32 @@ live session is running or paused. Adding a chip means adding a case in
 
 ### Analog display
 
-The overlay reads the main window’s device-local Analog and Light/Dark settings at startup and listens for changes between windows. Panels draw on the shared LCD palette. The area around the pet stays transparent. Sync problems use a hollow square for offline and a diamond for blocked writes.
+The overlay reads the main window's device-local Analog and Light/Dark settings at startup and listens for changes between windows. It shares the app's palette, digits and pixel font.
+
+**In Analog the pet asks for as little attention as it can.** At rest it is a cat 48px wide with the time under it. There is no card, title, trail or Clock/AI switch, and it never moves to the middle of the screen.
+
+| State | What shows |
+| --- | --- |
+| Nothing running | The cat only |
+| Running, paused | The cat on a chip with the time and a thin line for the plan. Paused adds a pause mark |
+| Pointing at the chip | Pause, Finish and Hide take the place of the digits. The chip keeps its size |
+| Tucked away | Ears and eyes over a ledge. A click brings it back. Remembered in `flowmate-pet-tucked` |
+| Time is up | The chip opens with the task and the extend choices. The one time it takes room |
+| Finished, not logged | The chip says **Log it**, which opens the app |
+
+Rules that are easy to break:
+
+- **Tucked away means quiet.** Chat lines without actions are dropped. A message with something to answer brings the pet up and it tucks itself away again afterwards, so a budgeted message is never spent unseen.
+- Start, resume and finish are not announced. The clock shows them.
+- It looks at the cursor only within 200px.
+- Every mascot is drawn small: the cat at a quarter size, the others at half their normal scale.
+- Sync problems use a hollow square for offline and a diamond for blocked writes. An agent at work is a small checked mark.
+
+`PetSignal.progress` (elapsed over planned) drives the thin line. It travels through `pet.rs`, so a new desktop build is needed for it to appear.
 
 Analog defaults to a tuxedo pixel cat drawn on the stock v2 grid. Settings → Mascot & Pet → Analog mascot can switch back to the usual mascot. The cat keeps dark fur, pale crescent eyes and a one-pixel outline in both LCD palettes. It has 16 cursor directions, mirrored drag poses, a raised-paw wave, and a five-frame jump. Rebuild its two binary layers with `python scripts/pet/draw-analog-cat.py` (Pillow).
 
-Each stock sheet has a matching binary ink mask. The source alpha backs the figure in the screen color. Both layers follow the existing frame offsets, including all 16 stock cursor poses. A custom upload uses the same threshold conversion in memory and retains its v1 geometry. Settings previews and timer celebrations use the same artwork.
+Each stock sheet has a matching binary ink mask. The source alpha backs the figure in the screen color. Both layers follow the existing frame offsets, including all 16 stock cursor poses. A custom upload uses the same threshold conversion in memory and retains its v1 geometry.
 
 ## Recipes
 

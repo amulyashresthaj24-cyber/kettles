@@ -8,10 +8,6 @@
    Nothing here is a grey, a gradient or a shadow. Texture comes from dots.
    ========================================================================== */
 
-:root {
-  --lcd-pale: #d3dce1;
-  --lcd-deep: #0b1b2c;
-}
 .kettles {
   --screen: var(--lcd-pale);
   --ink: var(--lcd-deep);
@@ -152,13 +148,6 @@
 .k-check { background: repeating-conic-gradient(var(--ink) 0 25%, transparent 0 50%) 0 0 / 6px 6px; }
 .k-hatch { background: var(--ink); -webkit-mask: var(--hatch) 0 0 / 8px 8px; mask: var(--hatch) 0 0 / 8px 8px; }
 
-/* --- Digits --------------------------------------------------------------- */
-.k-digits { display: inline-flex; font-family: var(--pixel); font-weight: 500; line-height: 0.8; }
-.k-digits > [data-cell] { position: relative; width: 0.722em; }
-.k-digits > [data-cell][data-sep] { width: 0.342em; }
-.k-digits i { position: absolute; left: 0; top: 0; font-style: normal; color: var(--ink-ghost); }
-.k-digits b { position: relative; font-weight: 500; }
-
 /* --- Nav ------------------------------------------------------------------ */
 .k-nav { position: sticky; top: 0; z-index: 50; }
 .k-nav[data-solid] { background: var(--screen); box-shadow: 0 2px 0 var(--ink); }
@@ -188,12 +177,12 @@
 /* --- Hero ----------------------------------------------------------------- */
 .k-hero { display: flex; flex-direction: column; min-height: min(100svh, 1040px); margin-top: -72px; }
 .k-stage { position: relative; flex: 1; display: grid; padding-top: 72px; }
-.k-kettle { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--ink); pointer-events: none; }
+.lcd-kettle { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--ink); pointer-events: none; }
 .k-stage-grid { position: relative; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 540px); align-items: center; }
 .k-stage-copy { display: grid; justify-items: start; gap: 28px; padding-block: 40px 56px; }
 .k-anchor { align-self: end; width: 100%; height: clamp(300px, 36vw, 480px); }
 /* A still of the same kettle, until the canvas has drawn or when it cannot. */
-.k-stage:has(.k-kettle:not([data-ready])) .k-anchor::before {
+.k-stage:has(.lcd-kettle:not([data-ready])) .k-anchor::before {
   content: "";
   position: absolute;
   bottom: 0;
@@ -209,7 +198,7 @@
 
 .k-hob { position: relative; }
 .k-hob-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 24px 48px; padding-block: 24px; min-height: 196px; }
-.k-hob .k-digits { font-size: calc(var(--dot) * 3); }
+.k-hob .lcd-digits { font-size: calc(var(--dot) * 3); }
 .k-hob-act { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
 .k-hob-now { font-size: 22px; font-weight: 700; line-height: 1.25; }
 .k-pick { display: grid; gap: 2px; justify-items: start; margin-top: 8px; }
@@ -226,12 +215,12 @@
   .k-stage-grid { grid-template-columns: minmax(0, 1fr); }
   .k-stage-copy { padding-block: 32px 0; gap: 22px; }
   .k-anchor { justify-self: center; width: min(100%, 420px); height: min(82vw, 360px); }
-  .k-stage:has(.k-kettle:not([data-ready])) .k-anchor::before { width: min(100%, 420px); margin-left: 0; }
+  .k-stage:has(.lcd-kettle:not([data-ready])) .k-anchor::before { width: min(100%, 420px); margin-left: 0; }
   .k-hob-row { grid-template-columns: minmax(0, 1fr); justify-items: start; min-height: 0; }
   .k-hob-act { justify-content: flex-start; }
 }
 @media (max-width: 480px) {
-  .k-hob .k-digits { font-size: calc(var(--dot) * 2.3333); }
+  .k-hob .lcd-digits { font-size: calc(var(--dot) * 2.3333); }
 }
 
 /* --- Cost: a year of working days ----------------------------------------- */
@@ -304,50 +293,29 @@
 .k-answers button[aria-pressed="true"] span { color: inherit; }
 @media (max-width: 520px) { .k-answers { grid-template-columns: minmax(0, 1fr); } }
 
-/* --- Cat ------------------------------------------------------------------
-   Same sheet as the desktop overlay: a silhouette and an ink mask. The cat keeps
-   dark fur in both displays, so its two colours are fixed. */
-.k-cat { position: relative; display: block; width: calc(192px * var(--s)); height: calc(208px * var(--s)); image-rendering: pixelated; }
-.k-cat::before, .k-cat::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--lcd-pale);
-  -webkit-mask: url("/pet/assets/analog-cat.png") 0 calc(var(--row) * -208px * var(--s)) / calc(1536px * var(--s)) auto no-repeat;
-  mask: url("/pet/assets/analog-cat.png") 0 calc(var(--row) * -208px * var(--s)) / calc(1536px * var(--s)) auto no-repeat;
-  animation: k-cat calc(var(--frames) * var(--beat, 240ms)) steps(var(--frames)) infinite;
-}
-.k-cat::after { background: var(--lcd-deep); -webkit-mask-image: url("/pet/assets/analog-cat-ink.png"); mask-image: url("/pet/assets/analog-cat-ink.png"); }
-@keyframes k-cat {
-  to {
-    -webkit-mask-position: calc(var(--frames) * -192px * var(--s)) calc(var(--row) * -208px * var(--s));
-    mask-position: calc(var(--frames) * -192px * var(--s)) calc(var(--row) * -208px * var(--s));
-  }
-}
-
 /* The overlay that follows a running session down the page. */
 .k-dock { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: grid; justify-items: end; animation: k-dock 320ms steps(6) both; }
 .k-dock > div { display: grid; justify-items: end; translate: var(--dx, 0) var(--dy, 0); cursor: grab; touch-action: none; user-select: none; }
 .k-dock > div:active { cursor: grabbing; }
-.k-dock .k-cat { margin: 0 12px -10px 0; z-index: 1; }
+.k-dock .lcd-cat { margin: 0 12px -10px 0; z-index: 1; }
 .k-dock-body { display: flex; align-items: center; gap: 14px; padding: 12px 12px 12px 18px; }
 .k-dock-body p { max-width: 180px; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
-.k-dock .k-digits { font-size: var(--dot); margin-top: 6px; }
+.k-dock .lcd-digits { font-size: var(--dot); margin-top: 6px; }
 .k-dock button { display: grid; place-items: center; width: 40px; height: 40px; background: var(--ink); color: var(--screen); }
 @keyframes k-dock { from { transform: translateY(calc(100% + 24px)); } }
 @media (max-width: 600px) {
   .k-dock { right: 12px; bottom: 12px; }
-  .k-dock .k-cat { --s: 0.3333 !important; margin: 0 8px -7px 0; }
+  .k-dock .lcd-cat { --s: 0.3333 !important; margin: 0 8px -7px 0; }
   .k-dock-body { gap: 10px; padding: 8px 8px 8px 14px; }
   .k-dock-body p { display: none; }
-  .k-dock .k-digits { margin-top: 0; }
+  .k-dock .lcd-digits { margin-top: 0; }
 }
 
 /* --- Desktop scene -------------------------------------------------------- */
 .k-window { position: relative; margin-top: 132px; }
-.k-window .k-cat { position: absolute; right: 44px; bottom: 100%; margin-bottom: -12px; z-index: 1; }
+.k-window .lcd-cat { position: absolute; right: 44px; bottom: 100%; margin-bottom: -12px; z-index: 1; }
 .k-window-tag { position: absolute; right: 200px; bottom: calc(100% + 26px); padding: 10px 16px 14px; }
-.k-window-tag .k-digits { font-size: var(--dot); }
+.k-window-tag .lcd-digits { font-size: var(--dot); }
 .k-canvas { display: grid; grid-template-columns: minmax(0, 1fr) 352px 56px; gap: 20px; padding: 24px 20px; }
 .k-canvas > div { display: grid; align-content: start; gap: 10px; }
 .k-canvas i { display: block; }
@@ -364,7 +332,7 @@
 @media (max-width: 600px) {
   .k-canvas { grid-template-columns: minmax(0, 1fr); padding: 16px; }
   .k-canvas > div:not(.k-poster) { display: none; }
-  .k-window .k-cat { right: 12px; }
+  .k-window .lcd-cat { right: 12px; }
   .k-window-tag { right: auto; left: 0; }
 }
 
@@ -409,7 +377,7 @@
 /* --- Footer --------------------------------------------------------------- */
 .k-foot { position: relative; margin-top: 176px; border-top: 2px solid var(--ink); }
 .k-foot > .k-wrap { position: relative; }
-.k-foot .k-cat { position: absolute; right: var(--gutter); bottom: 100%; margin-bottom: -10px; }
+.k-foot .lcd-cat { position: absolute; right: var(--gutter); bottom: 100%; margin-bottom: -10px; }
 .k-foot-row { display: grid; gap: 40px; padding-block: 48px 40px; }
 .k-foot-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 28px; }
 .k-foot-cols h2 { margin-bottom: 8px; font-size: 15px; font-weight: 600; color: var(--ink-soft); }
@@ -449,6 +417,6 @@
 .k-legal-body a:hover { background: var(--ink); color: var(--screen); }
 
 @media (prefers-reduced-motion: reduce) {
-  .k-wipe, .k-print, .k-dock, .k-cat::before, .k-cat::after { animation: none; }
+  .k-wipe, .k-print, .k-dock, .lcd-cat::before, .lcd-cat::after { animation: none; }
   .k-step h3, .k-step p { transition: none; }
 }

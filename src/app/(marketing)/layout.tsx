@@ -5,9 +5,9 @@ import localFont from "next/font/local";
 
 /* Geist Pixel Square, checked in rather than imported from `geist/font/pixel`:
    that module declares five faces and would preload all of them.
-   License: src/app/fonts/OFL-geist-pixel.txt. */
+   License: public/pet/fonts/OFL-geist-pixel.txt. */
 const geistPixel = localFont({
-  src: "../fonts/geist-pixel-square.woff2",
+  src: "../../../public/pet/fonts/geist-pixel-square.woff2",
   weight: "500",
   variable: "--font-geist-pixel",
   display: "swap",

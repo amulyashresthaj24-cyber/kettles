@@ -36,7 +36,7 @@
 | `src/lib/browser-activity.ts`, `app-usage.ts` | Per-app and per-site activity during a session. Stays on the PC, never billed, exported or shared |
 | `src/lib/marketing-offer.ts` | Facts for the features and pricing pages. Free during beta — do not add a Kettles price |
 | `src/components/marketing/landing.css` | Marketing site design system: one ink on one screen, from the Analog palette. No second colour, gradients or shadows |
-| `src/components/marketing/kettle/` | The hero kettle. WebGL2, no dependencies; falls back to `public/images/marketing/kettle-still.png` |
+| `src/components/lcd/` | Analog's own screens (timer stage, home, sidebar cat, receipt) and the parts it shares with the marketing site: the live WebGL2 kettle, digits, cat. The kettle falls back to `public/images/marketing/kettle-still.png` |
 | `src/lib/visit-draft.ts` | The landing page's own session, printed with the app's `formatInvoiceText`. Nothing is stored or sent |
 | `src/lib/rpg/` | Game Mode progression, rewards, catalog and wardrobe logic. Keep the catalog in sync with `supabase/functions/_shared/character-catalog.ts` (`catalog-sync.test.ts` checks it) |
 | `src/lib/store/slices/character.ts` | Game Mode state. Does nothing unless `preferences.gameModeEnabled`; a failed reward must never block a task or timer action |
@@ -52,6 +52,10 @@
 | `src/components/Sidebar.tsx` | Main nav — renders `nav-items.ts` groups |
 | `src/components/ui/system.ts` | Shared class recipes (`panelClass()`, `ui.*`). See `Docs/ui-system.md` |
 | `src/app/globals.css` | CSS design tokens (`--accent`, `--text-*`, `--surface-*`, `--border-*`) |
+| `src/app/analog.css` | All of Analog mode. Loaded after `globals.css`; `lcd-` classes do nothing when it is off. See `Docs/NOKIA/DESIGN.md` |
+| `src/lib/lcd.ts`, `kettle-heat.ts` | What Analog draws: the day strip, the week, how hot the kettle is. Pure modules |
+| `src/lib/first-paint.ts` | Inline script that applies theme and Analog before the first paint |
+| `scripts/analog/bake.mjs` | Renders Analog's one-bit art to `public/images/analog/` (needs Chrome) |
 | `src-tauri/src/lib.rs` | Tauri commands, tray, windows, idle poll |
 | `src-tauri/src/agent_bridge.rs` | Loopback agent presence server (`127.0.0.1:41999`–`42010`) |
 | `src-tauri/src/pet.rs` | Pet overlay window |

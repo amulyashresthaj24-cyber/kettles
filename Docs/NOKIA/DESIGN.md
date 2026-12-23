@@ -1,16 +1,16 @@
 # Kettles Analog mode — design spec
 
-> **Status:** built (2026-12-03).
+> **Status:** built (2026-12-03), redesigned 2026-12-22. The first version is in `_archive/analog-v1/` and git `885829d`.
 > **What it is:** an opt-in display mode. The whole app draws in one ink color on one screen color, like a single-color LCD.
 > **Read first:** [`Docs/design.md`](../design.md). This doc only lists what Analog changes. Everything not mentioned here keeps the normal rules.
 > **Shared Day/Night endpoints:** [LCD palette](../../public/pet/globals.css), imported by the application and the desktop pet.
-> **Token source:** [`src/app/globals.css`](../../src/app/globals.css). No hex values in components, same as always.
+> **Styles:** [`src/app/analog.css`](../../src/app/analog.css) holds all of it. No hex values in components, same as always.
 
 ---
 
 ## 1. The idea
 
-One ink on one screen, like the display on an oven timer or a kitchen scale. Everything you see is the ink color at some strength, on the screen color. It feels calm because there is only one color, not because things are faded.
+The app as one appliance on the kitchen counter. One ink on one screen, like an oven timer or a kitchen scale, and a kettle that shows how the session is going.
 
 **Rules**
 
@@ -18,10 +18,12 @@ One ink on one screen, like the display on an oven timer or a kitchen scale. Eve
 2. **Two values.** The mode is defined by `screen` and `ink`. Every other color is ink mixed into screen.
 3. **Night is a swap.** In dark mode, ink becomes the screen and the screen becomes the ink.
 4. **Selection is inverse video.** Selected or primary things are an ink block with screen-colored text.
-5. **Flat.** No gradients, no shadows, no glass blur, no see-through layers.
-6. **Square.** Corners are 0. Dots and pills become 2px-rounded "pixels".
-7. **Numbers look like a display.** Geist Mono with tabular figures.
-8. **Never color alone.** Meaning comes from labels, icons, patterns and inversion, since there is only one color.
+5. **One dark slab per screen: the hob** (`.lcd-hob`). Whatever is live sits on it. It stays dark at Night, because a pale slab that size lights the room.
+6. **The kettle is an instrument.** Cold with nothing running, warmer as the plan is used, a rattling lid in the last fifth, a full boil when the plan is up. Never heat it for decoration.
+7. **Time is drawn.** The day is a strip of ten-minute segments. The unlit ones matter most.
+8. **On the grid.** Lines are 2px, corners are notched, pixel type is set in whole multiples of its grid.
+9. **Never color alone.** Meaning comes from labels, icons, patterns and inversion.
+10. **Quiet companions.** The cat is small, holds still, and tucks away with one click.
 
 ---
 
@@ -43,12 +45,15 @@ Analog is a **modifier, not a third theme**. Light/dark stays as it is, and Anal
 | Attribute | `<html data-analog>` | Present = on. Removed = off. Set beside `data-theme`. |
 | Storage | `localStorage["flowmate-analog"] = "on"` | Per device, like `flowmate-theme`. Not synced in preferences. |
 | Sync | `flowmate-theme-changed` event | Reuse the existing event so open views update together. |
-| Apply | [`AppShell.tsx:66-69`](../../src/components/AppShell.tsx) | Read the flag next to the theme, set or remove `dataset.analog`. |
+| First paint | [`first-paint.ts`](../../src/lib/first-paint.ts) | An inline script sets `data-theme` and `data-analog` before anything is drawn. |
+| Apply | [`AppShell.tsx`](../../src/components/AppShell.tsx) | Keeps both attributes in step after that. |
+| Hold still | `localStorage["flowmate-analog-still"] = "on"` | Settings → Display. The kettle draws one frame, as it does for `prefers-reduced-motion`. |
+| Sidebar cat | `localStorage["flowmate-analog-cat-tucked"] = "on"` | Tucked away, all but the ears and eyes. |
 | Control | Settings → Display ([`settings/page.tsx`](../../src/app/settings/page.tsx)) | The first row is the Analog switch. Appearance is a Light/Dark control under it, and a sample timer sits below those two choices. |
 
 **Settings copy**
 - Label: `Analog display`
-- Help: `One color, like a timer screen. Works with light and dark.`
+- Help: `One color, like a kitchen timer. The kettle heats up as you work. Works with light and dark.`
 
 ---
 
@@ -69,8 +74,7 @@ All values are `color-mix(in srgb, var(--lcd-ink) N%, var(--lcd-screen))`, writt
 
 | Token | Analog value | Day | Night |
 |---|---|---|---|
-| `--base`, `--canvas`, `--surface-raised`, `--surface-glass` | screen | `#D3DCE1` | `#0B1B2C` |
-| `--surface` | ink 4% | `#CBD4DA` | `#132333` |
+| `--base`, `--canvas`, `--surface`, `--surface-raised`, `--surface-glass` | screen | `#D3DCE1` | `#0B1B2C` |
 | `--surface-mid` (hover, active rows) | ink 8% | `#C3CDD3` | `#1B2A3A` |
 | `--border-subtle` (decorative lines) | ink 20% | `#ABB5BD` | `#334250` |
 | `--border` (control edges) | ink 52% | `#6B7883` | `#737F8A` |
@@ -85,74 +89,14 @@ All values are `color-mix(in srgb, var(--lcd-ink) N%, var(--lcd-screen))`, writt
 | `--success`, `--warning`, `--error`, `--info` | ink | `#0B1B2C` | `#D3DCE1` |
 | `--card-gradient-start/mid/end` | screen (no gradient) | `#D3DCE1` | `#0B1B2C` |
 | `--elevation-1` | `none` | | |
-| `--elevation-2/3/4` | `0 0 0 1px var(--border)` (hard outline, no shadow) | | |
-| `--lcd-ghost` (new, unlit segments) | ink 7% | `#C5CED4` | `#192939` |
+| `--elevation-2/3/4` | `0 0 0 2px` ink (hard outline, no shadow) | | |
+| `--lcd-ghost` (unlit segments) | ink 9% | | |
 
-The `*-subtle` and `*-border` status tokens are already `color-mix`es of `--success` and the others in `:root`. They recompute on their own once the base status colors become ink.
+The mixes are declared twice, on `[data-analog]` and on `.lcd-hob`, because a custom property is resolved where it is declared. Anything placed on the hob then follows the hob's own pair with no extra styling.
 
-### 3.3 CSS
+### 3.3 Fields
 
-The implementation sits **after** the `[data-theme="dark"]` block in `globals.css`. Both blocks have the same specificity, so order decides. Night uses the two-attribute selector so it wins over Day.
-
-```css
-[data-analog] {
-  --lcd-screen: #D3DCE1;
-  --lcd-ink: #0B1B2C;
-}
-[data-theme="dark"][data-analog] {
-  --lcd-screen: #0B1B2C;
-  --lcd-ink: #D3DCE1;
-}
-
-[data-analog] {
-  --base: var(--lcd-screen);
-  --canvas: var(--lcd-screen);
-  --surface: color-mix(in srgb, var(--lcd-ink) 4%, var(--lcd-screen));
-  --surface-raised: var(--lcd-screen);
-  --surface-mid: color-mix(in srgb, var(--lcd-ink) 8%, var(--lcd-screen));
-  --surface-glass: var(--lcd-screen);
-
-  --border: color-mix(in srgb, var(--lcd-ink) 52%, var(--lcd-screen));
-  --border-subtle: color-mix(in srgb, var(--lcd-ink) 20%, var(--lcd-screen));
-
-  --text-primary: var(--lcd-ink);
-  --text-secondary: color-mix(in srgb, var(--lcd-ink) 88%, var(--lcd-screen));
-  --text-muted: color-mix(in srgb, var(--lcd-ink) 76%, var(--lcd-screen));
-  --text-faint: color-mix(in srgb, var(--lcd-ink) 70%, var(--lcd-screen));
-
-  --accent: var(--lcd-ink);
-  --accent-hover: color-mix(in srgb, var(--lcd-ink) 88%, var(--lcd-screen));
-  --accent-dim: color-mix(in srgb, var(--lcd-ink) 12%, var(--lcd-screen));
-  --on-accent: var(--lcd-screen);
-  --focus-ring-color: var(--lcd-ink);
-
-  --card-gradient-start: var(--lcd-screen);
-  --card-gradient-mid: var(--lcd-screen);
-  --card-gradient-end: var(--lcd-screen);
-
-  --success: var(--lcd-ink);
-  --warning: var(--lcd-ink);
-  --error: var(--lcd-ink);
-  --info: var(--lcd-ink);
-
-  --elevation-1: none;
-  --elevation-2: 0 0 0 1px var(--border);
-  --elevation-3: 0 0 0 1px var(--border);
-  --elevation-4: 0 0 0 1px var(--border);
-
-  --radius-xs: 0px;
-  --radius-sm: 0px;
-  --radius-control: 0px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-xl: 0px;
-  --radius-full: 2px;
-
-  --lcd-ghost: color-mix(in srgb, var(--lcd-ink) 7%, var(--lcd-screen));
-}
-```
-
-`--on-accent` and the `--radius-*` tokens also have defaults in `:root` that preserve the normal themes.
+A field's fill is only 1.2:1 against the screen, so it is not an edge. Every input, select and textarea is drawn with a 2px `--border` line.
 
 ### 3.4 Contrast (WCAG 2.1, measured)
 
@@ -171,34 +115,26 @@ Ratios above use browser-sampled 8-bit sRGB values. All four text tokens pass AA
 
 ## 4. Shape
 
-**Radius.** [`tailwind.config.ts:66-76`](../../tailwind.config.ts) reads the radius scale from CSS variables. The normal themes use the existing sizes.
-
-```ts
-borderRadius: {
-  xs: "var(--radius-xs)",          // :root 4px
-  sm: "var(--radius-sm)",          // :root 6px
-  control: "var(--radius-control)",// :root 8px
-  md: "var(--radius-md)",          // :root 12px
-  lg: "var(--radius-lg)",          // :root 16px
-  xl: "var(--radius-xl)",          // :root 20px
-  full: "var(--radius-full)",      // :root 9999px
-},
-```
-
-Normal mode looks exactly the same. Analog sets them to 0, with `full` at 2px, so status dots and pills read as square pixels. Arbitrary radii (`rounded-[…]`), Tailwind defaults outside this list (`rounded`, `rounded-2xl`, `rounded-3xl`) and Recharts bar radii skip the variables. Grep for them and move them to the named scale.
-
-**Outlines, not fills.** Normal mode separates layers by tonal shift ([`design.md` §5](../design.md)). Analog has almost no tonal range, so boxes are **drawn with lines**: cards, panels, kanban columns and inputs get a 1px `--border-subtle` outline (controls use `--border`). Many already have `border border-border-subtle`. Add it where a card relies on the background alone.
-
-**Shadows.** The elevation tokens become a hard 1px outline (section 3.2). Some components use Tailwind `shadow-sm` through `shadow-2xl` directly (about 16 uses in 10 files) and skip the tokens. Move them to `shadow-elevation-*`.
+- **Corners are notched** with `corner-shape: notch`, set once for everything inside `[data-analog]`. Borders, backgrounds and focus rings follow it. Browsers without it round the same corners by 2–4px.
+- **Radius** is the notch size: 2px for controls, 4px for panels, through the `--radius-*` variables that `tailwind.config.ts` reads.
+- **Lines are 2px.** Panels use `--border-subtle`, controls `--border`, the shell ink.
+- **No panel inside a panel.** The sidebar and the page share one screen with one line between them.
+- **A dimmed page is dithered.** Overlays switch off every other pixel. No blur, no transparency.
 
 ---
 
 ## 5. Type
 
-- **UI text stays Urbanist.** Monospace everywhere would run wider and crowd the kanban cards, tables and the 204px sidebar.
-- **Numbers use Geist Mono + `tabular-nums`:** the timer, durations, totals, money, and dates in tables. The timer already does this ([`timer/page.tsx:837-857`](../../src/app/timer/page.tsx)).
-- **No new font in v1.** Optional later: a 7-segment display face for the timer hero only. It must be OFL-licensed, self-hosted, and meet the same contrast.
-- **Ghost segments.** On the timer hero only, draw `88:88:88` in `--lcd-ghost` behind the live digits, `aria-hidden`, same font and size. It looks like the unlit segments of a real display. Don't use it on small numbers, where it just reads as noise.
+| Role | Face | Size |
+|---|---|---|
+| Page titles, headline figures, digits | Geist Pixel Square | Multiples of `--dot` (26.3158px): 1, 1.3333 on phones, 2, 3, 5 |
+| Interface text | Urbanist | As in the normal theme, 12px at the smallest |
+| Figures in tables, durations, money | Geist Mono, tabular | As in the normal theme |
+
+- One font pixel is one screen pixel at `--dot`. Any other size blurs it.
+- Nothing you read at length is set in the pixel face, and never below 26px.
+- Its digits are proportional, so clocks use `Digits`: fixed cells with the unlit 8 behind each one.
+- The font file lives in `public/pet/fonts/`, because the pet, the app and the marketing site all use it.
 
 ---
 
@@ -214,13 +150,18 @@ Normal mode looks exactly the same. Analog sets them to 0, with `full` at 2px, s
 | Status badge | status hue | ink outline + label; error badges are inverse |
 | Toast | tone color | all ink; tone shown by its icon and title |
 | Destructive button | red | outlined ink + explicit label ("Delete project") |
-| Timer overtime ([`timer/page.tsx:844`](../../src/app/timer/page.tsx), now `var(--error)`) | red digits | inverse block behind the digits + an "Over" label |
+| Running timer | ring in a panel | [`AnalogTimer`](../../src/components/lcd/AnalogTimer.tsx): kettle on the hob, a 60-block ruler, digits, when it ends |
+| Timer overtime | red digits | full boil, full ruler, inverse "Over" label |
+| Dashboard | four stats, quick actions | [`AnalogHome`](../../src/components/lcd/AnalogHome.tsx): kettle, day strip, tasks, week, invoice slip |
+| Logged session | check mark card | [`SessionReceipt`](../../src/components/lcd/SessionReceipt.tsx), printed once |
+| Row of figures (`lcd-cluster`) | equal cards | one frame; the first figure is wider and on the hob |
+| Empty screen | icon | a still life from `public/images/analog/` |
 | Project mark ([`ProjectMark.tsx:57-82`](../../src/components/ProjectMark.tsx)) | hue icon on a hue tint | ink icon on `--surface-mid`; identity = icon + name |
 | Project tag ([`ProjectTag.tsx:18`](../../src/components/ProjectTag.tsx)) | hue text on a hue tint | ink text, 1px `--border-subtle` |
 | Calendar event | project hue block | ink outline block; selected = inverse |
 | Images (project logos, avatars) | full color | `filter: grayscale(1)` in v1 |
 | Brand mark ([`BrandMark.tsx:56-60`](../../src/components/BrandMark.tsx)) | 3-color SVG chosen per theme | one-ink SVG with `currentColor` ([`ASSET-PROMPTS.md`](ASSET-PROMPTS.md) §1) |
-| Kettle loader / animations | some raw hex | ink and ink mixes only; Analog loader in [`ASSET-PROMPTS.md`](ASSET-PROMPTS.md) §4 |
+| Kettle loader | floating logo | the baked kettle, boiling (`lcd-boil`) |
 
 **`--on-accent`.** Accent-filled controls use the screen color for their Analog labels. The normal button and select retain their original white foreground. Older controls with a theme-dependent foreground use `--accent-label` in Analog.
 
@@ -236,8 +177,8 @@ Recharts lives in [`src/components/report/charts/`](../../src/components/report/
 
 | Chart | Today | Analog |
 |---|---|---|
-| Hour of day, weekday ([`HourOfDayChart.tsx:45`](../../src/components/report/charts/HourOfDayChart.tsx), [`WeekdayChart.tsx:53`](../../src/components/report/charts/WeekdayChart.tsx)) | `var(--accent)` | ink, through the tokens with no code change |
-| Billable vs non-billable ([`TimeSeriesChart.tsx:49-55`](../../src/components/report/charts/TimeSeriesChart.tsx)) | success vs faint | solid ink vs diagonal hatch |
+| Hour of day, weekday ([`HourOfDayChart.tsx`](../../src/components/report/charts/HourOfDayChart.tsx), [`WeekdayChart.tsx`](../../src/components/report/charts/WeekdayChart.tsx)) | `var(--accent)` | ink cut into rows (`SEGMENTS`), so a bar reads as lit segments |
+| Billable vs non-billable ([`TimeSeriesChart.tsx:49-55`](../../src/components/report/charts/TimeSeriesChart.tsx)) | success vs faint | ink segments vs diagonal hatch |
 | Distribution donut ([`DistributionDonut.tsx:67`](../../src/components/report/charts/DistributionDonut.tsx), max 6 slices + Others) | project / palette hues | pattern ladder below; Others = ink 20% |
 
 **Pattern ladder** (slice order = size order):
@@ -260,9 +201,23 @@ Recharts lives in [`src/components/report/charts/`](../../src/components/report/
 ## 8. Motion
 
 - Motion tokens and durations stay. Some flows wait for animations to finish.
-- Remove the hover lift (`translateY(-1px)`): display elements don't move.
-- Color changes stay instant or near-instant (`--motion-fast`). No fading glows.
-- `prefers-reduced-motion` behaves as it does today.
+- Nothing lifts, floats, glows or fades on hover.
+- **The kettle** ([`KettleDisplay`](../../src/components/lcd/KettleDisplay.tsx)) draws 12 frames a second in the app and 24 on the marketing site. It stops when it is off screen, when the window is hidden, and when it is cold. Without a graphics card it shows a still.
+- **The cat** moves only while you point at it.
+- `prefers-reduced-motion`, or Settings → Display → Hold the kettle still, draws one frame.
+
+---
+
+## 8a. The home screen
+
+- **Tasks come first.** The stage and the hob together stay under 450px, so today's tasks are on screen without scrolling at 900px.
+- **The day strip** ([`DayStrip`](../../src/components/lcd/DayStrip.tsx)) runs 7am to 9pm and stretches to fit earlier or later work. Solid is billable, checked is non-billable, a low bar is a draft. A legend appears once there is more than billable time. Hover a cell for its task.
+- **The longest gap** of 45 minutes or more between two pieces of work is named under the strip, and **Add time** opens the entry form with those times filled in.
+- It has no Quick Actions panel: the header row and the sidebar already hold every one of them.
+
+## 8b. Artwork
+
+`node scripts/analog/bake.mjs` renders everything in `public/images/analog/` except `offline.svg`. The still lifes are in `scripts/analog/stills.mjs` and share the live kettle's shapes, light and dither. Each file is one bit deep, one pixel per dot, with Day and Night drawn apart.
 
 ---
 
@@ -274,21 +229,11 @@ The desktop pet follows the device display setting and defaults to a tuxedo pixe
 |---|---|
 | Marketing and legal pages | They use this palette all the time, through their own stylesheet ([`landing.css`](../../src/components/marketing/landing.css)) and their own Day/Night switch. The Analog setting does not affect them |
 | PDF / Excel exports | Clients read them; they stay in full color |
-| Theme flash on first paint | Already present: the theme is applied in an effect ([`AppShell.tsx:143-146`](../../src/components/AppShell.tsx)). Analog inherits it. Fix both later with a small inline script in `<head>`. |
 | Tailwind `dark:` variants | They follow the OS, because there's no `darkMode` setting in `tailwind.config.ts`. Only [`constants.ts`](../../src/lib/constants.ts) uses them, and Analog doesn't rely on them. |
 
 ---
 
-## 10. Build order
-
-1. Palette and radius tokens.
-2. Device-local switch and theme preview.
-3. Project color resolution and tint mixing.
-4. Controls, surfaces, selected states and normal-mode color fallbacks.
-5. Chart patterns, legends, tooltips and square bars.
-6. Timer ghost digits and inverse overtime.
-7. Brand masks, four-frame loader and six empty-state spots.
-8. Project guides and browser verification.
+## 10. Checking a change
 
 **Verification target.** With Analog enabled, all app routes draw from the screen-to-ink range. Section 6 covers the color picker and grayscale user images. The settings preview shows the selected Day or Night palette even when Analog is off. Section 9 lists the excluded surfaces.
 

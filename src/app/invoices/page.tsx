@@ -16,6 +16,7 @@ import {
 import { shouldAdvanceBilledThrough } from "@/lib/billed";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useNotification } from "@/components/ui/notification";
 import { Panel, Stat } from "@/components/ui/panel";
@@ -167,7 +168,7 @@ function InvoicesContent() {
         {ready && missingPreferred && ledger.drafts.length === 0 && (
           <Panel padding="2xl">
             <EmptyState
-              icon={<Receipt size={18} />}
+              icon={<AnalogSpot kind="invoices"><Receipt size={18} /></AnalogSpot>}
               title="No unbilled time for this client"
               description="Confirmed time shows up here until you mark the project billed. Log a session, then come back."
               action={{ label: "Open the timer", onClick: () => router.push("/timer") }}
@@ -178,7 +179,7 @@ function InvoicesContent() {
         {ready && !missingPreferred && ledger.drafts.length === 0 && (
           <Panel padding="2xl">
             <EmptyState
-              icon={<Receipt size={18} />}
+              icon={<AnalogSpot kind="invoices"><Receipt size={18} /></AnalogSpot>}
               title="Nothing waiting to invoice"
               description="Confirmed time shows up here until you mark the project billed. Log a session, then come back."
               action={{ label: "Open the timer", onClick: () => router.push("/timer") }}
@@ -188,7 +189,7 @@ function InvoicesContent() {
 
         {ready && ledger.drafts.length > 0 && (
           <>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+            <div className="lcd-cluster grid grid-cols-2 gap-3 md:grid-cols-3">
               <Stat
                 layout="label-first"
                 label="Ready to invoice"
@@ -347,7 +348,7 @@ function InvoicesContent() {
               ) : (
                 <Panel padding="2xl">
                   <EmptyState
-                    icon={<Receipt size={18} />}
+                    icon={<AnalogSpot kind="invoices"><Receipt size={18} /></AnalogSpot>}
                     title="No unbilled time for this client"
                     description="Pick another client from the list to open their draft."
                   />

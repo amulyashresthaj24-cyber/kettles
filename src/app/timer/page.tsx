@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Play,
@@ -21,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { panelClass, ui } from "@/components/ui/system";
 import { Field, Panel } from "@/components/ui/panel";
 import { Badge } from "@/components/ui/badge";
+import { AnalogSpot } from "@/components/AnalogSpot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
@@ -51,6 +53,13 @@ import { indexById } from "@/lib/collections";
 import { Modal } from "@/components/ui/modal";
 import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+
+/** Loaded only in Analog: it brings the live kettle. */
+const AnalogTimer = dynamic(() => import("@/components/lcd/AnalogTimer").then((mod) => mod.AnalogTimer), {
+  ssr: false,
+  loading: () => <div className="lcd-timer" />,
+});
+const AnalogSetup = dynamic(() => import("@/components/lcd/AnalogTimer").then((mod) => mod.AnalogSetup), { ssr: false });
 
 const URGENCY_ORDER = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
 /** Running time after which the page asks whether the user is still working. */
@@ -138,6 +147,7 @@ function buildSessionReflection({
 }
 
 export default function TimerPage() {
+  const analog = useAnalog();
   const router = useRouter();
   const tasks = useApp((s) => s.tasks);
   const projects = useApp((s) => s.projects);
@@ -686,6 +696,57 @@ export default function TimerPage() {
     </div>
   );
 
+  // Shared by the normal panel and the Analog stage.
+  const sessionHeader = session && (
+    <SessionHeader
+      task={activeTask}
+      project={activeProject}
+      clientName={activeClient?.name}
+      isDraft={isDraft}
+      isPaused={isPaused || isFinishing}
+      projects={projects}
+      tasks={tasks}
+      onClassify={classifyDraftSession}
+    />
+  );
+  const sessionControls = !isFinishing && (
+    <div className="w-full max-w-[400px]">
+      {isPaused && confirmDiscard ? (
+        <DiscardConfirm onKeep={() => setConfirmDiscard(false)} onDiscard={handleDiscardActive} />
+      ) : (
+        <div className="flex w-full gap-sm">
+          <Button
+            size="lg"
+            variant="primary"
+            className="min-h-11 flex-1 md:min-h-10"
+            onClick={() => { if (isPaused) resumeSession(); else pauseSession(); }}
+          >
+            {isPaused ? <Play size={16} /> : <Pause size={16} />}
+            {isPaused ? "Resume" : "Pause"}
+            <Kbd onAccent>Space</Kbd>
+          </Button>
+          <Button size="lg" variant="secondary" className="min-h-11 flex-1 border-border md:min-h-10" onClick={handleFinish}>
+            <CheckCircle size={16} />
+            Finish
+            <Kbd>F</Kbd>
+          </Button>
+          {isPaused && (
+            <Button
+              size="lg"
+              variant="danger"
+              className="min-h-11 w-11 shrink-0 animate-fade-in px-0 md:min-h-10 md:w-10"
+              aria-label="Discard session"
+              title="Discard session"
+              onClick={() => setConfirmDiscard(true)}
+            >
+              <Trash size={16} />
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <PageLayout>
       {/* Above everything: an unresolved idle gap is the one thing on this page
@@ -767,7 +828,7 @@ export default function TimerPage() {
         </div>
       ) : (
         <>
-        <div className="grid animate-fade-in items-start gap-lg pb-20 xl:gap-xl xl:grid-cols-[minmax(0,1fr)_320px] xl:pb-0">
+        <div className="lcd-session grid animate-fade-in items-start gap-lg pb-20 xl:gap-xl xl:grid-cols-[minmax(0,1fr)_320px] xl:pb-0">
           <div className="flex min-w-0 flex-col gap-lg">
             {idleVisible && (
               <Panel as="div" padding="lg" className="flex flex-col gap-md sm:flex-row sm:items-center sm:justify-between">
@@ -784,64 +845,31 @@ export default function TimerPage() {
             )}
             {adjustEditing && !isFinishing && adjustForm}
 
-            <Panel padding="none" aria-label="Current session" className="flex min-h-[520px] flex-col xl:min-h-[max(600px,calc(100dvh-10rem))]">
-              <SessionHeader
-                task={activeTask}
-                project={activeProject}
-                clientName={activeClient?.name}
-                isDraft={isDraft}
-                isPaused={isPaused || isFinishing}
-                projects={projects}
-                tasks={tasks}
-                onClassify={classifyDraftSession}
+            {analog ? (
+              <AnalogTimer
+                session={session}
+                plannedSeconds={estimateSec}
+                paused={isPaused}
+                finishing={isFinishing}
+                longTitle={(activeTask?.title.length ?? 0) > 36}
+                header={sessionHeader}
+                controls={sessionControls}
               />
+            ) : (
+              <Panel padding="none" aria-label="Current session" className="flex min-h-[520px] flex-col xl:min-h-[max(600px,calc(100dvh-10rem))]">
+                {sessionHeader}
 
-              <div className="flex flex-1 flex-col items-center justify-center gap-3xl px-lg py-3xl">
-                <div className="relative flex h-[256px] w-[256px] items-center justify-center md:h-[320px] md:w-[320px]">
-                  <div className="absolute left-1/2 top-1/2 origin-center -translate-x-1/2 -translate-y-1/2 scale-[0.8] md:scale-100">
-                    <FocusRing session={session} estimateSec={estimateSec} isPaused={isPaused} isFinishing={isFinishing} />
+                <div className="flex flex-1 flex-col items-center justify-center gap-3xl px-lg py-3xl">
+                  <div className="relative flex h-[256px] w-[256px] items-center justify-center md:h-[320px] md:w-[320px]">
+                    <div className="absolute left-1/2 top-1/2 origin-center -translate-x-1/2 -translate-y-1/2 scale-[0.8] md:scale-100">
+                      <FocusRing session={session} estimateSec={estimateSec} isPaused={isPaused} isFinishing={isFinishing} />
+                    </div>
                   </div>
+
+                  {sessionControls}
                 </div>
-
-                {!isFinishing && (
-                  <div className="w-full max-w-[400px]">
-                    {isPaused && confirmDiscard ? (
-                      <DiscardConfirm onKeep={() => setConfirmDiscard(false)} onDiscard={handleDiscardActive} />
-                    ) : (
-                      <div className="flex w-full gap-sm">
-                        <Button
-                          size="lg"
-                          variant="primary"
-                          className="min-h-11 flex-1 md:min-h-10"
-                          onClick={() => { if (isPaused) resumeSession(); else pauseSession(); }}
-                        >
-                          {isPaused ? <Play size={16} /> : <Pause size={16} />}
-                          {isPaused ? "Resume" : "Pause"}
-                          <Kbd onAccent>Space</Kbd>
-                        </Button>
-                        <Button size="lg" variant="secondary" className="min-h-11 flex-1 border-border md:min-h-10" onClick={handleFinish}>
-                          <CheckCircle size={16} />
-                          Finish
-                          <Kbd>F</Kbd>
-                        </Button>
-                        {isPaused && (
-                          <Button
-                            size="lg"
-                            variant="danger"
-                            className="min-h-11 w-11 shrink-0 animate-fade-in px-0 md:min-h-10 md:w-10"
-                            aria-label="Discard session"
-                            title="Discard session"
-                            onClick={() => setConfirmDiscard(true)}
-                          >
-                            <Trash size={16} />
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </Panel>
+              </Panel>
+            )}
           </div>
 
           <aside className="flex min-w-0 flex-col gap-lg" aria-label="Session details">
@@ -1046,26 +1074,6 @@ function LiveDuration({ session }: { session: Session }) {
 }
 
 function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: { elapsed: number; estimateSec: number; remaining: number | null; isOvertime: boolean; isPaused: boolean }) {
-  const analog = useAnalog();
-  if (analog && !isPaused) {
-    const seconds = estimateSec === 0 ? elapsed : isOvertime ? elapsed - estimateSec : remaining ?? 0;
-    return (
-      <div className="z-10 flex flex-col items-center gap-2">
-        <span className={cn("relative font-sans text-[44px] font-semibold leading-none tabular-nums",
-          isOvertime ? "lcd-overtime bg-accent text-[var(--on-accent)]" : "text-text-primary")}>
-          <span aria-hidden="true" className="pointer-events-none absolute inset-0 text-right text-[var(--lcd-ghost)]">88:88:88</span>
-          <span className="relative">{formatHMS(seconds)}</span>
-        </span>
-        <span className="text-[14px] font-medium text-text-muted">
-          {estimateSec === 0 ? "No limit set" : isOvertime ? "Over" : "left"}
-        </span>
-        {estimateSec > 0 && <span className="text-[13px] text-text-faint">
-          {formatMinSec(elapsed)} {isOvertime ? "total" : "worked"}
-        </span>}
-      </div>
-    );
-  }
-
   const display = estimateSec === 0
     ? formatHMS(elapsed)
     : isOvertime
@@ -1080,8 +1088,7 @@ function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: 
         role="timer"
         className={cn(
           "font-sans font-semibold leading-none tracking-[-0.03em] tabular-nums",
-          // Analog digits are monospaced, so they need more room.
-          display.length > 6 ? (analog ? "text-[44px]" : "text-[52px]") : analog ? "text-[56px]" : "text-[68px]",
+          display.length > 6 ? "text-[52px]" : "text-[68px]",
           isOvertime && !isPaused ? "text-error" : "text-text-primary"
         )}
       >
@@ -1192,7 +1199,7 @@ function DiscardConfirm({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: 
 /** Dial that closes once when the finish and time's-up dialogs open. */
 function SessionSeal({ icon }: { icon: React.ReactNode }) {
   return (
-    <div className="relative mx-auto flex h-[72px] w-[72px] items-center justify-center rounded-full bg-accent-dim text-accent-hover" aria-hidden>
+    <div className="lcd-off relative mx-auto flex h-[72px] w-[72px] items-center justify-center rounded-full bg-accent-dim text-accent-hover" aria-hidden>
       <svg className="absolute inset-0 h-full w-full -rotate-90" viewBox="0 0 48 48" fill="none">
         <circle className="task-finished-ring" cx="24" cy="24" r="21" stroke="var(--accent)" strokeWidth="2" />
       </svg>
@@ -1638,6 +1645,7 @@ function SetupMark({ project }: { project?: Project }) {
 
 /** The session about to start: what it is for, how long, and the button. */
 function SessionSetup({ task, project, onClear, ...props }: SetupProps & { task?: Task; project?: Project; onClear?: () => void }) {
+  const analog = useAnalog();
   const minutes = Math.max(0, Number(props.estimateMin) || 0);
   return (
     <Panel as="div" padding="none">
@@ -1653,12 +1661,14 @@ function SessionSetup({ task, project, onClear, ...props }: SetupProps & { task?
           </Button>
         )}
       </div>
-      <div className="flex flex-col items-center gap-sm border-y border-border-subtle px-lg py-2xl">
-        <span className="font-sans text-[52px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-text-primary">
-          {formatMSS(minutes * 60)}
-        </span>
-        <span className="text-[13px] text-text-muted">{minutes > 0 ? "Counts down" : "Counts up, no limit"}</span>
-      </div>
+      {analog ? <AnalogSetup minutes={minutes} /> : (
+        <div className="flex flex-col items-center gap-sm border-y border-border-subtle px-lg py-2xl">
+          <span className="font-sans text-[52px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-text-primary">
+            {formatMSS(minutes * 60)}
+          </span>
+          <span className="text-[13px] text-text-muted">{minutes > 0 ? "Counts down" : "Counts up, no limit"}</span>
+        </div>
+      )}
       <SetupControls hasTask={!!task} {...props} />
     </Panel>
   );
@@ -1724,7 +1734,7 @@ function QuickPick({
             />
           ) : (
             <EmptyState
-              icon={<Timer size={20} />}
+              icon={<AnalogSpot kind="tasks"><Timer size={20} /></AnalogSpot>}
               title="No open tasks"
               description="Create a task to track time against it, or start without one."
               action={{ label: "New task", onClick: onCreate }}

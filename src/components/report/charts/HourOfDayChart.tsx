@@ -11,7 +11,7 @@ import {
   Tooltip,
 } from "recharts";
 import type { TimeBucket } from "@/lib/report/data";
-import { TICK_STYLE, GRID_STROKE, CURSOR_FILL, hoursTick, DurationTooltip } from "./chart-theme";
+import { TICK_STYLE, GRID_STROKE, CURSOR_FILL, SEGMENTS, hoursTick, DurationTooltip } from "./chart-theme";
 
 interface HourOfDayChartProps {
   data: TimeBucket[]; // 24 buckets, midnight → 11pm
@@ -42,7 +42,7 @@ export function HourOfDayChart({ data, height = 180 }: HourOfDayChartProps) {
           width={48}
         />
         <Tooltip content={<DurationTooltip analog={analog} />} cursor={CURSOR_FILL} />
-        <Bar dataKey="Tracked" fill="var(--accent)" radius={analog ? 0 : [3, 3, 0, 0]} />
+        <Bar dataKey="Tracked" fill={analog ? SEGMENTS : "var(--accent)"} radius={analog ? 0 : [3, 3, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );

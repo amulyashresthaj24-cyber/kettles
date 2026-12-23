@@ -11,7 +11,7 @@ import {
   Tooltip,
 } from "recharts";
 import type { TimeBucket } from "@/lib/report/data";
-import { TICK_STYLE, GRID_STROKE, CURSOR_FILL, HATCH, hoursTick, DurationTooltip } from "./chart-theme";
+import { TICK_STYLE, GRID_STROKE, CURSOR_FILL, HATCH, SEGMENTS, hoursTick, DurationTooltip } from "./chart-theme";
 
 interface TimeSeriesChartProps {
   data: TimeBucket[];
@@ -46,7 +46,7 @@ export function TimeSeriesChart({ data, height = 220 }: TimeSeriesChartProps) {
           width={48}
         />
         <Tooltip content={<DurationTooltip analog={analog} />} cursor={CURSOR_FILL} />
-        <Bar dataKey="Billable" stackId="t" fill="var(--success)" radius={[0, 0, 0, 0]} />
+        <Bar dataKey="Billable" stackId="t" fill={analog ? SEGMENTS : "var(--success)"} radius={[0, 0, 0, 0]} />
         <Bar
           dataKey="Non-billable"
           stackId="t"

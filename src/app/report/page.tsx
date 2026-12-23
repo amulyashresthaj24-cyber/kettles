@@ -375,7 +375,7 @@ export default function ReportPage() {
         {/* ── OVERVIEW ─────────────────────────────────────────────────────── */}
         {activeTab === "overview" && (
           <>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className="lcd-cluster grid grid-cols-2 gap-3 md:grid-cols-4">
               <KpiCard
                 icon={<Clock size={14} className="text-text-faint" />}
                 label="Total Hours"
@@ -616,7 +616,7 @@ export default function ReportPage() {
         {/* ── TAGS & PRODUCTIVITY ──────────────────────────────────────────── */}
         {activeTab === "tags" && (
           <>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className="lcd-cluster grid grid-cols-2 gap-3 md:grid-cols-4">
               <KpiCard
                 icon={<Clock size={14} className="text-accent" />}
                 label="Utilization"
@@ -874,7 +874,7 @@ function WeeklyTargetStrip({ loggedSeconds, targetSeconds }: { loggedSeconds: nu
           {remaining === 0 ? "Target reached ✓" : `${formatDuration(remaining)} remaining`}
         </span>
       </div>
-      <div className="h-2.5 rounded-full overflow-hidden" style={{ background: "var(--surface-mid)" }}>
+      <div className="lcd-meter h-2.5 rounded-full overflow-hidden" style={{ background: "var(--surface-mid)" }}>
         <div
           className={cn("h-full rounded-full transition-[width] duration-slower ease-out-soft", pct >= 100 ? "bg-success" : "bg-accent")}
           style={{ width: `${pct}%` }}

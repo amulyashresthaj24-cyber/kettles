@@ -62,13 +62,18 @@ const SyncStatusBadge = dynamic(
 
 const SIDEBAR_KEY = "flowmate-sidebar-hidden";
 
+/** What the first-paint script applied. Starting from it keeps the first effect from writing the default over a saved choice. */
+function paintedTheme(): "light" | "dark" {
+  return typeof document !== "undefined" && document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
   const [projectOpen, setProjectOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
+  const [theme, setTheme] = useState<"light" | "dark">(paintedTheme);
   const { user, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -259,7 +264,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onToggleTheme={toggleTheme}
           />
         )}
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:p-sm">
+        <main className="lcd-main flex min-w-0 flex-1 flex-col overflow-hidden pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:p-sm">
           {/* Takes no room, and no gap, when it has nothing to say. */}
           <div className="hidden items-center gap-sm md:flex md:[&:has(>*:not(:empty))]:pb-sm">
             {sidebarHidden && (
@@ -274,13 +279,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             )}
             <div className="flex-1 empty:hidden">
-              {pathname !== "/timer" && <ActiveSessionBanner />}
+              {/* In Analog the sidebar's cat keeps the clock. */}
+              {pathname !== "/timer" && !(analog && !sidebarHidden) && <ActiveSessionBanner />}
             </div>
             <SyncStatusBadge />
           </div>
           <div className="page-pad-x flex items-start justify-end gap-sm pt-[var(--content-padding-y)] md:hidden">
             <div className="min-w-0 flex-1 empty:hidden">
-              {pathname !== "/timer" && <ActiveSessionBanner />}
+              {pathname !== "/timer" && !(analog && pathname === "/dashboard") && <ActiveSessionBanner />}
             </div>
             <SyncStatusBadge />
           </div>
