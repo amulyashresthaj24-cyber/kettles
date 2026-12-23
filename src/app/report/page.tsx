@@ -23,7 +23,7 @@ import { useNotification } from "@/components/ui/notification";
 import { cn } from "@/lib/utils";
 import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
-import { getMonthRange, getWeekRange, getYearRange } from "@/lib/report-dates";
+import { getMonthRange, getWeekRange, getYearRange, rangeDayCount } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
 import { buildReportData, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
@@ -76,8 +76,6 @@ const TABS: { id: ReportTab; label: string }[] = [
   { id: "tags", label: "Tags & Productivity" },
   { id: "logs", label: "Time Logs" },
 ];
-
-const DAY_MS = 86_400_000;
 
 export default function ReportPage() {
   const analog = useAnalog();
@@ -229,10 +227,7 @@ export default function ReportPage() {
   const totals = data.totals;
 
   // Utilization: tracked time vs the weekly target scaled to the period length.
-  const weeksInRange = Math.max(
-    1 / 7,
-    (range.end.getTime() - range.start.getTime()) / (7 * DAY_MS)
-  );
+  const weeksInRange = Math.max(1 / 7, rangeDayCount(range) / 7);
   const targetSeconds = weeklyTargetHours * 3600 * weeksInRange;
   const utilizationPct = targetSeconds > 0 ? (totals.totalSeconds / targetSeconds) * 100 : 0;
 

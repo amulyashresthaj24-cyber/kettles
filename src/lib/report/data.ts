@@ -4,7 +4,7 @@
 
 import type { Client, Project, Session, Task, TaskStatus } from "@/lib/types";
 import type { DateRange } from "@/lib/report-dates";
-import { eachDayOf } from "@/lib/report-dates";
+import { eachDayOf, rangeDayCount } from "@/lib/report-dates";
 import { earningsCents, resolveHourlyRate, type RateSource } from "@/lib/rates";
 import { hasTruthfulTimeline } from "@/lib/session-timeline";
 import { agentNamesIn, agentSecondsIn } from "@/lib/agent-runs";
@@ -682,9 +682,7 @@ export function buildReportData(
   timeLogSort: TimeLogSort = "date_desc"
 ): ReportData {
   const rows = selectSessions(src, filters);
-  const spanDays = Math.round(
-    (filters.range.end.getTime() - filters.range.start.getTime()) / 86_400_000
-  );
+  const spanDays = rangeDayCount(filters.range);
   const seriesUnit: "day" | "month" = spanDays > MAX_DAY_BUCKETS ? "month" : "day";
 
   return {

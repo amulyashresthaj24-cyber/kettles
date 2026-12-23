@@ -76,6 +76,11 @@ export function eachDayOf(range: DateRange): Date[] {
   return days;
 }
 
+/** Inclusive local calendar days in the range. A DST week is 23 or 25 hours on one day, so elapsed milliseconds under-count or over-count. */
+export function rangeDayCount(range: DateRange): number {
+  return eachDayOf(range).length;
+}
+
 /** ISO weeks (Mon–Sun) intersecting the range, in order. */
 export function eachWeekOf(range: DateRange): DateRange[] {
   const weeks: DateRange[] = [];

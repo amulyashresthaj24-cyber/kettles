@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eachDayOf, getMonthRange, getWeekRange, getYearRange } from "./report-dates";
+import { eachDayOf, getMonthRange, getWeekRange, getYearRange, rangeDayCount } from "./report-dates";
 
 describe("getWeekRange", () => {
   it("starts Monday when the reference day is Sunday", () => {
@@ -44,5 +44,20 @@ describe("eachDayOf", () => {
     expect(days).toHaveLength(7);
     expect(days[0].getDay()).toBe(1);
     expect(days[6].getDay()).toBe(0);
+  });
+});
+
+describe("rangeDayCount", () => {
+  it("counts a week as seven local days", () => {
+    expect(rangeDayCount(getWeekRange(0, new Date(2026, 11, 23)))).toBe(7);
+  });
+
+  it("still counts seven days when the week crosses a clock change", () => {
+    const range = getWeekRange(0, new Date(2026, 2, 8, 12));
+    expect(rangeDayCount(range)).toBe(7);
+    if (range.start.getTimezoneOffset() !== range.end.getTimezoneOffset()) {
+      const elapsedWeeks = (range.end.getTime() - range.start.getTime()) / (7 * 86_400_000);
+      expect(elapsedWeeks).not.toBe(1);
+    }
   });
 });

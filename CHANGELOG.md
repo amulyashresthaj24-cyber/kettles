@@ -21,6 +21,9 @@
 - A note or pause added while a timer create is still on the wire stays after a reload, even when the duration still matches the server row.
 - A shared report includes hours whose stored end time drifted away from the session column.
 - A session duration edited in the stored record is used even when the duration column was left behind.
+- Confirming, stopping, or adjusting a session keeps the repaired hours instead of putting a stale duration column back on screen.
+- The calendar list no longer marks undated tasks, or finished tasks, as overdue.
+- Report utilization and the daily chart cutoff count local calendar days, so a week that crosses a daylight-saving change is still seven days.
 
 ## [1.1.13] - 2026-12-23
 
