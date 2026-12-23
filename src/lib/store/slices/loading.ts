@@ -35,6 +35,16 @@ async function replayUnackedSessions(get: GetState) {
 /** Cold start can ask for the workspace twice: getSession and INITIAL_SESSION. */
 let loadAllInFlight: Promise<void> | null = null;
 
+/** Direct writes are not in the queue. Reading before they land puts the stale server row back. */
+async function settleWorkspaceWrites() {
+  await Promise.all([
+    settleWrites("clients"),
+    settleWrites("projects"),
+    settleWrites("tasks"),
+    settleWrites("sessions"),
+  ]);
+}
+
 export type LoadingSlice = Pick<
   State,
   | "loadClients"
@@ -49,6 +59,7 @@ export type LoadingSlice = Pick<
 export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice => ({
   loadClients: async () => {
     try {
+      await settleWrites("clients");
       const { clients } = await api.clients.list();
       set({ clients: mergeRemoteRows("clients", clients || [], get().clients) });
     } catch (error) {
@@ -58,6 +69,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
 
   loadProjects: async () => {
     try {
+      await settleWrites("projects");
       const { projects } = await api.projects.list();
       set({
         projects: withProjectDisplayFallbacks(
@@ -71,6 +83,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
 
   loadTasks: async () => {
     try {
+      await settleWrites("tasks");
       const { tasks } = await api.tasks.list();
       set({
         tasks: withTaskDisplayFallbacks(mergeRemoteRows("tasks", tasks || [], get().tasks)),
@@ -88,9 +101,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       } catch (error) {
         console.warn("Sync flush before loadSessions failed:", error);
       }
-      // Direct writes are not in the queue. Reading before they land lets a
-      // stale server row replace a pause, note, or confirm that is still on the wire.
-      await settleWrites("sessions");
+      await settleWorkspaceWrites();
 
       const remote = await fetchRemoteSessions(get());
       const deletedSessions = getSyncEngine().getPendingDeletes("sessions");
@@ -127,7 +138,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       } catch (error) {
         console.warn("Sync flush before loadAll failed:", error);
       }
-      await settleWrites("sessions");
+      await settleWorkspaceWrites();
 
       // Profile carries preferences, which must reconcile on every sign-in so
       // settings follow the user across devices. Kept off the destructured
