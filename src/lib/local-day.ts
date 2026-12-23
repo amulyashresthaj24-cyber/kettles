@@ -20,6 +20,28 @@ export function localDayBounds(ms: number): { start: number; end: number } {
 }
 
 /**
+ * Same wall-clock time on the next local calendar day.
+ * Adding 24 hours is wrong on a daylight-saving change.
+ */
+export function nextLocalDaySameClock(ms: number): number {
+  const date = new Date(ms);
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate() + 1,
+    date.getHours(),
+    date.getMinutes(),
+    date.getSeconds(),
+    date.getMilliseconds()
+  ).getTime();
+}
+
+/** If `endedAt` is before `startedAt`, treat the end as the next local day. */
+export function rollOvernightEnd(startedAt: number, endedAt: number): number {
+  return endedAt < startedAt ? nextLocalDaySameClock(endedAt) : endedAt;
+}
+
+/**
  * Clock hour on the local day, 0 at midnight and 24 at the next midnight.
  * Uses the wall clock so a spring-forward morning stays on the hour the user sees.
  */

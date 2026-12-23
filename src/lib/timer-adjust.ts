@@ -4,6 +4,8 @@
  * forward when it lands before the start.
  */
 
+import { rollOvernightEnd } from "./local-day";
+
 export function timeOnDay(dayMs: number, hhmm: string): number {
   const [hours, minutes] = hhmm.split(":").map(Number);
   const date = new Date(dayMs);
@@ -14,7 +16,6 @@ export function timeOnDay(dayMs: number, hhmm: string): number {
 /** Seconds between two clock times on `dayMs`. An end before the start is the next day. */
 export function durationBetweenClockTimes(dayMs: number, start: string, end: string): number {
   const startedAt = timeOnDay(dayMs, start);
-  let endedAt = timeOnDay(dayMs, end);
-  if (endedAt < startedAt) endedAt += 24 * 60 * 60 * 1000;
+  const endedAt = rollOvernightEnd(startedAt, timeOnDay(dayMs, end));
   return Math.max(0, Math.round((endedAt - startedAt) / 1000));
 }

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { localDayBounds, localDayEnd, localDayStart, localHourOfDay } from "./local-day";
+import {
+  localDayBounds,
+  localDayEnd,
+  localDayStart,
+  localHourOfDay,
+  nextLocalDaySameClock,
+  rollOvernightEnd,
+} from "./local-day";
 
 describe("localDayBounds", () => {
   it("starts at local midnight and ends at the next local midnight", () => {
@@ -47,5 +54,19 @@ describe("localHourOfDay", () => {
     const end = localDayEnd(start);
     const nine = new Date(2026, 2, 8, 9, 0).getTime();
     expect(localHourOfDay(nine, start, end)).toBe(9);
+  });
+});
+
+describe("rollOvernightEnd", () => {
+  it("moves an earlier clock onto the next local calendar day", () => {
+    const startedAt = new Date(2026, 2, 8, 23, 0).getTime();
+    const endedAt = new Date(2026, 2, 8, 1, 0).getTime();
+    const rolled = rollOvernightEnd(startedAt, endedAt);
+    expect(rolled).toBe(nextLocalDaySameClock(endedAt));
+    expect(new Date(rolled).getDate()).toBe(9);
+    expect(new Date(rolled).getHours()).toBe(1);
+    expect(rolled - startedAt).toBe(
+      new Date(2026, 2, 9, 1, 0).getTime() - startedAt
+    );
   });
 });

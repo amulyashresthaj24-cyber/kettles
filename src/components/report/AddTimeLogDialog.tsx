@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ProjectOptionLabel } from "@/components/ProjectMark";
 import { useNotification } from "@/components/ui/notification";
+import { rollOvernightEnd } from "@/lib/local-day";
 import { useApp } from "@/lib/store-supabase";
 import type { TimeLogRow } from "@/lib/report/data";
 import { cn } from "@/lib/utils";
@@ -64,10 +65,7 @@ function combineLocal(dateStr: string, timeStr: string): number {
  */
 export function resolveEntryRange(dateStr: string, from: string, to: string) {
   const startedAt = combineLocal(dateStr, from);
-  let endedAt = combineLocal(dateStr, to);
-  if (endedAt < startedAt) {
-    endedAt += 24 * 60 * 60 * 1000;
-  }
+  const endedAt = rollOvernightEnd(startedAt, combineLocal(dateStr, to));
   return { startedAt, endedAt };
 }
 
