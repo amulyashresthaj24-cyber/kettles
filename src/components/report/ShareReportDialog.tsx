@@ -98,12 +98,14 @@ export function ShareReportDialog({
   );
   const [busy, setBusy] = useState(false);
   const [createdUrl, setCreatedUrl] = useState<string | null>(null);
+  const [createdCopied, setCreatedCopied] = useState(false);
   const [replacedUrl, setReplacedUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setTab("create");
     setCreatedUrl(null);
+    setCreatedCopied(false);
     setReplacedUrl(null);
     setPassword("");
     setOptions(defaultShareOptions(filters.periodMode, periodKey));
@@ -163,11 +165,21 @@ export function ShareReportDialog({
       });
       // Always build from the public web origin — never trust Origin from Tauri.
       const shareUrl = `${getPublicShareOrigin()}/share?t=${encodeURIComponent(result.token)}&mode=${encodeURIComponent(filters.periodMode)}&key=${encodeURIComponent(periodKey)}`;
+      // Create already succeeded — always surface the URL, even if copy fails.
       setCreatedUrl(shareUrl);
-      await navigator.clipboard.writeText(shareUrl);
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      } catch {
+        /* clipboard is optional; the URL is shown below */
+      }
+      setCreatedCopied(copied);
       notify({
         title: "Share link created",
-        description: "Link copied. This is the only time the full URL is shown.",
+        description: copied
+          ? "Link copied. This is the only time the full URL is shown."
+          : "Copy the URL below. This is the only time the full URL is shown.",
         tone: "success",
       });
       setPassword("");
@@ -256,13 +268,13 @@ export function ShareReportDialog({
               <div className="rounded-lg border border-success/30 bg-success/10 p-3 flex flex-col gap-2">
                 <div className="flex items-center gap-2 text-success text-[13px] font-medium">
                   <CheckCircle size={16} />
-                  Link ready — copied to clipboard
+                  {createdCopied ? "Link ready — copied to clipboard" : "Link ready — copy the URL below"}
                 </div>
                 <code className="text-[12px] text-text-secondary break-all">{createdUrl}</code>
                 <p className="text-[11px] text-text-faint">
                   This full URL is shown only once. Use Replace link later if you lose it.
                 </p>
-                <Button size="sm" variant="secondary" onClick={() => setCreatedUrl(null)}>
+                <Button size="sm" variant="secondary" onClick={() => { setCreatedUrl(null); setCreatedCopied(false); }}>
                   Create another
                 </Button>
               </div>

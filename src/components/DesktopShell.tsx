@@ -592,7 +592,18 @@ export function DesktopShell() {
       /** Apply an idle answer and say what it did. */
       const confirmIdle = async (action: IdleRecoveryAction) => {
         const summary = await useApp.getState().resolveIdleRecovery(action);
-        if (!summary) return; // already resolved — stay quiet rather than lie
+        if (!summary) {
+          // A refused write puts the prompt back. Stay quiet only when the gap
+          // was already answered.
+          if (useApp.getState().pendingIdleRecoverySessionId) {
+            void petSignal({
+              quote: "That idle gap wasn't saved.",
+              quoteKind: "chat",
+              state: "failed",
+            });
+          }
+          return;
+        }
         void petSignal({ quote: summary, quoteKind: "chat", state: "review" });
       };
 
@@ -651,9 +662,26 @@ export function DesktopShell() {
             }
             break;
           }
-          case "discard":
+          case "discard": {
+            const live = useApp.getState();
+            const currentId = live.activeSessionId;
             await discardSession();
+            const after = useApp.getState();
+            // A refused discard puts the timer back. Stay quiet only when
+            // there was nothing to throw away.
+            if (
+              currentId &&
+              (after.activeSessionId === currentId ||
+                after.sessions.some((session) => session.id === currentId))
+            ) {
+              void petSignal({
+                quote: "Those hours weren't discarded.",
+                quoteKind: "chat",
+                state: "failed",
+              });
+            }
             break;
+          }
           case "openApp":
             await invoke("exit_mini_mode");
             break;
@@ -662,13 +690,21 @@ export function DesktopShell() {
             // re-register every listener each time the session ticks.
             const live = useApp.getState();
             const current = live.sessions.find((s) => s.id === live.activeSessionId);
-            const logged = current ? sessionElapsed(current) : 0;
+            if (!current) break;
+            const logged = sessionElapsed(current);
             await finishSession();
             const after = useApp.getState();
             const finished = after.sessions.find((session) => session.id === after.activeSessionId);
             // A refused finish puts the timer back. Saying the hours are ready
             // to review would send the user to a clock that is still running.
-            if (finished?.state !== "finishing") break;
+            if (finished?.state !== "finishing") {
+              void petSignal({
+                quote: "Those hours weren't finished.",
+                quoteKind: "chat",
+                state: "failed",
+              });
+              break;
+            }
             resolveOutcome(payload.interventionKey, "acted");
             void petSignal({
               quote: `Ready to review. ${formatDuration(logged)} on the clock.`,
@@ -744,9 +780,16 @@ export function DesktopShell() {
                   s.isDraft &&
                   (!runId || s.agentSegments?.some((g) => g.runId === runId))
               );
-            if (draft && (await state.reviewDraftSession(draft.id))) {
+            if (!draft) break;
+            if (await state.reviewDraftSession(draft.id)) {
               await invoke("exit_mini_mode");
+              break;
             }
+            void petSignal({
+              quote: useApp.getState().error || "Those hours couldn't be opened.",
+              quoteKind: "chat",
+              state: "failed",
+            });
             break;
           }
           case "agentRunDismiss":
@@ -789,7 +832,15 @@ export function DesktopShell() {
         const currentActive = useApp.getState().activeSessionId;
         if (currentActive) {
           const saved = await useApp.getState().addSessionNote(text);
-          if (!saved) return;
+          if (!saved) {
+            petSignal({
+              event: "hover" as any,
+              quote: "That note wasn't saved.",
+              quoteKind: "chat",
+              state: "failed",
+            });
+            return;
+          }
           petSignal({
             event: "hover" as any,
             quote: "Note saved to this session.",
