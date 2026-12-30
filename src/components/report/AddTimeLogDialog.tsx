@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ProjectOptionLabel } from "@/components/ProjectMark";
 import { useNotification } from "@/components/ui/notification";
-import { defaultTimeLogAnchor, localDateInputValue, rangeFromDateClocks } from "@/lib/local-day";
+import { defaultTimeLogAnchor, lastHourInputs, localDateInputValue, rangeFromDateClocks } from "@/lib/local-day";
 import { projectIdForNewTimeLog } from "@/lib/projects-list";
 import { useApp } from "@/lib/store-supabase";
 import type { TimeLogRow } from "@/lib/report/data";
@@ -35,16 +35,6 @@ function pad2(n: number) {
 
 function todayDateInput() {
   return localDateInputValue(Date.now());
-}
-
-function nowTimeInput() {
-  const d = new Date();
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-}
-
-function minutesAgoTimeInput(mins: number) {
-  const d = new Date(Date.now() - mins * 60_000);
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 function dateInputFromTs(ts: number) {
@@ -92,8 +82,8 @@ export function AddTimeLogDialog({
   const [taskTitle, setTaskTitle] = useState("");
   const [date, setDate] = useState(todayDateInput);
   const [endDate, setEndDate] = useState(todayDateInput);
-  const [from, setFrom] = useState(() => minutesAgoTimeInput(60));
-  const [to, setTo] = useState(nowTimeInput);
+  const [from, setFrom] = useState(() => lastHourInputs().from);
+  const [to, setTo] = useState(() => lastHourInputs().to);
   const [description, setDescription] = useState("");
   const [billable, setBillable] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -163,17 +153,21 @@ export function AddTimeLogDialog({
       setDate(day);
       setEndDate(day);
       if (localDateInputValue(anchor) === todayDateInput()) {
-        setFrom(minutesAgoTimeInput(60));
-        setTo(nowTimeInput());
+        const hour = lastHourInputs();
+        setDate(hour.date);
+        setEndDate(hour.endDate);
+        setFrom(hour.from);
+        setTo(hour.to);
       } else {
         setFrom("09:00");
         setTo("10:00");
       }
     } else {
-      setDate(todayDateInput());
-      setEndDate(todayDateInput());
-      setFrom(minutesAgoTimeInput(60));
-      setTo(nowTimeInput());
+      const hour = lastHourInputs();
+      setDate(hour.date);
+      setEndDate(hour.endDate);
+      setFrom(hour.from);
+      setTo(hour.to);
     }
     setDescription("");
     setError(null);

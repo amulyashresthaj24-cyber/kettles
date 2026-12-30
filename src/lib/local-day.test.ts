@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addLocalDaysSameClock,
   defaultTimeLogAnchor,
+  lastHourInputs,
   localDayBounds,
   localDayEnd,
   localDayStart,
@@ -119,5 +120,36 @@ describe("defaultTimeLogAnchor", () => {
   it("uses the first day of a future period", () => {
     const now = new Date(2026, 9, 20, 9, 0).getTime();
     expect(defaultTimeLogAnchor(start, end, now)).toBe(start);
+  });
+});
+
+describe("lastHourInputs", () => {
+  it("keeps both clocks on today when the last hour stayed on today", () => {
+    const now = new Date(2026, 11, 16, 14, 0).getTime();
+    expect(lastHourInputs(now)).toEqual({
+      date: "2026-12-16",
+      endDate: "2026-12-16",
+      from: "13:00",
+      to: "14:00",
+    });
+    expect(rangeFromDateClocks("2026-12-16", "13:00", "2026-12-16", "14:00")).toEqual({
+      startedAt: new Date(2026, 11, 16, 13, 0).getTime(),
+      endedAt: now,
+    });
+  });
+
+  it("starts yesterday when the last hour crossed midnight", () => {
+    const now = new Date(2026, 11, 16, 0, 30).getTime();
+    const hour = lastHourInputs(now);
+    expect(hour).toEqual({
+      date: "2026-12-15",
+      endDate: "2026-12-16",
+      from: "23:30",
+      to: "00:30",
+    });
+    expect(rangeFromDateClocks(hour.date, hour.from, hour.endDate, hour.to)).toEqual({
+      startedAt: new Date(2026, 11, 15, 23, 30).getTime(),
+      endedAt: now,
+    });
   });
 });

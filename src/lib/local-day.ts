@@ -95,6 +95,31 @@ export function defaultTimeLogAnchor(periodStart: number, periodEnd: number, now
   return periodStart;
 }
 
+function localClockInput(ms: number): string {
+  const date = new Date(ms);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/**
+ * Default clocks for a new time log opened today: the hour that just ended.
+ * After midnight that hour started yesterday, so both dates are named. Putting
+ * both clocks on today would roll the end onto tomorrow.
+ */
+export function lastHourInputs(now = Date.now()): {
+  date: string;
+  endDate: string;
+  from: string;
+  to: string;
+} {
+  const start = now - 60 * 60_000;
+  return {
+    date: localDateInputValue(start),
+    endDate: localDateInputValue(now),
+    from: localClockInput(start),
+    to: localClockInput(now),
+  };
+}
+
 /**
  * Clock hour on the local day, 0 at midnight and 24 at the next midnight.
  * Uses the wall clock so a spring-forward morning stays on the hour the user sees.
