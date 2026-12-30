@@ -216,17 +216,20 @@ export function repairStaleResumedAt(sessions: Session[]): Session[] {
  */
 export function repairCachedSessions(sessions: Session[]): Session[] {
   return repairClassifiedTimers(
-    clearRunningFrozenAt(reopenEndedTimers(repairStaleResumedAt(sessions)))
+    clearRunningFrozenAt(reopenEndedTimers(repairStaleResumedAt(sessions.map(normalizeSession))))
   );
 }
 
 function sessionRepairChanged(prior: Session, session: Session): boolean {
+  // Filling in a missing state is not a repair the server has to store.
+  // Comparing the raw row would mark every legacy timer unacked on reload.
+  const before = normalizeSession(prior);
   return (
-    (prior.state ?? "") !== (session.state ?? "") ||
-    !!prior.paused !== !!session.paused ||
+    (before.state ?? "") !== (session.state ?? "") ||
+    !!before.paused !== !!session.paused ||
     (prior.frozenAt ?? null) !== (session.frozenAt ?? null) ||
     (prior.endedAt ?? null) !== (session.endedAt ?? null) ||
-    !!prior.isDraft !== !!session.isDraft ||
+    !!before.isDraft !== !!session.isDraft ||
     (prior.durationSeconds ?? 0) !== (session.durationSeconds ?? 0) ||
     (prior.resumedAt ?? null) !== (session.resumedAt ?? null)
   );

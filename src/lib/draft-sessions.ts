@@ -6,6 +6,7 @@
  * the drafts page does not become a second archive.
  */
 
+import { normalizeSession } from "./store/model";
 import type { Session } from "./types";
 
 export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -21,7 +22,7 @@ export function draftExpiresAt(session: Session): number {
 
 /** Only banked drafts expire. A live unclassified timer is still in progress. */
 export function isExpiredDraft(session: Session, now: number): boolean {
-  if ((session.state ?? "") !== "draft") return false;
+  if (normalizeSession(session).state !== "draft") return false;
   return now - draftReferenceTime(session) >= DRAFT_TTL_MS;
 }
 

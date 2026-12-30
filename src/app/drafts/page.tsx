@@ -14,6 +14,7 @@ import { useApp } from "@/lib/store-supabase";
 import { formatDate, formatDuration } from "@/lib/format";
 import { indexById } from "@/lib/collections";
 import { draftExpiresAt, draftReferenceTime } from "@/lib/draft-sessions";
+import { normalizeSession } from "@/lib/store/model";
 import type { Session } from "@/lib/types";
 
 function DraftsContent() {
@@ -34,7 +35,7 @@ function DraftsContent() {
   const drafts = useMemo(
     () =>
       sessions
-        .filter((session) => session.state === "draft")
+        .filter((session) => normalizeSession(session).state === "draft")
         .slice()
         .sort((a, b) => draftReferenceTime(b) - draftReferenceTime(a)),
     [sessions]

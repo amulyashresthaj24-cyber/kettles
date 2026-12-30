@@ -374,7 +374,7 @@ function ProjectOverview({
   const confirmedSessions = useMemo(
     () =>
       sessions.filter(
-        (session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed"
+        (session) => session.projectId === project.id && session.isDraft !== true && (session.state ?? "confirmed") === "confirmed"
       ),
     [sessions, project.id]
   );
@@ -548,7 +548,7 @@ function ProjectSettings({
   const confirmedSessions = useMemo(
     () =>
       sessions.filter(
-        (session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed"
+        (session) => session.projectId === project.id && session.isDraft !== true && (session.state ?? "confirmed") === "confirmed"
       ),
     [sessions, project.id]
   );

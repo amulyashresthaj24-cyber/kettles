@@ -123,6 +123,14 @@ describe("repairCachedSessions", () => {
     expect(repaired.frozenAt).toBeUndefined();
     expect(repaired.state).toBe("running");
   });
+
+  it("keeps a finished draft without a state off confirmed hours", () => {
+    const [repaired] = repairCachedSessions([
+      session({ state: undefined, endedAt: NOW, isDraft: true, paused: true }),
+    ]);
+    expect(repaired.state).toBe("draft");
+    expect(repaired.isDraft).toBe(true);
+  });
 });
 
 describe("ackLocalSessionRepairs", () => {
@@ -142,6 +150,14 @@ describe("ackLocalSessionRepairs", () => {
   it("leaves an unchanged row alone", () => {
     const row = session({ updatedAt: NOW - 5_000 });
     expect(ackLocalSessionRepairs([row], [row], NOW)[0]).toBe(row);
+  });
+
+  it("does not mark a missing state as an unacked repair", () => {
+    const prior = session({ state: undefined, endedAt: NOW, isDraft: true, paused: true, updatedAt: NOW - 5_000 });
+    const [repaired] = repairCachedSessions([prior]);
+    const [acked] = ackLocalSessionRepairs([prior], [repaired], NOW);
+    expect(acked.state).toBe("draft");
+    expect(acked.unacked).toBeUndefined();
   });
 });
 

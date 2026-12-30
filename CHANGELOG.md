@@ -8,6 +8,7 @@
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.
 - Game Mode, analytics, reports, invoices, and shares leave out a finished draft that never stored a confirmed state.
+- Reloading the app repairs that same finished draft before the pet or Analog day strip can count it.
 - Creating or updating a share link returns 400 for invalid JSON instead of 500.
 - Opening the desktop app sends an unfinished account to onboarding instead of the dashboard.
 - Reviewing an agent draft from the pet opens the timer so the hours can be named.

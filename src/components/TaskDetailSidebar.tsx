@@ -229,7 +229,7 @@ function TaskFields({
     : undefined;
   const liveStatus = liveTimerStatusLabel(liveSession);
   const logged = useMemo(() => {
-    const own = sessions.filter((s) => s.taskId === task.id && (s.state ?? "confirmed") === "confirmed" && s.endedAt);
+    const own = sessions.filter((s) => s.taskId === task.id && s.isDraft !== true && (s.state ?? "confirmed") === "confirmed" && s.endedAt);
     return { seconds: own.reduce((sum, s) => sum + elapsedSecondsFor(s), 0), count: own.length };
   }, [sessions, task.id]);
 

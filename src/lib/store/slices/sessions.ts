@@ -793,7 +793,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     if (action === "finish_at_idle" && get().preferences?.gameModeEnabled) {
       const banked = get().sessions.find((s) => s.id === id);
-      if (banked && (banked.state ?? "confirmed") === "confirmed") {
+      if (banked && normalizeSession(banked).state === "confirmed") {
         void get().awardSessionConfirmation(banked, false);
       }
     }

@@ -4,7 +4,7 @@ import { isTimestampBilled, parseBilledThrough } from "../../billed";
 import { findClientByNormalizedName, planProjectClientLink } from "../../clients";
 import { uid } from "../../format";
 import type { Client, Project, Session, Task } from "../../types";
-import { applyProjectPatchFields, projectWithPatch, taskUpdatePayload } from "../model";
+import { applyProjectPatchFields, normalizeSession, projectWithPatch, taskUpdatePayload } from "../model";
 import type { GetState, SetState, State, TaskPatch } from "../types";
 import { handleSessionApiError, optimisticRowWrite, persistSessionPatch, rollbackSessionPatch, writeEntity } from "../writes";
 
@@ -214,7 +214,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
           next.taskId = "";
           // Confirmed hours, and a timer that was already running on this task,
           // stay classified. Only a draft is still waiting for a task.
-          if ((next.state ?? "confirmed") !== "draft") next.isDraft = false;
+          if (normalizeSession(next).state !== "draft") next.isDraft = false;
         }
         // The billed-through cutoff lived on the project. Copy it onto hours
         // that were already closed, or deleting the project puts them back
@@ -352,7 +352,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
       sessions: get().sessions.map((session) => {
         if (session.taskId !== id) return session;
         const next = { ...session, taskId: "", updatedAt: Date.now(), unacked: true };
-        if ((next.state ?? "confirmed") !== "draft") next.isDraft = false;
+        if (normalizeSession(next).state !== "draft") next.isDraft = false;
         unlinked.push(next);
         return next;
       }),

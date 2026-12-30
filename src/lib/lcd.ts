@@ -6,6 +6,7 @@
 import { localDayEnd, localHourOfDay } from "./local-day";
 import { reconcileSessionBounds } from "./report/data";
 import { activeSince, elapsedSecondsFor, hasTruthfulTimeline } from "./session-timeline";
+import { normalizeSession } from "./store/model";
 import type { Session } from "./types";
 
 const MINUTE = 60_000;
@@ -45,7 +46,7 @@ const GAP_MINUTES = 45;
 const DEFAULT_HOURS = [7, 21] as const;
 
 function blockFor(session: Session, now: number): DayBlock | null {
-  const state = session.state ?? "confirmed";
+  const state = normalizeSession(session).state ?? "confirmed";
   if (state === "discarded") return null;
   const base = { taskId: session.taskId };
   if (!session.endedAt) {
@@ -124,7 +125,7 @@ export function weekDays(sessions: Session[], weekStart: number): WeekDay[] {
   );
   const days = starts.slice(0, 7).map((start) => ({ start, billable: 0, internal: 0 }));
   for (const session of sessions) {
-    if (!session.endedAt || session.isDraft === true || (session.state ?? "confirmed") !== "confirmed") continue;
+    if (!session.endedAt || normalizeSession(session).state !== "confirmed") continue;
     const endedAt = session.endedAt;
     let index = -1;
     for (let i = 0; i < 7; i++) {

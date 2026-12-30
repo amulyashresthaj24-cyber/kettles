@@ -47,7 +47,7 @@ import { localDayBounds } from "@/lib/local-day";
 import { durationBetweenClockTimes, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
-import { isOpenTimer } from "@/lib/store/model";
+import { isOpenTimer, normalizeSession } from "@/lib/store/model";
 import { canLogClassifiedTimer, classifiedTimerTaskTitle } from "@/lib/timer-finish";
 import { SessionBrowserSites } from "@/components/SessionBrowserSites";
 import { useNow } from "@/lib/use-now";
@@ -115,14 +115,14 @@ function buildSessionReflection({
     const ref = sessionReferenceTime(item);
     return ref >= start && ref < end;
   });
-  const todayDrafts = todaySessions.filter((item) => item.state === "draft");
+  const todayDrafts = todaySessions.filter((item) => normalizeSession(item).state === "draft");
   if (includeCleanDraftReflection && todayDrafts.length === 0) return "No drafts left today.";
 
   if (notesCount > 0) {
     return `You captured ${notesCount} note${notesCount === 1 ? "" : "s"} for your report.`;
   }
 
-  const confirmedToday = todaySessions.filter((item) => (item.state ?? "confirmed") === "confirmed");
+  const confirmedToday = todaySessions.filter((item) => normalizeSession(item).state === "confirmed");
   const longestToday = Math.max(...confirmedToday.map((item) => item.durationSeconds), 0);
   if (logged.durationSeconds >= longestToday && confirmedToday.length > 1) {
     return "This was your longest session today.";
@@ -130,7 +130,7 @@ function buildSessionReflection({
 
   if (project) {
     const projectSeconds = sessions
-      .filter((item) => item.projectId === project.id && (item.state ?? "confirmed") === "confirmed")
+      .filter((item) => item.projectId === project.id && normalizeSession(item).state === "confirmed")
       .reduce((total, item) => total + item.durationSeconds, 0);
     if (projectSeconds >= 10 * 3600 && projectSeconds - logged.durationSeconds < 10 * 3600) {
       return `${project.name} crossed 10 logged hours.`;
@@ -138,7 +138,7 @@ function buildSessionReflection({
   }
 
   if (task) {
-    const taskSessions = sessions.filter((item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed");
+    const taskSessions = sessions.filter((item) => item.taskId === task.id && normalizeSession(item).state === "confirmed");
     if (taskSessions.length > 1) {
       return `This task was completed after ${taskSessions.length} sessions.`;
     }
@@ -314,7 +314,7 @@ export default function TimerPage() {
   }, [session, isFinishing, isDraft]);
   const noteCount = session?.notes?.length ?? 0;
   const draftSessions = useMemo(
-    () => sessions.filter((item) => item.state === "draft"),
+    () => sessions.filter((item) => normalizeSession(item).state === "draft"),
     [sessions]
   );
   const openTaskCount = useMemo(
@@ -326,14 +326,14 @@ export default function TimerPage() {
   const todaySeconds = useMemo(
     () =>
       sessions
-        .filter((item) => item.endedAt && (item.state ?? "confirmed") === "confirmed" && item.endedAt >= today.start && item.endedAt < today.end)
+        .filter((item) => item.endedAt && normalizeSession(item).state === "confirmed" && item.endedAt >= today.start && item.endedAt < today.end)
         .reduce((sum, item) => sum + item.durationSeconds, 0),
     [sessions, today.start, today.end]
   );
   const loggedOnTask = useMemo(
     () =>
       session?.taskId
-        ? sessions.filter((item) => item.taskId === session.taskId && (item.state ?? "confirmed") === "confirmed")
+        ? sessions.filter((item) => item.taskId === session.taskId && normalizeSession(item).state === "confirmed")
         : [],
     [sessions, session?.taskId]
   );
@@ -610,7 +610,7 @@ export default function TimerPage() {
       const state = useApp.getState();
       const taskSessions = task
         ? state.sessions.filter(
-            (item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed"
+            (item) => item.taskId === task.id && normalizeSession(item).state === "confirmed"
           )
         : [logged];
       setLoggedSession({

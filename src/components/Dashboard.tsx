@@ -20,6 +20,7 @@ import {
   CalendarBlank as CalendarIcon,
 } from "@/components/ui/icon";
 import { isClosingSession, useApp } from "@/lib/store-supabase";
+import { normalizeSession } from "@/lib/store/model";
 import { formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
 import { localDayBounds } from "@/lib/local-day";
@@ -220,7 +221,7 @@ export default function Dashboard() {
         if (session.endedAt >= todayStart && session.endedAt < todayEnd) today.push(session);
         if (session.endedAt >= weekStart && session.endedAt < weekEnd) week.push(session);
       }
-      if (session.state === "draft") {
+      if (normalizeSession(session).state === "draft") {
         const at = sessionReferenceTime(session);
         if (at >= todayStart && at < todayEnd) drafts.push(session);
       }

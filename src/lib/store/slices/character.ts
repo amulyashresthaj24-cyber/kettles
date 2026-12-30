@@ -26,7 +26,7 @@ import type {
   CustomReward,
 } from "../../rpg/types";
 import { api } from "../../supabase";
-import { isRemoteId } from "../model";
+import { isRemoteId, normalizeSession } from "../model";
 import type { GetState, SetState, State } from "../types";
 
 const MAX_CACHED_KEYS = 500;
@@ -563,7 +563,7 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
     if (idempotencyKey.startsWith("session:")) {
       const sessionId = idempotencyKey.slice("session:".length);
       const session = get().sessions.find((row) => row.id === sessionId);
-      if (!session || (session.state ?? "confirmed") !== "confirmed" || !isRemoteId(session.id)) {
+      if (!session || normalizeSession(session).state !== "confirmed" || !isRemoteId(session.id)) {
         return false;
       }
       const isManual = session.source === "manual";

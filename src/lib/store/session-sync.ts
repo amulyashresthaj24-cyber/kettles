@@ -31,7 +31,7 @@ function applyPendingParentDeletes(session: Session, local?: Session): Session {
   } else if (taskGone) {
     next.taskId = "";
   }
-  if ((projectGone || taskGone) && (next.state ?? "confirmed") !== "draft") {
+  if ((projectGone || taskGone) && normalizeSession(next).state !== "draft") {
     next.isDraft = false;
   }
   // The billed-through stamp is copied onto the session when its project is

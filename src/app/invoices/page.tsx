@@ -130,6 +130,7 @@ function InvoicesContent() {
           (session) =>
             sessionMatchesInvoiceLine(session, line) &&
             !!session.endedAt &&
+            session.isDraft !== true &&
             (session.state ?? "confirmed") === "confirmed" &&
             !sessionInvoiceBilled(session, null) &&
             session.endedAt <= line.latestEndedAt
