@@ -196,6 +196,36 @@ describe("mergeSessionLists", () => {
     });
   });
 
+  it("lets a resolved idle recovery replace a stale unacked pending gap", () => {
+    const remote = session({
+      state: "running",
+      paused: false,
+      updatedAt: NOW + 5_000,
+      pendingIdleRecovery: {
+        id: "idle-1",
+        detectedAt: NOW,
+        idleStartedAt: NOW - 60_000,
+        idleSeconds: 60,
+        status: "trimmed",
+      },
+    });
+    const local = session({
+      state: "paused",
+      paused: true,
+      updatedAt: NOW,
+      unacked: true,
+      pendingIdleRecovery: {
+        id: "idle-1",
+        detectedAt: NOW,
+        idleStartedAt: NOW - 60_000,
+        idleSeconds: 60,
+        status: "pending",
+      },
+    });
+    expect(mergeSessionLists([remote], [local])[0].pendingIdleRecovery?.status).toBe("trimmed");
+    expect(mergeSessionLists([remote], [local])[0].state).toBe("running");
+  });
+
   it("keeps an unacked local pause even when the server stamp is newer", () => {
     const remote = session({ state: "running", paused: false, updatedAt: NOW + 60_000 });
     const local = session({

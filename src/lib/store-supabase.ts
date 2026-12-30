@@ -29,7 +29,7 @@ import { createLoadingSlice } from "./store/slices/loading";
 import { createPreferencesSlice } from "./store/slices/preferences";
 import { createSessionsSlice } from "./store/slices/sessions";
 import { createSharesSlice } from "./store/slices/shares";
-import { bindSessionAckStore } from "./store/writes";
+import { bindSessionAckStore, clearSessionUnacked } from "./store/writes";
 
 export { DEFAULT_PREFERENCES } from "./store/defaults";
 export { remapStoreIds, repairStaleResumedAt } from "./store/model";
@@ -147,6 +147,14 @@ if (typeof window !== "undefined") {
         remap.entity === "tasks" ? `task:${remap.remoteId}` : `session:${remap.remoteId}`
       );
     }
+  });
+
+  // A queued session write used to stay `unacked` after it landed, so the next
+  // load preferred this device's older row over a newer edit from elsewhere.
+  getSyncEngine().subscribeSyncSuccess((op) => {
+    if (op.entity !== "sessions" || (op.action !== "update" && op.action !== "create")) return;
+    const updatedAt = typeof op.payload.updatedAt === "number" ? op.payload.updatedAt : undefined;
+    clearSessionUnacked(op.entityId, updatedAt);
   });
 
   // A workspace that never loaded (started offline, or the server was down)

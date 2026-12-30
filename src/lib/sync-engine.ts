@@ -56,6 +56,7 @@ export type SyncStatus = "idle" | "syncing" | "error" | "offline" | "blocked";
 
 type SyncListener = (status: SyncStatus, pending: number) => void;
 type IdRemapListener = (remap: IdRemap) => void;
+type SyncSuccessListener = (op: SyncOperation) => void;
 type EntityApi = {
   create: (payload: Record<string, unknown>) => Promise<unknown>;
   update: (id: string, payload: Record<string, unknown>) => Promise<unknown>;
@@ -149,6 +150,7 @@ class SyncEngine {
   private status: SyncStatus = "idle";
   private listeners: SyncListener[] = [];
   private remapListeners: IdRemapListener[] = [];
+  private successListeners: SyncSuccessListener[] = [];
   private syncTimer: ReturnType<typeof setInterval> | null = null;
   private isSyncing = false;
   /** Shared by every caller that arrives while a flush is already sending. */
@@ -461,6 +463,14 @@ class SyncEngine {
     };
   }
 
+  /** A queued write reached the server. The store uses this to clear local ack flags. */
+  subscribeSyncSuccess(listener: SyncSuccessListener): () => void {
+    this.successListeners.push(listener);
+    return () => {
+      this.successListeners = this.successListeners.filter((l) => l !== listener);
+    };
+  }
+
   /** Operations that exhausted their retries and are awaiting a user decision. */
   getDeadLetters(): SyncDeadLetter[] {
     return [...this.deadLetters];
@@ -581,6 +591,7 @@ class SyncEngine {
         const remap = await this.executeOperation(op);
         // Remove from queue on success
         this.queue = this.queue.filter((q) => q.id !== op.id);
+        this.successListeners.forEach((listener) => listener(op));
         if (remap) {
           // Apply immediately so the very next operation in this batch — which
           // may reference the local id — executes against the real one. The
@@ -668,6 +679,7 @@ class SyncEngine {
       this.syncTimer = null;
     }
     this.listeners = [];
+    this.successListeners = [];
   }
 
   // -------------------------------------------------------------------------

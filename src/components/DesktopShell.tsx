@@ -209,15 +209,20 @@ export function DesktopShell() {
   const handleShortcut = useCallback(
     async (action: string) => {
       switch (action) {
-        case "toggle_timer":
-          if (!activeSession) return;
-          if (activeSession.paused || activeSession.state === "paused") {
-            if (activeSession.pendingIdleRecovery?.status === "pending") return;
+        case "toggle_timer": {
+          const state = useApp.getState();
+          const live = state.activeSessionId
+            ? state.sessions.find((session) => session.id === state.activeSessionId)
+            : undefined;
+          if (!live) return;
+          if (live.paused || live.state === "paused") {
+            if (live.pendingIdleRecovery?.status === "pending") return;
             await resumeSession();
           } else {
             await pauseSession();
           }
           break;
+        }
 
         // No "toggle_mini_mode" case: Rust calls the command directly on
         // Alt+Shift+T and never emits that action.
@@ -228,7 +233,7 @@ export function DesktopShell() {
           break;
       }
     },
-    [activeSession, pauseSession, resumeSession]
+    [pauseSession, resumeSession]
   );
 
   // -----------------------------------------------------------------------
@@ -236,17 +241,21 @@ export function DesktopShell() {
   // -----------------------------------------------------------------------
   const handleIdle = useCallback(
     async (idleSeconds: number) => {
-      if (!autoPauseOnIdleEnabled) return;
-      if (!activeSession) return;
-      if (activeSession.state !== "running") return;
+      const state = useApp.getState();
+      if (state.preferences?.autoPauseOnIdleEnabled === false) return;
+      const live = state.activeSessionId
+        ? state.sessions.find((session) => session.id === state.activeSessionId)
+        : undefined;
+      if (!live) return;
+      if (live.state !== "running") return;
 
       // Pause at the moment input stopped, not at detection, and leave the gap
       // open. The old behavior froze the timer at `now` and told the user after
       // the fact — which silently billed the idle stretch as work and gave them
       // nothing to correct.
-      await useApp.getState().pauseSessionForIdle(idleSeconds);
+      await state.pauseSessionForIdle(idleSeconds);
     },
-    [activeSession, autoPauseOnIdleEnabled]
+    []
   );
 
   /**

@@ -261,6 +261,22 @@ describe("SyncEngine id remapping", () => {
     ]);
   });
 
+  it("reports a successful queued update so the store can clear its ack flag", async () => {
+    const seen: Array<{ entity: string; entityId: string }> = [];
+    const stop = engine.subscribeSyncSuccess((op) => seen.push({ entity: op.entity, entityId: op.entityId }));
+    engine.enqueue({
+      entity: "sessions",
+      action: "update",
+      entityId: "remote-sessions",
+      payload: { updatedAt: 20 },
+    });
+    online = true;
+    await engine.flush();
+    stop();
+
+    expect(seen).toEqual([{ entity: "sessions", entityId: "remote-sessions" }]);
+  });
+
   it("reports nothing when the server echoes the id back", async () => {
     createdIdFor = () => "local-s";
     engine.enqueue({ entity: "sessions", action: "create", entityId: "local-s", payload: {} });
