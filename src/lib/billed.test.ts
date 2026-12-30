@@ -170,6 +170,19 @@ describe("summarizeProjectBilled", () => {
     expect(summary.sessionCount).toBe(1);
     expect(summary.billedSeconds).toBe(3 * HOUR);
   });
+
+  it("treats a session cutoff as billed even when the project has none", () => {
+    const closed = session({
+      id: "closed",
+      startedAt: atLocal(2026, 9, 20, 9),
+      endedAt: atLocal(2026, 9, 20, 11),
+      durationSeconds: 2 * HOUR,
+      billedThrough: "2026-09-20",
+    });
+    const summary = summarizeProjectBilled([closed], project());
+    expect(summary.billedSeconds).toBe(2 * HOUR);
+    expect(summary.unbilledSeconds).toBe(0);
+  });
 });
 
 describe("billedTimelineLayout", () => {

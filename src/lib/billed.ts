@@ -188,7 +188,7 @@ export function summarizeProjectBilled(
     const seconds = Math.max(0, session.durationSeconds);
     const billable = !!session.billable;
     const cents = earningsCents(seconds, rate.dollarsPerHour, billable);
-    const billed = isTimestampBilled(session.endedAt, billedThrough);
+    const billed = sessionInvoiceBilled(session, billedThrough);
 
     summary.sessionCount += 1;
     if (!billable) summary.nonBillableSeconds += seconds;
