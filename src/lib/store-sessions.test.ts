@@ -3413,6 +3413,29 @@ describe("paused timers keep the pause as their end", () => {
     clearSessionNoteDraft();
   });
 
+  it("keeps a typed note when the companion confirms the timer", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    writeSessionNoteDraft("called the client");
+    const running = active();
+    remoteSessions = [
+      {
+        ...running,
+        state: "confirmed",
+        paused: true,
+        endedAt: running.startedAt + 60_000,
+        durationSeconds: 60,
+        updatedAt: Date.now() + 1_000,
+      },
+    ];
+
+    await useApp.getState().loadSessions();
+
+    const closed = useApp.getState().sessions.find((session) => session.id === running.id);
+    expect(useApp.getState().activeSessionId).toBeNull();
+    expect(closed?.notes?.map((note) => note.text)).toEqual(["called the client"]);
+    expect(readSessionNoteDraft()).toBe("");
+  });
+
   it("does not copy a typed note onto the next timer", async () => {
     await useApp.getState().startSession(TASK_ID);
     writeSessionNoteDraft("called the client");
