@@ -132,7 +132,15 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
     const nextTags = nextPrivate
       ? currentTags.filter((tag) => tag !== "public")
       : Array.from(new Set([...currentTags, "public"]));
-    await updateProject(project.id, { tags: nextTags });
+    try {
+      await updateProject(project.id, { tags: nextTags });
+    } catch (err) {
+      notify({
+        title: "Couldn't change visibility",
+        description: err instanceof Error ? err.message : `"${project.name}" is unchanged.`,
+        tone: "error",
+      });
+    }
   };
 
   const handleArchiveToggle = async () => {
@@ -536,6 +544,7 @@ function ProjectSettings({
   onUpdateProject: (id: string, patch: Partial<Omit<Project, "id">>) => Promise<void>;
 }) {
   const sessions = useApp((s) => s.sessions);
+  const { notify } = useNotification();
   const confirmedSessions = useMemo(
     () =>
       sessions.filter(
@@ -544,14 +553,44 @@ function ProjectSettings({
     [sessions, project.id]
   );
   const [newTag, setNewTag] = useState("");
+  const [description, setDescription] = useState(project.description || "");
   const visibleTags = (project.tags ?? []).filter((tag) => tag !== "public");
+
+  useEffect(() => {
+    setDescription(project.description || "");
+  }, [project.id, project.description]);
+
+  const saveDescription = async () => {
+    const next = description;
+    const previous = project.description || "";
+    if (next === previous) return;
+    try {
+      await onUpdateProject(project.id, { description: next });
+    } catch (err) {
+      setDescription(previous);
+      notify({
+        title: "Couldn't save the description",
+        description: err instanceof Error ? err.message : `"${project.name}" is unchanged.`,
+        tone: "error",
+      });
+    }
+  };
 
   const handleAddTag = async () => {
     const trimmed = newTag.trim();
     if (!trimmed) return;
     const currentTags = project.tags ?? [];
     if (!currentTags.includes(trimmed)) {
-      await onUpdateProject(project.id, { tags: [...currentTags, trimmed] });
+      try {
+        await onUpdateProject(project.id, { tags: [...currentTags, trimmed] });
+      } catch (err) {
+        notify({
+          title: "Couldn't add the tag",
+          description: err instanceof Error ? err.message : `"${trimmed}" was not saved.`,
+          tone: "error",
+        });
+        return;
+      }
     }
     setNewTag("");
   };
@@ -593,8 +632,9 @@ function ProjectSettings({
           <textarea
             placeholder="Add context, scope, or handoff notes"
             className="min-h-[112px] w-full resize-none rounded-md border border-border-subtle bg-canvas px-sm py-sm text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-            defaultValue={project.description || ""}
-            onBlur={(event) => onUpdateProject(project.id, { description: event.currentTarget.value })}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            onBlur={() => void saveDescription()}
           />
         </section>
 

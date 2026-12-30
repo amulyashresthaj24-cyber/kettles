@@ -216,7 +216,11 @@ vi.mock("./supabase", () => ({
     clients: {
       list: async () => ({ clients: remoteClients }),
       create: async () => ({}),
-      update: async (id: string) => ({ id }),
+      update: async (id: string, payload: Record<string, unknown>) => {
+        apiCalls.push({ method: "clients.update", id, payload });
+        if (apiRefusesUpdates) throw new Error("400: refused");
+        return { id, ...payload };
+      },
       delete: async () => ({}),
     },
     profile: { get: async () => null, upsert: async () => ({}) },
@@ -2996,5 +3000,41 @@ describe("rehydrate repairs cached timers", () => {
     expect(restored?.state).toBe("paused");
     expect(restored?.paused).toBe(true);
     expect(restored?.unacked).toBe(true);
+  });
+});
+
+describe("clearing optional project and client fields", () => {
+  it("sends null so a cleared project description does not come back", async () => {
+    const remoteProject = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    useApp.setState({
+      projects: [{ id: remoteProject, name: "Acme", billable: true, description: "Keep me" } as never],
+    });
+    await useApp.getState().updateProject(remoteProject, { description: null });
+    expect(useApp.getState().projects.find((project) => project.id === remoteProject)?.description).toBeNull();
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "projects.update",
+        id: remoteProject,
+        payload: expect.objectContaining({ description: null }),
+      })
+    );
+  });
+
+  it("sends null so a cleared client company does not come back", async () => {
+    const remoteClient = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
+    useApp.setState({
+      clients: [{ id: remoteClient, name: "Acme", hourlyRate: 100, company: "Acme LLC" } as never],
+    });
+    await useApp.getState().updateClient(remoteClient, { company: null, email: null, phone: null, notes: null });
+    const client = useApp.getState().clients.find((row) => row.id === remoteClient);
+    expect(client?.company).toBeNull();
+    expect(client?.email).toBeNull();
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "clients.update",
+        id: remoteClient,
+        payload: expect.objectContaining({ company: null, email: null, phone: null, notes: null }),
+      })
+    );
   });
 });

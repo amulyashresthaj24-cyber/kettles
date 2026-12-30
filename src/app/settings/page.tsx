@@ -350,10 +350,10 @@ function SettingsContent() {
         await updateClient(editingClient.id, {
           name: clientName.trim(),
           hourlyRate: Number(clientHourlyRate),
-          company: clientCompany.trim() || undefined,
-          email: clientEmail.trim() || undefined,
-          phone: clientPhone.trim() || undefined,
-          notes: clientNotes.trim() || undefined,
+          company: clientCompany.trim() || null,
+          email: clientEmail.trim() || null,
+          phone: clientPhone.trim() || null,
+          notes: clientNotes.trim() || null,
         });
         notify({
           title: "Client updated",

@@ -193,10 +193,10 @@ export interface Client {
   id: string;
   name: string;
   hourlyRate: number;
-  email?: string;
-  phone?: string;
-  company?: string;
-  notes?: string;
+  email?: string | null;
+  phone?: string | null;
+  company?: string | null;
+  notes?: string | null;
   createdAt?: number;
   updatedAt?: number;
 }
@@ -204,7 +204,8 @@ export interface Client {
 export interface Project {
   id: string;
   name: string;
-  description?: string;
+  /** `null` on update clears the description. */
+  description?: string | null;
   /** Assigned client id. Omit/undefined = unassigned; `null` on update clears the link. */
   clientId?: string | null;
   color: ProjectColor;

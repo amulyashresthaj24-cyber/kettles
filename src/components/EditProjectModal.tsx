@@ -112,7 +112,7 @@ export function EditProjectModal({
       }
       await updateProject(project.id, {
         name: name.trim(),
-        description: description.trim() || undefined,
+        description: description.trim() || null,
         color,
         icon,
         billable,

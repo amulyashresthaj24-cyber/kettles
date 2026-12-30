@@ -30,6 +30,8 @@
 - Settings waits for the workspace before listing projects or clients, and export waits too instead of downloading an empty backup.
 - Report export and share wait for the workspace load, so a partial cache cannot be saved or linked as the full report.
 - Invoice copy and mark billed wait for the workspace load, so hours are not closed against missing projects.
+- A refused project description, tag, or visibility change puts the old value back and says so.
+- Clearing a project description or a client's company, email, phone, or notes now sticks after a reload.
 - A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
 - Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
 - Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.
