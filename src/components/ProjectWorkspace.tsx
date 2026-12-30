@@ -565,7 +565,7 @@ function ProjectSettings({
     const previous = project.description || "";
     if (next === previous) return;
     try {
-      await onUpdateProject(project.id, { description: next });
+      await onUpdateProject(project.id, { description: next.trim() || null });
     } catch (err) {
       setDescription(previous);
       notify({
@@ -745,6 +745,7 @@ function RateEditor({
       setEditing(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the rate");
+      setDraft(project.hourlyRate != null && project.hourlyRate > 0 ? String(project.hourlyRate) : "");
     } finally {
       setSaving(false);
     }

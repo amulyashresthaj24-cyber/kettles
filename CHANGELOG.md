@@ -32,6 +32,13 @@
 - Invoice copy and mark billed wait for the workspace load, so hours are not closed against missing projects.
 - A refused project description, tag, or visibility change puts the old value back and says so.
 - Clearing a project description or a client's company, email, phone, or notes now sticks after a reload.
+- A refused billed-through date, project rate, or calendar complete puts the old value back and says so.
+- A session edit that the server refuses on reload now shows an error instead of failing only in the console.
+- Clearing a time-log description now removes the note instead of leaving the old text.
+- Saving a new project again after a logo upload fails can unlink the client chosen on the first save.
+- The desktop pet no longer says a finish, estimate, or new task succeeded when the server refused it.
+- A refused task tag change says so instead of failing only in the console.
+- Confirming a draft says so when the task cannot be created or renamed.
 - A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
 - Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
 - Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.

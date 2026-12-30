@@ -304,8 +304,8 @@ export function reconcileSessionTasks(
 
 /**
  * Re-apply the fields of a project patch whose empty value means "clear":
- * client, billed-through date and logo. Run after anything else is merged in,
- * so a response that omits a cleared field cannot bring it back.
+ * client, billed-through date, logo and description. Run after anything else
+ * is merged in, so a response that omits a cleared field cannot bring it back.
  */
 export function applyProjectPatchFields(project: Project, patch: Partial<Omit<Project, "id">>): Project {
   let next = project;
@@ -338,6 +338,11 @@ export function applyProjectPatchFields(project: Project, patch: Partial<Omit<Pr
   if (patch.completedAt === null) {
     const cleared = { ...next };
     delete cleared.completedAt;
+    next = cleared;
+  }
+  if (patch.description === null || patch.description === "") {
+    const cleared = { ...next };
+    delete cleared.description;
     next = cleared;
   }
   return next;

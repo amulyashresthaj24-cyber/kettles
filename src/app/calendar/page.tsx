@@ -19,12 +19,33 @@ import { AddTaskModal } from "@/components/AddTaskModal";
 import { TaskDetailSidebar } from "@/components/TaskDetailSidebar";
 import { Button } from "@/components/ui/button";
 import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
-import type { Task, Project, GoogleCalendarEvent } from "@/lib/types";
+import type { Task, Project, GoogleCalendarEvent, TaskStatus } from "@/lib/types";
 import { GOOGLE_CALENDAR_ENABLED, getProjectColor, projectTint } from "@/lib/constants";
 import { ProjectMark } from "@/components/ProjectMark";
 import { groupBy, indexById } from "@/lib/collections";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 import { SkeletonRows } from "@/components/ui/skeleton";
+import { useNotification } from "@/components/ui/notification";
+
+async function toggleCalendarTaskStatus(
+  task: Task,
+  next: TaskStatus,
+  setTaskStatus: (id: string, status: TaskStatus) => Promise<void>,
+  notify: (input: { title: string; description: string; tone: "error" }) => void
+) {
+  try {
+    await setTaskStatus(task.id, next);
+  } catch (err) {
+    notify({
+      title: next === "done" ? "Couldn't complete task" : "Couldn't reopen task",
+      description:
+        err instanceof Error && err.message
+          ? err.message
+          : `"${task.title}" is unchanged.`,
+      tone: "error",
+    });
+  }
+}
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -994,6 +1015,7 @@ function DayView({
   const hours = Array.from({ length: 24 }, (_, i) => i);
   const scrollRef = useRef<HTMLDivElement>(null);
   const setTaskStatus = useApp((s) => s.setTaskStatus);
+  const { notify } = useNotification();
 
   const nowMin = today.getHours() * 60 + today.getMinutes();
   const nowTop = (nowMin / 60) * DAY_HOUR_PX;
@@ -1223,7 +1245,7 @@ function DayView({
                       background: isDone ? "var(--success)" : "var(--surface-mid)",
                       transitionDuration: "var(--motion-fast)",
                     }}
-                    onClick={(e) => { e.stopPropagation(); setTaskStatus(ev.task.id, isDone ? "todo" : "done"); }}
+                    onClick={(e) => { e.stopPropagation(); void toggleCalendarTaskStatus(ev.task, isDone ? "todo" : "done", setTaskStatus, notify); }}
                     aria-label={isDone ? "Mark as todo" : "Mark as done"}
                   >
                     <svg width="8" height="6" viewBox="0 0 8 6" fill="none">
@@ -1518,13 +1540,14 @@ function UpcomingTaskRow({
   activeTaskId: string | null;
 }) {
   const setTaskStatus = useApp((s) => s.setTaskStatus);
+  const { notify } = useNotification();
   const timeStr = ev.date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const isDone = ev.task.status === "done";
   const isActive = ev.task.id === activeTaskId;
 
   function handleToggle(e: React.MouseEvent) {
     e.stopPropagation();
-    setTaskStatus(ev.task.id, isDone ? "todo" : "done");
+    void toggleCalendarTaskStatus(ev.task, isDone ? "todo" : "done", setTaskStatus, notify);
   }
 
   return (
@@ -1670,6 +1693,7 @@ function EventPill({
   style?: React.CSSProperties;
 }) {
   const setTaskStatus = useApp((s) => s.setTaskStatus);
+  const { notify } = useNotification();
   const isDone = ev.task.status === "done";
   const isActive = ev.task.id === activeTaskId;
 
@@ -1706,7 +1730,7 @@ function EventPill({
           background: isDone ? "var(--success)" : "var(--surface-mid)",
           transitionDuration: "var(--motion-fast)",
         }}
-        onClick={(e) => { e.stopPropagation(); setTaskStatus(ev.task.id, isDone ? "todo" : "done"); }}
+        onClick={(e) => { e.stopPropagation(); void toggleCalendarTaskStatus(ev.task, isDone ? "todo" : "done", setTaskStatus, notify); }}
         aria-label={isDone ? "Mark as todo" : "Mark as done"}
       >
         <svg width="8" height="6" viewBox="0 0 8 6" fill="none">

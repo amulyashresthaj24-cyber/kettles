@@ -694,6 +694,10 @@ export default function TimerPage() {
         celebrate,
         includeCleanDraftReflection: true,
       });
+    } catch (err) {
+      setDraftErrors([
+        err instanceof Error && err.message ? err.message : "Could not save this draft.",
+      ]);
     } finally {
       draftConfirming.current = false;
     }

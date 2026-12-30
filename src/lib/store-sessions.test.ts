@@ -1993,6 +1993,28 @@ describe("manual sessions are marked as manual", () => {
     ]);
   });
 
+  it("clears a manual log description when the edit sends an empty one", async () => {
+    const startedAt = Date.now() - 1_800_000;
+    const created = await useApp.getState().addManualSession({
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+      description: "Homepage copy",
+    });
+    const updated = await useApp.getState().updateManualSession(created!.id, {
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+      description: "",
+    });
+    expect(updated?.notes).toEqual([]);
+    expect(useApp.getState().sessions.find((session) => session.id === created!.id)?.notes).toEqual([]);
+  });
+
   it("logs time for a task that has no project", async () => {
     const looseId = "task-loose";
     useApp.setState({
@@ -2609,6 +2631,37 @@ describe("reload keeps a session edit the server has not stored yet", () => {
     expect(kept?.state).toBe("paused");
     expect(kept?.paused).toBe(true);
   });
+
+  it("shows an error when the server refuses an unacked session edit on reload", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSession();
+    const paused = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(paused?.state).toBe("paused");
+
+    useApp.setState({
+      sessions: [{ ...paused!, unacked: true }],
+      error: null,
+    });
+    remoteSessions = [
+      {
+        ...paused!,
+        state: "running",
+        paused: false,
+        unacked: undefined,
+        updatedAt: (paused!.updatedAt ?? Date.now()) + 60_000,
+      },
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+    apiRefusesSessionUpdates = true;
+
+    await useApp.getState().loadAll();
+    const kept = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(kept?.state).toBe("paused");
+    expect(kept?.unacked).toBe(true);
+    expect(useApp.getState().error).toContain("refused");
+  });
 });
 
 describe("idle return persists while the create is in flight", () => {
@@ -3010,7 +3063,7 @@ describe("clearing optional project and client fields", () => {
       projects: [{ id: remoteProject, name: "Acme", billable: true, description: "Keep me" } as never],
     });
     await useApp.getState().updateProject(remoteProject, { description: null });
-    expect(useApp.getState().projects.find((project) => project.id === remoteProject)?.description).toBeNull();
+    expect(useApp.getState().projects.find((project) => project.id === remoteProject)?.description).toBeUndefined();
     expect(apiCalls).toContainEqual(
       expect.objectContaining({
         method: "projects.update",
@@ -3034,6 +3087,22 @@ describe("clearing optional project and client fields", () => {
         method: "clients.update",
         id: remoteClient,
         payload: expect.objectContaining({ company: null, email: null, phone: null, notes: null }),
+      })
+    );
+  });
+
+  it("sends null so a cleared project client does not come back", async () => {
+    const remoteProject = "cccccccc-dddd-eeee-ffff-000000000000";
+    useApp.setState({
+      projects: [{ id: remoteProject, name: "Acme", billable: true, clientId: "client-1" } as never],
+    });
+    await useApp.getState().updateProject(remoteProject, { clientId: null });
+    expect(useApp.getState().projects.find((project) => project.id === remoteProject)?.clientId).toBeUndefined();
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "projects.update",
+        id: remoteProject,
+        payload: expect.objectContaining({ clientId: null }),
       })
     );
   });

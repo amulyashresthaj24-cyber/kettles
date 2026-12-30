@@ -612,9 +612,25 @@ export function DesktopShell() {
           case "extend":
             await useApp.getState().extendSession(payload.minutes ?? 5);
             break;
-          case "complete":
+          case "complete": {
+            const live = useApp.getState();
+            const current = live.sessions.find((session) => session.id === live.activeSessionId);
+            if (!current) break;
             await finishSession();
+            const after = useApp.getState().sessions.find(
+              (session) => session.id === current.id || session.id === live.activeSessionId
+            );
+            // A refused finish puts the timer back. Stay quiet about a review
+            // that never opened.
+            if (after?.state !== "finishing") {
+              void petSignal({
+                quote: "Those hours weren't finished.",
+                quoteKind: "chat",
+                state: "failed",
+              });
+            }
             break;
+          }
           case "confirm": {
             // Confirm refuses an unclassified draft. Open the timer so the
             // hours can be given a task instead of leaving Save as a no-op.
@@ -676,7 +692,16 @@ export function DesktopShell() {
             }
 
             const next = Math.round(estimateMinutes);
-            await state.updateTask(taskId, { estimateMinutes: next });
+            try {
+              await state.updateTask(taskId, { estimateMinutes: next });
+            } catch {
+              void petSignal({
+                quote: "The estimate wasn't saved.",
+                quoteKind: "chat",
+                state: "failed",
+              });
+              break;
+            }
             resolveOutcome(payload.interventionKey, "acted");
             void petSignal({
               quote: `Estimate is now ${next}m.`,
@@ -773,12 +798,22 @@ export function DesktopShell() {
         } else {
           const state = useApp.getState();
           const activeProj = projectIdForQuickTask(state.projects, state.selectedProjectId);
-          await state.addTask({
-            title: text,
-            projectId: activeProj,
-            urgency: "normal",
-            status: "todo"
-          });
+          try {
+            await state.addTask({
+              title: text,
+              projectId: activeProj,
+              urgency: "normal",
+              status: "todo"
+            });
+          } catch {
+            petSignal({
+              event: "hover" as any,
+              quote: "That task wasn't saved.",
+              quoteKind: "chat",
+              state: "failed",
+            });
+            return;
+          }
           petSignal({
             event: "hover" as any,
             quote: "Saved as a new task.",

@@ -231,10 +231,14 @@ describe("projectWithPatch", () => {
   const base = { id: "p", name: "Acme", clientId: "c1", billedThrough: "2026-01-31", logoPath: "u/f.webp" } as unknown as Project;
 
   it("clears fields patched to null or empty", () => {
-    const next = projectWithPatch(base, { clientId: null, billedThrough: "", logoPath: null } as never);
+    const next = projectWithPatch(
+      { ...base, description: "Keep me" },
+      { clientId: null, billedThrough: "", logoPath: null, description: null } as never
+    );
     expect(next.clientId).toBeUndefined();
     expect(next.billedThrough).toBeUndefined();
     expect(next.logoPath).toBeUndefined();
+    expect(next.description).toBeUndefined();
   });
 
   it("keeps everything the patch does not touch", () => {

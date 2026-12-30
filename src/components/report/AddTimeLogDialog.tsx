@@ -235,7 +235,8 @@ export function AddTimeLogDialog({
         startedAt,
         endedAt,
         billable,
-        description: description.trim() || undefined,
+        // Empty string on edit: undefined means "keep the old note".
+        description: description.trim(),
       };
 
       const session = isEdit

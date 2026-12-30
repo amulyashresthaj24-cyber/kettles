@@ -107,7 +107,9 @@ export function AddProjectModal({
     let id = createdId;
     try {
       const clientId = await resolveProjectClientLink({ clientName });
-      const payload = { ...fields, ...(clientId ? { clientId } : {}) };
+      // null clears a client chosen on the first submit. Omitting the key
+      // would leave that client on the project after a logo-retry save.
+      const payload = { ...fields, clientId: clientId ?? null };
       if (!id) {
         const created = await addProject(payload);
         id = created.id;

@@ -8,7 +8,7 @@ import { cancelPreferencesPush } from "../preferences-push";
 import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, orphanStartCollides, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
 import type { GetState, SetState, State } from "../types";
-import { adoptServerSessionId, clearSessionAliases, persistSessionPatch, queueMutation, serialWrite, settleWrites, writeEntity } from "../writes";
+import { adoptServerSessionId, clearSessionAliases, handleSessionApiError, persistSessionPatch, queueMutation, serialWrite, settleWrites, writeEntity } from "../writes";
 import { clearPendingManualTasks } from "./sessions";
 import { DEFAULT_PREFERENCES } from "../defaults";
 import { toLocalDateString } from "../../billed";
@@ -138,7 +138,7 @@ async function persistFrozenSessions(before: Session[], after: Session[]) {
 }
 
 /** Resend edits that survived a reload before the server acknowledged them. */
-async function replayUnackedSessions(get: GetState) {
+async function replayUnackedSessions(get: GetState, set: SetState) {
   const pendingDeletes = getSyncEngine().getPendingDeletes("sessions");
   const unacked = get().sessions.filter(
     (session) => session.unacked && isRemoteId(session.id) && !pendingDeletes.has(session.id)
@@ -151,7 +151,7 @@ async function replayUnackedSessions(get: GetState) {
         session.state === "running" ? { ...payload, frozenAt: null } : payload
       );
     } catch (error) {
-      console.warn("Could not resend an unacked session edit:", error);
+      handleSessionApiError(id, error, "Could not resend a session edit", set, get);
     }
   }
 }
@@ -247,7 +247,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       await persistClassifiedTimers(merged, repaired);
       await persistFrozenSessions(repaired, reconciled.sessions);
       await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
-      await replayUnackedSessions(get);
+      await replayUnackedSessions(get, set);
 
       const recovered = reconcileOpenTimers(get().sessions, reconciled.activeSessionId);
       set({
@@ -334,7 +334,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       await persistClassifiedTimers(mergedSessions, repairedSessions);
       await persistFrozenSessions(repairedSessions, sessions);
       await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
-      await replayUnackedSessions(get);
+      await replayUnackedSessions(get, set);
       const recovered = reconcileOpenTimers(get().sessions, get().activeSessionId);
       set({
         sessions: ackLocalSessionRepairs(get().sessions, recovered.sessions),
