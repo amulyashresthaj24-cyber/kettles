@@ -6,6 +6,8 @@ import {
   isDesktop,
   listen,
   invoke,
+  exitMiniMode,
+  showFromTray,
   setIdleDetectionEnabled,
   setIdleThresholdSeconds,
   setAppUsageEnabled,
@@ -20,6 +22,7 @@ import { formatDuration, formatHMS } from "@/lib/format";
 import { getSyncEngine } from "@/lib/sync-engine";
 import { elapsedSecondsFor, idleGapSeconds } from "@/lib/session-timeline";
 import { needsDraftClassify } from "@/lib/store/model";
+import { trayTimerAction, trayTimerState } from "@/lib/tray-timer";
 import { projectIdForQuickTask } from "@/lib/projects-list";
 import {
   agentDisplayName,
@@ -233,9 +236,17 @@ export function DesktopShell() {
           const live = state.activeSessionId
             ? state.sessions.find((session) => session.id === state.activeSessionId)
             : undefined;
-          if (!live) return;
-          if (live.paused || live.state === "paused") {
-            if (live.pendingIdleRecovery?.status === "pending") return;
+          const timerAction = trayTimerAction(trayTimerState(live));
+          if (timerAction === "open") {
+            // Tray labels this Start Timer when idle, and Review Timer while a
+            // finish is waiting. Resume would no-op on a finishing session.
+            await exitMiniMode();
+            await showFromTray();
+            router.push("/timer");
+            return;
+          }
+          if (timerAction === "resume") {
+            if (live?.pendingIdleRecovery?.status === "pending") return;
             await resumeSession();
           } else {
             await pauseSession();
@@ -252,7 +263,7 @@ export function DesktopShell() {
           break;
       }
     },
-    [pauseSession, resumeSession]
+    [pauseSession, resumeSession, router]
   );
 
   // -----------------------------------------------------------------------
@@ -946,12 +957,7 @@ export function DesktopShell() {
     if (!isDesktop()) return;
 
     const push = () => {
-      const state =
-        activeSession?.state === "running"
-          ? "running"
-          : activeSession && (activeSession.paused || activeSession.state === "paused")
-            ? "paused"
-            : "idle";
+      const state = trayTimerState(activeSession);
 
       const task =
         state === "idle"

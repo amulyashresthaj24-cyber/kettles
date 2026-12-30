@@ -192,11 +192,13 @@ fn set_tray_state(
 ) {
     let running = state == "running";
     let paused = state == "paused";
+    let finishing = state == "finishing";
 
     if let Some(tray) = app.tray_by_id("main-tray") {
         let tooltip = match state.as_str() {
             "running" => "Flowmate – Timer Running",
             "paused" => "Flowmate – Timer Paused",
+            "finishing" => "Flowmate – Timer Review",
             _ => "Flowmate – Task Timer",
         };
         let _ = tray.set_tooltip(Some(tooltip));
@@ -204,7 +206,7 @@ fn set_tray_state(
 
     let Some(items) = TRAY_ITEMS.get() else { return };
 
-    let status_text = if running || paused {
+    let status_text = if running || paused || finishing {
         let name = task.unwrap_or_else(|| "Focus session".to_string());
         // Windows tray menus do not wrap, so keep the line short.
         let name = if name.chars().count() > 40 {
@@ -226,6 +228,8 @@ fn set_tray_state(
         "Pause Timer"
     } else if paused {
         "Resume Timer"
+    } else if finishing {
+        "Review Timer"
     } else {
         "Start Timer"
     };
