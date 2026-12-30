@@ -6,7 +6,13 @@ export function stringTags(value: unknown): string[] {
     .map((tag) => tag.trim());
 }
 
+function tagsInclude(tags: string[], tag: string): boolean {
+  const needle = tag.trim().toLowerCase();
+  if (!needle) return false;
+  return tags.some((item) => item.toLowerCase() === needle);
+}
+
 /** A shared report tag matches the task or the tags stored on the session. */
 export function rowHasReportTag(taskTags: unknown, sessionTags: unknown, tag: string): boolean {
-  return stringTags(taskTags).includes(tag) || stringTags(sessionTags).includes(tag);
+  return tagsInclude(stringTags(taskTags), tag) || tagsInclude(stringTags(sessionTags), tag);
 }

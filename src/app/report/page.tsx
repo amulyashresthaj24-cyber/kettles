@@ -25,7 +25,7 @@ import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
 import { getMonthRange, getWeekRange, getYearRange, parseReportCursor, parseReportYear, rangeDayCount, reportOffsetIsUsable } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
-import { buildReportData, buildTimeLog, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
+import { buildReportData, buildTimeLog, summarizeOlderUnbilled, uniqueReportTags, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
 import type { ReportFilterState } from "@/components/report/ReportFilterBar";
 import { ReportFilterBar } from "@/components/report/ReportFilterBar";
@@ -236,12 +236,10 @@ export default function ReportPage() {
 
   const tagOptions = useMemo(
     () =>
-      Array.from(
-        new Set([
-          ...tasks.flatMap((t) => t.tags ?? []),
-          ...sessions.flatMap((session) => session.selectedTags ?? []),
-        ])
-      ).sort(),
+      uniqueReportTags([
+        ...tasks.flatMap((t) => t.tags ?? []),
+        ...sessions.flatMap((session) => session.selectedTags ?? []),
+      ]).sort(),
     [tasks, sessions]
   );
 

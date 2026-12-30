@@ -5,11 +5,13 @@ import {
   buildTimeLog,
   computeTotals,
   isReportableSession,
+  reportTagsInclude,
   rollupByClient,
   rollupByProject,
   rollupByTag,
   selectSessions,
   summarizeOlderUnbilled,
+  uniqueReportTags,
 } from "./data";
 import type { Client, Project, Session, Task } from "@/lib/types";
 
@@ -305,6 +307,22 @@ describe("report helpers", () => {
     );
     expect(rows).toHaveLength(1);
     expect(rows[0].tags).toEqual(["design"]);
+  });
+
+  it("keeps hours when the companion tag and the task tag differ only by case", () => {
+    const rows = selectSessions(
+      {
+        sessions: [session({ id: "companion", selectedTags: ["design"] })],
+        projects: [project()],
+        tasks: [task({ tags: ["Design"] })],
+        clients: [client()],
+      },
+      { ...baseFilters, tag: "design" }
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].tags).toEqual(["Design"]);
+    expect(reportTagsInclude(rows[0].tags, "DESIGN")).toBe(true);
+    expect(uniqueReportTags(["Design", "design", " ops "])).toEqual(["Design", "ops"]);
   });
 
   it("puts untagged time in its own tag bucket", () => {

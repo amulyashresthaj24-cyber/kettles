@@ -6,6 +6,7 @@ describe("shared report tags", () => {
     expect(rowHasReportTag([], ["design"], "design")).toBe(true);
     expect(rowHasReportTag(["ops"], ["design"], "design")).toBe(true);
     expect(rowHasReportTag([], ["design"], "ops")).toBe(false);
+    expect(rowHasReportTag(["Design"], ["design"], "design")).toBe(true);
   });
 
   it("drops blank and non-string tags", () => {
