@@ -370,8 +370,9 @@ async function stopSessionNow(
       if (isRemoteId(target)) {
         return writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>);
       }
-      // Unclassified drafts stay on this device. A classified session whose
-      // task was deleted still has to be created on the server.
+      // An unclassified draft is not banked. A leftover local row that never
+      // reached the server stays here. A classified session whose task was
+      // deleted still has to be created on the server.
       if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
         return Promise.resolve(null);
       }
@@ -534,26 +535,60 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
   startDraftSession: async (projectId = "", billable = false, estimateMinutes) => {
     if (localOpenTimerBlocksStart(get)) return null;
-    const session: Session = {
-      id: uid(),
+    // The companion and other devices only see server rows. A draft that stays
+    // on this device used to let the extension start a second open timer.
+    const payload = {
       taskId: "",
       projectId,
       billable,
       startedAt: Date.now(),
       durationSeconds: 0,
       paused: false,
-      state: "running",
+      state: "running" as const,
       isDraft: true,
-      notes: [],
-      estimateMinutes,
+      notes: [] as Session["notes"],
       timelineVersion: TIMELINE_VERSION,
     };
+    const local = {
+      ...normalizeSession({ ...payload, projectId: payload.projectId ?? "", id: uid() }),
+      estimateMinutes,
+    };
     set({
-      sessions: [...get().sessions, session],
-      activeSessionId: session.id,
+      sessions: [...get().sessions, local],
+      activeSessionId: local.id,
+      error: null,
     });
-    if (await remoteOpenTimerBlocksStart(session.id, get, set)) return null;
-    return get().sessions.find((row) => row.id === session.id) ?? session;
+    if (await remoteOpenTimerBlocksStart(local.id, get, set)) return null;
+    const current = get().sessions.find((session) => session.id === local.id);
+    // Discard, confirm, or stop can land while the open-timer check is in flight.
+    if (!current) return null;
+    if (!isOpenTimer(current) || current.state === "finishing") {
+      return current;
+    }
+    let created: Session | null;
+    try {
+      created = await serialWrite("sessions", () =>
+        writeEntity<Session>("sessions", "create", local.id, {
+          ...payload,
+          startedAt: current.startedAt,
+          paused: current.paused,
+          state: current.state,
+          durationSeconds: current.durationSeconds,
+          frozenAt: current.frozenAt,
+          resumedAt: current.resumedAt,
+        })
+      );
+    } catch (error) {
+      // The server refused the timer outright. Take it back off the screen.
+      set({
+        sessions: get().sessions.filter((s) => s.id !== local.id),
+        activeSessionId: get().activeSessionId === local.id ? null : get().activeSessionId,
+        error: error instanceof Error ? error.message : "Failed to start session",
+      });
+      return null;
+    }
+    if (created) adoptServerSessionId(local.id, created, set, get);
+    return get().sessions.find((s) => s.id === resolveSessionId(local.id)) ?? local;
   },
 
   beginAgentRun: (run) => {

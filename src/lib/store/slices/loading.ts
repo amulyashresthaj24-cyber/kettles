@@ -3,7 +3,7 @@
 import { api } from "../../supabase";
 import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
-import { ackLocalSessionRepairs, freezeStaleRunning, isRemoteId, normalizeSession, reconcileOpenTimers, reconcileSessionTasks, repairCachedSessions, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
+import { ackLocalSessionRepairs, freezeStaleRunning, isOpenTimer, isRemoteId, normalizeSession, reconcileOpenTimers, reconcileSessionTasks, repairCachedSessions, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
 import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, orphanStartCollides, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
@@ -30,9 +30,14 @@ async function recoverOrphanLocalSessions(get: GetState, set: SetState, remoteSe
     if (isRemoteId(session.id) || pendingDeletes.has(session.id)) return false;
     if (engine.hasPending("sessions", session.id) || engine.hasPendingCreate("sessions", session.id)) return false;
     const normalized = normalizeSession(session);
-    // An open unclassified timer stays on this device until it is stopped.
-    // A banked draft that was already meant for the server is recovered.
-    return normalized.state === "draft" || !normalized.isDraft;
+    // Banked drafts, classified timers, and an open unclassified timer all
+    // have to reach the server. The companion cannot see a row that stayed
+    // on this device, and it would start a second clock beside it.
+    return (
+      normalized.state === "draft" ||
+      !normalized.isDraft ||
+      isOpenTimer(normalized)
+    );
   });
 
   for (const local of orphans) {

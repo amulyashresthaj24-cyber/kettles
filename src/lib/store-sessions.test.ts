@@ -512,6 +512,27 @@ describe("offline session lifecycle", () => {
     expect(apiCalls.some((call) => call.method === "create")).toBe(false);
   });
 
+  it("does not start a draft timer when the server already has one open", async () => {
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: false,
+        startedAt: Date.now() - 30_000,
+        durationSeconds: 30,
+        paused: false,
+        state: "running",
+        notes: [],
+      },
+    ];
+
+    await expect(useApp.getState().startDraftSession(PROJECT_ID)).resolves.toBeNull();
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(useApp.getState().sessions.filter((session) => session.state === "running")).toHaveLength(1);
+    expect(apiCalls.some((call) => call.method === "create")).toBe(false);
+  });
+
   it("refuses a second timer when another open session is already in the ledger", async () => {
     useApp.setState({
       sessions: [
@@ -626,12 +647,21 @@ describe("timer started offline", () => {
     expect(last?.payload).toEqual(expect.objectContaining({ state: "confirmed" }));
   });
 
-  it("keeps a never-queued draft off the queue", async () => {
+  it("creates a draft timer on the server so another device can see it", async () => {
     await useApp.getState().startDraftSession(PROJECT_ID);
+    await settleWrites("sessions");
+
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "create",
+        payload: expect.objectContaining({ isDraft: true, state: "running", taskId: "" }),
+      })
+    );
+    expect(useApp.getState().sessions[0]?.id).toBe(REMOTE_ID);
+
     await useApp.getState().pauseSession();
     await useApp.getState().discardSession();
-
-    expect(queued).toHaveLength(0);
+    expect(apiCalls.some((call) => call.method === "delete")).toBe(true);
   });
 });
 
@@ -771,6 +801,37 @@ describe("loadSessions duplicate repair", () => {
     expect(useApp.getState().sessions).toHaveLength(1);
     expect(useApp.getState().sessions[0]).toEqual(
       expect.objectContaining({ id: REMOTE_ID, durationSeconds: 3600, state: "confirmed" })
+    );
+  });
+
+  it("creates a leftover local draft timer so the server can see it", async () => {
+    const localId = uid();
+    useApp.setState({
+      sessions: [
+        {
+          id: localId,
+          taskId: "",
+          projectId: PROJECT_ID,
+          billable: false,
+          startedAt: Date.now() - 30_000,
+          durationSeconds: 0,
+          paused: false,
+          state: "running",
+          isDraft: true,
+          notes: [],
+        },
+      ],
+      activeSessionId: localId,
+    });
+
+    await useApp.getState().loadSessions();
+
+    expect(queued).toContainEqual(
+      expect.objectContaining({
+        entity: "sessions",
+        action: "create",
+        entityId: localId,
+      })
     );
   });
 });
@@ -2083,6 +2144,7 @@ describe("sessions on a task with no project", () => {
 describe("companion tags land on the classified task", () => {
   it("copies draft tags onto the task when the draft is classified", async () => {
     await useApp.getState().startDraftSession(PROJECT_ID);
+    await settleWrites("sessions");
     const draft = useApp.getState().sessions[0];
     useApp.setState({
       sessions: useApp.getState().sessions.map((session) =>
@@ -2095,13 +2157,14 @@ describe("companion tags land on the classified task", () => {
 });
 
 describe("local drafts persist when stopped", () => {
-  it("creates a classified draft on the server when it is stopped", async () => {
+  it("updates a classified draft on the server when it is stopped", async () => {
     await useApp.getState().startDraftSession(PROJECT_ID);
+    await settleWrites("sessions");
     await useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, true);
     await settleWrites("sessions");
     apiCalls = [];
     await useApp.getState().stopSession();
-    expect(apiCalls.some((call) => call.method === "create")).toBe(true);
+    expect(apiCalls.some((call) => call.method === "update")).toBe(true);
     expect(useApp.getState().sessions[0].state).toBe("confirmed");
   });
 });

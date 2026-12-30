@@ -160,8 +160,8 @@ export function handleSessionApiError(
  *   yet. The sync engine merges the patch into the create, or cancels both on
  *   delete. Sending it directly would hit the server with a local id it has
  *   never seen ("Invalid task ID"). Returns `null`.
- * - **Skip.** A local row with no queued create (a draft) exists only on this
- *   device. Returns `null`.
+ * - **Skip.** A local row with no queued create exists only on this device
+ *   until its create is sent. Returns `null`.
  *
  * Callers apply their own local state change when this returns `null`. That
  * cannot race the id remap: a remap waits on a network response, and the
