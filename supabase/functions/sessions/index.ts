@@ -402,6 +402,14 @@ serve(withCors(async (req) => {
         }
         if (body.endedAt !== undefined) {
           if (!body.endedAt) {
+            // A stale resume must not reopen hours that were already confirmed.
+            // Draft review and a leftover end stamp on a live timer still clear.
+            if (currentData?.ended_at && currentData?.data?.state === 'confirmed') {
+              return new Response(JSON.stringify({ error: 'Those hours are already logged' }), {
+                status: 409,
+                headers: jsonHeaders,
+              });
+            }
             // Reopening a closed row beside another open timer used to leave
             // two clocks running. Resume of an already-open row is unchanged.
             if (currentData?.ended_at) {

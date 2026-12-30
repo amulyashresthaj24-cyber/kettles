@@ -289,27 +289,38 @@ async function startTimer() {
   });
 }
 
+async function freshActiveSession() {
+  currentSnapshot = await loadKettlesSnapshot(currentSettings);
+  return currentSnapshot?.activeSession ?? null;
+}
+
 async function pauseSession() {
-  const session = currentSnapshot?.activeSession;
-  if (!session || sessionState(session) !== "running") return;
-  await runTimerAction(() => updateSession(currentSettings, session.id, companionPausePatch(session)));
+  await runTimerAction(async () => {
+    const session = await freshActiveSession();
+    if (!session || sessionState(session) !== "running") return;
+    await updateSession(currentSettings, session.id, companionPausePatch(session));
+  });
 }
 
 async function resumeSession() {
-  const session = currentSnapshot?.activeSession;
-  if (!companionCanResume(session)) return;
-  await runTimerAction(() => updateSession(currentSettings, session.id, companionResumePatch(session)));
+  await runTimerAction(async () => {
+    const session = await freshActiveSession();
+    if (!companionCanResume(session)) return;
+    await updateSession(currentSettings, session.id, companionResumePatch(session));
+  });
 }
 
 async function endSession() {
-  const session = currentSnapshot?.activeSession;
-  if (!companionCanEnd(session)) return;
-  if (!notesPanel.hidden) await saveWorkingNote();
-  await runTimerAction(() => updateSession(currentSettings, session.id, companionEndPatch(session)));
+  await runTimerAction(async () => {
+    const session = await freshActiveSession();
+    if (!companionCanEnd(session)) return;
+    if (!notesPanel.hidden) await saveWorkingNote();
+    await updateSession(currentSettings, session.id, companionEndPatch(session));
+  });
 }
 
 async function saveWorkingNote() {
-  const session = currentSnapshot?.activeSession;
+  const session = (await freshActiveSession()) ?? currentSnapshot?.activeSession;
   if (!session) return;
   noteStatus.textContent = "Saving";
   const text = notesInput.value.trim();

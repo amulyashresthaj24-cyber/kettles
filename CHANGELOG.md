@@ -12,6 +12,7 @@
 - A session refresh updates the open timer immediately, and a timer discarded on another device drops off even if it was still the open clock here.
 - Retrying a timer create no longer reopens hours that were already confirmed.
 - A session refresh no longer reopens a timer another device already confirmed, and overlapping refreshes no longer put an older clock back on screen.
+- The companion extension reloads the timer before pause, resume, or end, and a confirmed session can no longer be reopened by a stale resume.
 - A timer waiting for review is labelled as review on the timer, Analog home, and the session banner.
 - Tray Start Timer opens the timer when nothing is running, and Review Timer opens a session waiting to be logged.
 - The dashboard and task detail no longer call a paused timer running.

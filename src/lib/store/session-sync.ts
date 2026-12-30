@@ -64,10 +64,16 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
       if (remoteIdleResolved) {
         return applyPendingParentDeletes(remote, local);
       }
-      return applyPendingParentDeletes(
-        normalizeSession({ ...remote, ...(pending as Partial<Session>) }),
-        local
-      );
+      const overlaid = normalizeSession({ ...remote, ...(pending as Partial<Session>) });
+      // A queued resume can still be waiting after another device confirmed
+      // the hours. Overlaying it would reopen the timer on the next load.
+      if (
+        normalizeSession(remote).state === "confirmed" &&
+        isLiveTimerState(overlaid)
+      ) {
+        return applyPendingParentDeletes(remote, local);
+      }
+      return applyPendingParentDeletes(overlaid, local);
     }
 
     if (!local) return applyPendingParentDeletes(remote);

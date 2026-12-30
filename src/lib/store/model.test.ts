@@ -337,6 +337,31 @@ describe("mergeSessionLists", () => {
     expect(merged[0].durationSeconds).toBe(42);
   });
 
+  it("does not let a queued resume reopen confirmed hours", () => {
+    const remote = session({
+      state: "confirmed",
+      paused: true,
+      endedAt: NOW - 1_000,
+      durationSeconds: 60,
+      updatedAt: NOW,
+    });
+    pendingUpdates.set(REMOTE, {
+      state: "running",
+      paused: false,
+      endedAt: null,
+      resumedAt: NOW,
+    });
+    const merged = mergeSessionLists([remote], [
+      session({ state: "running", paused: false, unacked: true }),
+    ]);
+    pendingUpdates.clear();
+    expect(merged[0]).toMatchObject({
+      state: "confirmed",
+      endedAt: NOW - 1_000,
+      durationSeconds: 60,
+    });
+  });
+
   it("lets a resolved idle recovery replace a stale queued pending gap", () => {
     const remote = session({
       state: "running",
