@@ -45,6 +45,7 @@ import type { Project, Session, Task } from "@/lib/types";
 import { describeSessionSites } from "@/lib/browser-activity";
 import { localDayBounds } from "@/lib/local-day";
 import { adjustedLogSeconds, boundsFromClockTimes, durationBetweenClockTimes, finishWindowLabel, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
+import { readSessionNoteDraft, writeSessionNoteDraft } from "@/lib/session-note-draft";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
 import { isExpiredDraft } from "@/lib/draft-sessions";
@@ -387,13 +388,25 @@ export default function TimerPage() {
 
   // "Still working?" after an hour of running. Scheduled for the moment the
   // hour is up rather than checked on every tick.
+  const noteStartedAt = useRef<number | null>(null);
   useEffect(() => {
+    const startedAt = session?.startedAt ?? null;
+    // The server replaces the local session id while the clock is already
+    // running. Resetting on that id change wiped a note typed during the start.
+    if (noteStartedAt.current === startedAt) return;
+    const previousStartedAt = noteStartedAt.current;
+    noteStartedAt.current = startedAt;
     idleWarningShown.current = false;
     setIdleVisible(false);
-    setNoteInput("");
     setNoteWarning("");
     setShowQuickNote(false);
-  }, [session?.id]);
+    if (previousStartedAt === null && startedAt !== null) {
+      setNoteInput(readSessionNoteDraft());
+      return;
+    }
+    setNoteInput("");
+    writeSessionNoteDraft("");
+  }, [session?.startedAt]);
 
   useEffect(() => {
     if (!session || session.state !== "running" || idleWarningShown.current) return;
@@ -559,6 +572,7 @@ export default function TimerPage() {
     const saved = await addSessionNote(text);
     if (!saved) return false;
     setNoteInput("");
+    writeSessionNoteDraft("");
     setNoteWarning("");
     setShowQuickNote(false);
     return true;
@@ -1086,7 +1100,7 @@ export default function TimerPage() {
                 notes={session.notes ?? []}
                 noteInput={noteInput}
                 noteWarning={noteWarning}
-                onChangeNote={(v) => { setNoteInput(v); setNoteWarning(""); }}
+                onChangeNote={(v) => { setNoteInput(v); writeSessionNoteDraft(v); setNoteWarning(""); }}
                 onSubmit={() => { void submitNote(); }}
                 onEdit={updateSessionNote}
                 onDelete={deleteSessionNote}
@@ -1100,7 +1114,7 @@ export default function TimerPage() {
               className="fixed bottom-[calc(8.5rem+env(safe-area-inset-bottom))] left-3 right-3 z-popover flex animate-dropdown-in gap-sm rounded-lg border border-border-subtle bg-surface-raised p-sm shadow-elevation-2 md:bottom-20 md:left-auto md:right-6 md:w-[280px]"
               onSubmit={(e) => { e.preventDefault(); void submitNote(); }}
             >
-              <Input autoFocus placeholder="Add note..." value={noteInput} onChange={(e) => setNoteInput(e.target.value)} />
+              <Input autoFocus placeholder="Add note..." value={noteInput} onChange={(e) => { setNoteInput(e.target.value); writeSessionNoteDraft(e.target.value); }} />
               <Button size="sm" variant="primary" className="h-9">Save</Button>
             </form>
           )}
@@ -1127,7 +1141,7 @@ export default function TimerPage() {
             notes={session.notes ?? []}
             noteInput={noteInput}
             noteWarning={noteWarning}
-            onChangeNote={(v) => { setNoteInput(v); setNoteWarning(""); }}
+            onChangeNote={(v) => { setNoteInput(v); writeSessionNoteDraft(v); setNoteWarning(""); }}
             onClose={() => setShowNotes(false)}
             onSubmit={() => { void submitNote(); }}
             onEdit={updateSessionNote}

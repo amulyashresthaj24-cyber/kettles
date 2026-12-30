@@ -7,6 +7,7 @@ import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdl
 import { parseBilledThrough, shouldAdvanceBilledThrough } from "../../billed";
 import { TIMELINE_VERSION, durationAtIdleStart, hasTruthfulTimeline, idleStartedAt } from "../../session-timeline";
 import { notesAfterStartShift } from "../../timer-adjust";
+import { clearSessionNoteDraft, readSessionNoteDraft } from "../../session-note-draft";
 import { isProjectArchived } from "../../projects-list";
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
 import { elapsedFor, isClassifiedSession, isOpenTimer, isRemoteId, normalizeSession, reconcileOpenTimers } from "../model";
@@ -18,6 +19,19 @@ import { isOnline } from "../../desktop";
 
 function idleBlocksTimer(session: Session): boolean {
   return isResolvable(normalizeSession(session).pendingIdleRecovery);
+}
+
+function pendingSessionNote(): string {
+  return readSessionNoteDraft().trim();
+}
+
+/** Pet and tray closes never see the timer page's unsaved note field. */
+async function savePendingSessionNote(get: GetState): Promise<boolean> {
+  const text = pendingSessionNote();
+  if (!text) return true;
+  const saved = await get().addSessionNote(text);
+  if (saved) clearSessionNoteDraft();
+  return saved;
 }
 
 /** Companion drafts carry tags before they have a task. Put those tags on the task. */
@@ -519,6 +533,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       activeSessionId: local.id,
       error: null,
     });
+    clearSessionNoteDraft();
 
     if (await remoteOpenTimerBlocksStart(local.id, get, set)) return null;
 
@@ -592,6 +607,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       activeSessionId: local.id,
       error: null,
     });
+    clearSessionNoteDraft();
     if (await remoteOpenTimerBlocksStart(local.id, get, set)) return null;
     const current = get().sessions.find((session) => session.id === local.id);
     // Discard, confirm, or stop can land while the open-timer check is in flight.
@@ -992,13 +1008,20 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const normalized = normalizeSession(session);
     if (normalized.state !== "running" && normalized.state !== "paused") return;
     if (idleBlocksTimer(normalized)) return;
+    // Stay synchronous when there is no typed note, so a confirm that starts
+    // in the same turn still sees the timer close.
+    if (pendingSessionNote() && !(await savePendingSessionNote(get))) return;
+    const currentId = get().activeSessionId;
+    const saved = currentId ? get().sessions.find((s) => s.id === currentId) : undefined;
+    if (!saved || (saved.id !== id && resolveSessionId(id) !== saved.id)) return;
+    const current = normalizeSession(saved);
     // If already paused, keep the pause timestamp — don't stretch endedAt to "now".
     const durationSeconds =
-      normalized.state === "paused" ? normalized.durationSeconds : elapsedFor(normalized);
+      current.state === "paused" ? current.durationSeconds : elapsedFor(current);
     const frozenAt =
-      normalized.state === "paused"
-        ? (normalized.frozenAt ??
-            Math.min(Date.now(), normalized.startedAt + durationSeconds * 1000))
+      current.state === "paused"
+        ? (current.frozenAt ??
+            Math.min(Date.now(), current.startedAt + durationSeconds * 1000))
         : Date.now();
     const patch: Partial<Session> = {
       state: "finishing",
@@ -1007,10 +1030,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       durationSeconds,
       // Back from review used to live only in a page ref, so a reload resumed
       // a timer that had been paused before Finish.
-      finishFromPaused: normalized.state === "paused",
+      finishFromPaused: current.state === "paused",
     };
 
-    await applySessionPatch(id, patch, "Failed to finish session", set, get);
+    await applySessionPatch(saved.id, patch, "Failed to finish session", set, get);
   },
 
   resumeFromFinishing: async () => {
@@ -1048,9 +1071,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
       return null;
     }
+    if (pendingSessionNote() && !(await savePendingSessionNote(get))) return null;
+    const currentId = get().activeSessionId;
+    const saved = currentId ? get().sessions.find((s) => s.id === currentId) : undefined;
+    if (!saved || (saved.id !== id && resolveSessionId(id) !== saved.id)) return null;
     beginSessionClose();
     try {
-      return await confirmSessionNow(id, session, normalized, adjustedSeconds, bounds, set, get);
+      return await confirmSessionNow(saved.id, saved, normalizeSession(saved), adjustedSeconds, bounds, set, get);
     } finally {
       endSessionClose();
     }
@@ -1065,6 +1092,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return false;
     const normalized = normalizeSession(session);
     if (idleBlocksTimer(normalized)) return false;
+    if (pendingSessionNote() && !(await savePendingSessionNote(get))) return false;
+    const currentId = get().activeSessionId ?? id;
     const patch: Partial<Session> = {
       state: "draft",
       // A timer that already has a task, or that stayed classified after the
@@ -1077,7 +1106,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     };
     beginSessionClose();
     try {
-      return await applySessionPatch(id, patch, "Failed to save session as draft", set, get, {
+      return await applySessionPatch(currentId, patch, "Failed to save session as draft", set, get, {
         clearActive: true,
       });
     } finally {
@@ -1128,6 +1157,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const id = get().activeSessionId;
     if (!id) return;
     await deleteSessionRecord(id, set, get, "Failed to discard session");
+    if (!get().activeSessionId) clearSessionNoteDraft();
   },
 
   deleteDraftSession: async (id) => {
@@ -1245,9 +1275,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
       return null;
     }
+    if (pendingSessionNote() && !(await savePendingSessionNote(get))) return null;
+    const currentId = get().activeSessionId;
+    const saved = currentId ? get().sessions.find((s) => s.id === currentId) : undefined;
+    if (!saved || (saved.id !== id && resolveSessionId(id) !== saved.id)) return null;
     beginSessionClose();
     try {
-      return await stopSessionNow(id, session, normalized, set, get);
+      return await stopSessionNow(saved.id, saved, normalizeSession(saved), set, get);
     } finally {
       endSessionClose();
     }

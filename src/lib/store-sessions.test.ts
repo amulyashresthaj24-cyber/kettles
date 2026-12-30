@@ -9,6 +9,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TIMELINE_VERSION, elapsedSecondsFor } from "./session-timeline";
+import { clearSessionNoteDraft, writeSessionNoteDraft } from "./session-note-draft";
 import { uid } from "./format";
 import type { Session } from "./types";
 
@@ -375,6 +376,7 @@ beforeEach(() => {
     error: null,
   });
   seedTask();
+  clearSessionNoteDraft();
 });
 
 // ─── Timeline ────────────────────────────────────────────────────────────────
@@ -3341,6 +3343,40 @@ describe("paused timers keep the pause as their end", () => {
     expect(updated?.startedAt).toBe(logged!.startedAt);
     expect(updated?.endedAt).toBe(logged!.endedAt);
     expect(updated?.durationSeconds).toBe(20 * 60);
+  });
+
+  it("saves a typed timer note when the pet confirms the session", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    writeSessionNoteDraft("called the client");
+    await useApp.getState().finishSession();
+    const logged = await useApp.getState().confirmSession();
+    expect(logged?.notes?.map((note) => note.text)).toEqual(["called the client"]);
+    clearSessionNoteDraft();
+  });
+
+  it("keeps a note typed before the server replaces the session id", async () => {
+    const release = holdWrites();
+    const starting = useApp.getState().startSession(TASK_ID);
+    await tick();
+    writeSessionNoteDraft("called the client");
+    release();
+    await starting;
+    expect(active().id).toBe(REMOTE_ID);
+    await useApp.getState().finishSession();
+    const logged = await useApp.getState().confirmSession();
+    expect(logged?.notes?.map((note) => note.text)).toEqual(["called the client"]);
+    clearSessionNoteDraft();
+  });
+
+  it("does not copy a typed note onto the next timer", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    writeSessionNoteDraft("called the client");
+    await useApp.getState().discardSession();
+    await useApp.getState().startSession(TASK_ID);
+    await useApp.getState().finishSession();
+    const logged = await useApp.getState().confirmSession();
+    expect(logged?.notes ?? []).toEqual([]);
+    clearSessionNoteDraft();
   });
 });
 

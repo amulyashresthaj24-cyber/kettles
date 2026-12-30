@@ -109,6 +109,16 @@ function Palette({
         }))
       );
     }
+    if (session?.state === "finishing") {
+      list.push({
+        id: "timer-review",
+        group: "Timer",
+        label: "Review session",
+        keywords: "finish log time",
+        icon: <Timer size={15} aria-hidden />,
+        onSelect: go("/timer"),
+      });
+    }
     if (session?.state === "running" || session?.state === "paused") {
       const paused = session.state === "paused";
       if (!(paused && idlePending)) {
