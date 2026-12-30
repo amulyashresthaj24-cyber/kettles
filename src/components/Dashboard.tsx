@@ -24,6 +24,7 @@ import { formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
 import { localDayBounds } from "@/lib/local-day";
 import { isTaskCompletedOnDay, isTaskOnDay } from "@/lib/task-dates";
+import { liveTimerIsRunning, liveTimerStatusLabel } from "@/lib/live-timer-status";
 import { TASK_COMPLETE_MS, useTaskUi } from "@/lib/task-ui";
 import { PriorityIcon } from "@/components/TaskGlyphs";
 import { AddTaskModal } from "./AddTaskModal";
@@ -633,7 +634,9 @@ export default function Dashboard() {
           >
             <div className="flex items-center gap-3">
               <span className="relative flex shrink-0">
-                <span className="absolute inline-flex h-full w-full rounded-full bg-accent opacity-40 animate-ping" />
+                {liveTimerIsRunning(activeSession) && (
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-accent opacity-40 animate-ping" />
+                )}
                 <span className="relative w-2 h-2 rounded-full bg-accent" />
               </span>
               <div className="flex flex-col gap-0.5">
@@ -642,11 +645,9 @@ export default function Dashboard() {
                     ? "Draft session"
                     : (activeTask?.title ?? "Untitled task")}
                 </span>
-                {activeProject && (
-                  <span className="text-[12px] text-text-muted">
-                    {activeProject.name} · Timer running
-                  </span>
-                )}
+                <span className="text-[12px] text-text-muted">
+                  {[activeProject?.name, liveTimerStatusLabel(activeSession)].filter(Boolean).join(" · ")}
+                </span>
               </div>
             </div>
             <Link

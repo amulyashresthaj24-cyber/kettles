@@ -6,6 +6,7 @@
 
 - Logging a finished timer still works after the task was deleted.
 - Tray Start Timer opens the timer when nothing is running, and Review Timer opens a session waiting to be logged.
+- The dashboard and task detail no longer call a paused timer running.
 - A failed desktop update check no longer says the install is up to date.
 - Replacing a share link waits for recent edits to reach the server, and refuses if they have not.
 - Reloading a running timer drops a leftover pause stamp, so Stop logs the real end instead of that old pause.
