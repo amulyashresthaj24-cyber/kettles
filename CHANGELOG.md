@@ -11,6 +11,7 @@
 - The report tag menu shows the selected tag, and the Tags tab counts those hours together, when the spellings differ only by case.
 - Starting a draft timer in the app now reaches the server, so the companion extension cannot open a second timer beside it.
 - Expired drafts are removed while the app stays open, not only on a full reload.
+- A saved draft no longer blocks the next timer as if a clock were still open.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.

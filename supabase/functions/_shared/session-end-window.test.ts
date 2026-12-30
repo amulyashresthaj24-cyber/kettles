@@ -3,6 +3,7 @@ import {
   SESSION_ENDED_AT_MISSING,
   SESSION_OPEN_OR,
   missingEndInWindow,
+  sessionRowIsOpen,
   sessionEndedInWindowOr,
   sessionEndedSinceOr,
 } from "./session-end-window";
@@ -34,10 +35,18 @@ describe("session end window filters", () => {
   });
 
   it("treats a live state as open even when the end column is set", () => {
-    expect(SESSION_OPEN_OR).toContain("ended_at.is.null");
     expect(SESSION_OPEN_OR).toContain("data->>state.eq.running");
     expect(SESSION_OPEN_OR).toContain("data->>state.eq.paused");
     expect(SESSION_OPEN_OR).toContain("data->>state.eq.finishing");
+    expect(SESSION_OPEN_OR).toContain("and(ended_at.is.null,data->>state.is.null)");
+    expect(SESSION_OPEN_OR).not.toBe("ended_at.is.null,data->>state.eq.running,data->>state.eq.paused,data->>state.eq.finishing");
+  });
+
+  it("does not treat a saved draft or confirmed hours as an open timer", () => {
+    expect(sessionRowIsOpen({ ended_at: null, data: { state: "draft" } })).toBe(false);
+    expect(sessionRowIsOpen({ ended_at: null, data: { state: "confirmed" } })).toBe(false);
+    expect(sessionRowIsOpen({ ended_at: "2026-03-01T00:00:00.000Z", data: { state: "running" } })).toBe(true);
+    expect(sessionRowIsOpen({ ended_at: null, data: {} })).toBe(true);
   });
 
   it("keeps a JSONB-only end only when the repaired time falls in the window", () => {

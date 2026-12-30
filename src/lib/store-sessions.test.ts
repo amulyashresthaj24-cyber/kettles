@@ -1795,6 +1795,7 @@ describe("reopened drafts stay timers", () => {
     await useApp.getState().saveSessionAsDraft();
     const draft = useApp.getState().sessions[0];
     expect(draft?.state).toBe("draft");
+    expect(draft?.endedAt).toBeUndefined();
     expect(draft?.taskId).toBe(TASK_ID);
 
     expect(await useApp.getState().reviewDraftSession(draft!.id)).toBe(true);
