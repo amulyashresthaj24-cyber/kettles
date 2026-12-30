@@ -3,6 +3,7 @@ import {
   bucketByDay,
   buildReportData,
   buildTimeLog,
+  canonicalReportTag,
   computeTotals,
   isReportableSession,
   reportTagsInclude,
@@ -323,6 +324,27 @@ describe("report helpers", () => {
     expect(rows[0].tags).toEqual(["Design"]);
     expect(reportTagsInclude(rows[0].tags, "DESIGN")).toBe(true);
     expect(uniqueReportTags(["Design", "design", " ops "])).toEqual(["Design", "ops"]);
+    expect(canonicalReportTag(["design"], "Design")).toBe("design");
+  });
+
+  it("rolls Design and design into one tag bucket", () => {
+    const rows = selectSessions(
+      {
+        sessions: [
+          session({ id: "upper", taskId: "t1" }),
+          session({ id: "lower", taskId: "t2", billable: false }),
+        ],
+        projects: [project()],
+        tasks: [task({ id: "t1", tags: ["Design"] }), task({ id: "t2", tags: ["design"] })],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    const rollup = rollupByTag(rows);
+    expect(rollup).toHaveLength(1);
+    expect(rollup[0].tag).toBe("Design");
+    expect(rollup[0].seconds).toBe(4 * HOUR);
+    expect(rollup[0].sessionCount).toBe(2);
   });
 
   it("puts untagged time in its own tag bucket", () => {

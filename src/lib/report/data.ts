@@ -53,6 +53,14 @@ export function reportTagsInclude(tags: readonly string[], tag: string): boolean
   return tags.some((item) => item.trim().toLowerCase() === needle);
 }
 
+/** Pick the menu spelling for a tag filter, ignoring case. */
+export function canonicalReportTag(options: readonly string[], tag: string | null): string | null {
+  if (!tag) return null;
+  const needle = tag.trim().toLowerCase();
+  if (!needle) return null;
+  return options.find((option) => option.trim().toLowerCase() === needle) ?? tag;
+}
+
 /** First spelling wins, so a task tag keeps its casing when a session stored another. */
 export function uniqueReportTags(tags: readonly string[]): string[] {
   const seen = new Set<string>();
@@ -527,10 +535,11 @@ export interface TagRollup {
 export function rollupByTag(rows: EnrichedSession[]): TagRollup[] {
   const map = new Map<string, TagRollup>();
   const bump = (tag: string, r: EnrichedSession) => {
-    let entry = map.get(tag);
+    const key = tag === UNTAGGED ? UNTAGGED : tag.toLowerCase();
+    let entry = map.get(key);
     if (!entry) {
       entry = { tag, seconds: 0, billableSeconds: 0, earningsCents: 0, sessionCount: 0 };
-      map.set(tag, entry);
+      map.set(key, entry);
     }
     entry.seconds += r.seconds;
     if (r.billable) entry.billableSeconds += r.seconds;

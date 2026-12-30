@@ -25,7 +25,7 @@ import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
 import { getMonthRange, getWeekRange, getYearRange, parseReportCursor, parseReportYear, rangeDayCount, reportOffsetIsUsable } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
-import { buildReportData, buildTimeLog, summarizeOlderUnbilled, uniqueReportTags, UNTAGGED } from "@/lib/report/data";
+import { buildReportData, buildTimeLog, canonicalReportTag, summarizeOlderUnbilled, uniqueReportTags, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
 import type { ReportFilterState } from "@/components/report/ReportFilterBar";
 import { ReportFilterBar } from "@/components/report/ReportFilterBar";
@@ -242,6 +242,15 @@ export default function ReportPage() {
       ]).sort(),
     [tasks, sessions]
   );
+
+  // A link can carry Design while the menu kept design. Show the menu spelling.
+  useEffect(() => {
+    if (!filters.tag) return;
+    const canonical = canonicalReportTag(tagOptions, filters.tag);
+    if (canonical && canonical !== filters.tag) {
+      setFilters((current) => ({ ...current, tag: canonical }));
+    }
+  }, [filters.tag, tagOptions]);
 
   const totals = data.totals;
 
