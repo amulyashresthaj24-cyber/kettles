@@ -34,6 +34,32 @@ function dropLocalStart(localId: string, get: GetState, set: SetState) {
  * another device. The new clock is already on screen; if the server already
  * has one open, take the local start back down and keep the server timer.
  */
+async function adoptRemoteOpenTimers(get: GetState, set: SetState): Promise<void> {
+  if (!isOnline()) return;
+  try {
+    try {
+      await getSyncEngine().flush();
+    } catch {
+      // A failed flush still leaves the remote open-timer read in place.
+    }
+    await settleWrites("sessions");
+    const listed = await api.sessions.list({ active: true });
+    const remoteOpen = (listed.sessions ?? []).map((session) => normalizeSession(session)).filter(isOpenTimer);
+    if (remoteOpen.length === 0) return;
+    const byId = new Map(get().sessions.map((session) => [session.id, session]));
+    for (const row of remoteOpen) {
+      byId.set(row.id, normalizeSession({ ...byId.get(row.id), ...row }));
+    }
+    const reconciled = reconcileOpenTimers(Array.from(byId.values()), get().activeSessionId);
+    set({
+      sessions: reconciled.sessions,
+      activeSessionId: reconciled.activeSessionId,
+    });
+  } catch {
+    // Review still has the local open-timer check, and the server refuses a reopen beside another open row.
+  }
+}
+
 async function remoteOpenTimerBlocksStart(localId: string, get: GetState, set: SetState): Promise<boolean> {
   if (!isOnline()) return false;
   try {
@@ -964,6 +990,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return false;
     if (normalizeSession(session).state !== "draft") return false;
+    await adoptRemoteOpenTimers(get, set);
     // Opening a draft while another timer is open used to leave that timer
     // running in the background, still counting, with no clock on screen.
     if (isClosingSession() || get().sessions.some((row) => row.id !== id && isOpenTimer(row))) {

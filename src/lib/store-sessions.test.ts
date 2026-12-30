@@ -1423,6 +1423,46 @@ describe("reopened drafts stay timers", () => {
     expect(useApp.getState().error).toContain("open timer");
   });
 
+  it("does not review a draft when the server already has an open timer", async () => {
+    const draftId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: false,
+        startedAt: Date.now() - 30_000,
+        durationSeconds: 30,
+        paused: false,
+        state: "running",
+        notes: [],
+      },
+      {
+        id: draftId,
+        taskId: "",
+        projectId: PROJECT_ID,
+        billable: false,
+        startedAt: Date.now() - 60_000,
+        endedAt: Date.now(),
+        durationSeconds: 60,
+        paused: true,
+        state: "draft",
+        isDraft: true,
+        notes: [],
+      },
+    ];
+    useApp.setState({
+      sessions: [remoteSessions[1] as Session],
+      activeSessionId: null,
+      error: null,
+    });
+
+    expect(await useApp.getState().reviewDraftSession(draftId)).toBe(false);
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(useApp.getState().sessions.find((session) => session.id === draftId)?.state).toBe("draft");
+    expect(useApp.getState().error).toContain("open timer");
+  });
+
   it("clears a stale pause stamp when a running timer is loaded", async () => {
     const startedAt = Date.now() - 120_000;
     remoteSessions = [

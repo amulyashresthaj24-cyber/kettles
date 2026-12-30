@@ -345,7 +345,7 @@ serve(withCors(async (req) => {
         
         const { data: currentData, error: fetchError } = await supabase
           .from('sessions')
-          .select('data')
+          .select('data, ended_at')
           .eq('id', id)
           .eq('user_id', user.id)
           .single();
@@ -399,6 +399,24 @@ serve(withCors(async (req) => {
         }
         if (body.endedAt !== undefined) {
           if (!body.endedAt) {
+            // Reopening a closed row beside another open timer used to leave
+            // two clocks running. Resume of an already-open row is unchanged.
+            if (currentData?.ended_at) {
+              const { data: openRows, error: openError } = await supabase
+                .from('sessions')
+                .select('id')
+                .eq('user_id', user.id)
+                .is('ended_at', null)
+                .neq('id', id)
+                .limit(1);
+              if (openError) throw openError;
+              if (openRows && openRows.length > 0) {
+                return new Response(JSON.stringify({ error: 'A timer is already open' }), {
+                  status: 409,
+                  headers: jsonHeaders,
+                });
+              }
+            }
             updateData.ended_at = null;
           } else {
             const endedAt = isoFromTimestamp(body.endedAt);

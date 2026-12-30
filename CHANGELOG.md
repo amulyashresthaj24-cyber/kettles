@@ -7,6 +7,8 @@
 - Logging a finished timer still works after the task was deleted.
 - The companion extension no longer resumes a timer waiting for review, rewrite its start time, or bank unclassified hours.
 - Starting a timer checks the server first, so a clock opened in the extension or on another device is kept instead of running a second one.
+- Reviewing a draft also checks for a timer already open on the server.
+- The signed-in app refreshes sessions while it is open, so a timer paused or ended in the extension does not keep running on screen.
 - A timer waiting for review is labelled as review on the timer, Analog home, and the session banner.
 - Tray Start Timer opens the timer when nothing is running, and Review Timer opens a session waiting to be logged.
 - The dashboard and task detail no longer call a paused timer running.

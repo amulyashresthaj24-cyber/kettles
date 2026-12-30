@@ -143,6 +143,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [isStandalone]);
 
+  // The companion extension and another device can pause or end the open timer
+  // while this window stays open. Refresh sessions when the window is shown
+  // again, and while it stays visible, so the clock does not keep running here.
+  useEffect(() => {
+    if (isStandalone) return;
+    const refreshSessions = () => {
+      if (document.visibilityState !== "visible") return;
+      const state = useApp.getState();
+      if (!state.initialLoadComplete) return;
+      void state.loadSessions();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshSessions();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const id = window.setInterval(refreshSessions, 15_000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(id);
+    };
+  }, [isStandalone]);
+
   useEffect(() => {
     try {
       setSidebarHidden(window.localStorage.getItem(SIDEBAR_KEY) === "1");
