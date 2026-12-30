@@ -61,6 +61,7 @@
 - Saving a client refuses a rate the server will not accept, including while offline.
 - Creating or editing a project refuses a negative budget before the save is queued.
 - Starting a timer from the timer page follows the project's billable setting, the same way the task list and dashboard do.
+- Saving an idle gap as a draft keeps the timer's billable setting, so those hours are not classified as internal by default.
 - Saving a report time log without changing the description keeps each original note.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.

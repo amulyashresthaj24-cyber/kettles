@@ -3721,6 +3721,20 @@ describe("idle recovery stays in charge of discard and drafts", () => {
     expect(useApp.getState().sessions.some((session) => session.source === "idle_recovery" && session.state === "draft")).toBe(true);
     expect(useApp.getState().error).toContain("refused");
   });
+
+  it("keeps a billable timer's idle gap billable when it is saved as a draft", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    expect(active().billable).toBe(true);
+    await useApp.getState().pauseSessionForIdle(300);
+    useApp.getState().markIdleReturn(300);
+    await settleWrites("sessions");
+    await useApp.getState().resolveIdleRecovery("save_as_draft");
+    await settleWrites("sessions");
+    const draft = useApp.getState().sessions.find((session) => session.source === "idle_recovery");
+    expect(draft?.billable).toBe(true);
+    expect(draft?.projectId).toBe(PROJECT_ID);
+  });
 });
 
 describe("completed projects archive the next day", () => {

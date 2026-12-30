@@ -133,7 +133,9 @@ export function resolveIdleRecovery(
             ? {
                 taskId: "",
                 projectId: session.projectId,
-                billable: false,
+                // Keep the timer's billing choice. The gap is still unclassified,
+                // but a billable session should not come back as internal hours.
+                billable: session.billable === true,
                 startedAt: recovery.idleStartedAt,
                 endedAt: returnedAt,
                 durationSeconds: gapSeconds,
