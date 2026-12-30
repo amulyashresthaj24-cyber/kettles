@@ -64,6 +64,17 @@ export function parseReportCursor(raw: string | null, fallback = 0): number {
   return Number.isInteger(value) ? value : fallback;
 }
 
+/**
+ * Year from a report URL. A missing or non-integer cursor stays unset, because
+ * the week/month fallback of 0 is a real year here, not "this year".
+ */
+export function parseReportYear(raw: string | null): number | null {
+  if (raw == null || raw.trim() === "") return null;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || !reportYearIsUsable(value)) return null;
+  return value;
+}
+
 /** A year the report can actually open. Out-of-range years become Invalid Date. */
 export function reportYearIsUsable(year: number): boolean {
   if (!Number.isInteger(year)) return false;

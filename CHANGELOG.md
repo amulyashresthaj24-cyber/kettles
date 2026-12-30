@@ -11,7 +11,7 @@
 - Reloading the app repairs that same finished draft before the pet or Analog day strip can count it.
 - A report link with a broken period cursor opens the current week or month instead of an empty range.
 - A report link for the year 2000 opens that year, and a year the calendar cannot represent stays on this year.
-- A broken year link no longer opens the year 1900.
+- A broken year link stays on this year instead of opening year 0.
 - A leftover Finish link no longer finishes the next timer started on that page.
 - The desktop app says when a system shortcut could not be registered.
 - Reloading after an estimate alarm puts the extend and finish prompt back, and Resume can ring again.

@@ -23,7 +23,7 @@ import { useNotification } from "@/components/ui/notification";
 import { cn } from "@/lib/utils";
 import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
-import { getMonthRange, getWeekRange, getYearRange, parseReportCursor, rangeDayCount, reportOffsetIsUsable, reportYearIsUsable } from "@/lib/report-dates";
+import { getMonthRange, getWeekRange, getYearRange, parseReportCursor, parseReportYear, rangeDayCount, reportOffsetIsUsable } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
 import { buildReportData, buildTimeLog, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
@@ -119,6 +119,7 @@ export default function ReportPage() {
     const mode = params.get("mode");
     const rawCursor = params.get("cursor");
     const cursor = parseReportCursor(rawCursor);
+    const year = parseReportYear(rawCursor);
     const tab = params.get("tab");
     setFilters((f) => ({
       ...f,
@@ -130,9 +131,9 @@ export default function ReportPage() {
             ? { [mode]: cursor }
             : {}
           : {}),
-        // A missing or broken year cursor used to become 0, and Date maps
-        // years 0–99 onto 1900–1999. Only a real year in the link is applied.
-        ...(mode === "year" && rawCursor != null && reportYearIsUsable(cursor) ? { year: cursor } : {}),
+        // A broken year cursor is not the week/month fallback of 0. That
+        // fallback is year 0, so "foo" used to leave this year.
+        ...(mode === "year" && year != null ? { year } : {}),
       },
       projectId: params.get("project"),
       clientId: params.get("client"),
