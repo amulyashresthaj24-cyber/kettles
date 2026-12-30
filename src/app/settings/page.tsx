@@ -24,6 +24,7 @@ import { Digits } from "@/components/lcd/parts";
 import { setAnalog, setStill, useAnalog, useStill } from "@/lib/use-analog";
 import { toLocalDateString } from "@/lib/billed";
 import { accountDisplayName } from "@/lib/format";
+import { findClientByNormalizedName } from "@/lib/clients";
 import { useApp } from "@/lib/store-supabase";
 import { preferencesSavedBeforeLocalReset } from "@/lib/local-cache-reset";
 import { useAuth } from "@/lib/auth";
@@ -357,6 +358,15 @@ function SettingsContent() {
   const handleSaveClient = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!clientName.trim()) return;
+    const duplicate = findClientByNormalizedName(clients, clientName);
+    if (duplicate && duplicate.id !== editingClient?.id) {
+      notify({
+        title: "Client already exists",
+        description: `A client named "${duplicate.name}" is already saved.`,
+        tone: "warning",
+      });
+      return;
+    }
     setClientFormLoading(true);
     try {
       if (editingClient) {
