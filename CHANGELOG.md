@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.14] - 2026-12-30
+
 ### Fixed
 
 - The companion extension notifies about a missing timer once per local day, even when the workday crosses UTC midnight.
