@@ -1468,12 +1468,18 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       const durationSeconds = clocksUnchanged
         ? existing.durationSeconds
         : Math.max(1, Math.round((endedAt - startedAt) / 1000));
+      // The report joins every note into one description. Saving that same
+      // text must keep the original notes, including their timestamps.
+      const joinedNotes = (existing.notes ?? [])
+        .map((note) => note.text?.trim())
+        .filter(Boolean)
+        .join("; ");
       const notes =
-        input.description !== undefined
-          ? input.description.trim()
+        input.description === undefined || input.description.trim() === joinedNotes
+          ? existing.notes ?? []
+          : input.description.trim()
             ? [{ id: uid(), timestamp: 0, text: input.description.trim() }]
-            : []
-          : existing.notes ?? [];
+            : [];
 
       const patch = {
         taskId,

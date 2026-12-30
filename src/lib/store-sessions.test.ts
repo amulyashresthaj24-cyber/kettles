@@ -3345,6 +3345,45 @@ describe("paused timers keep the pause as their end", () => {
     expect(updated?.durationSeconds).toBe(20 * 60);
   });
 
+  it("keeps separate timer notes when a report edit saves the joined description unchanged", async () => {
+    const startedAt = Date.UTC(2026, 0, 1, 9, 0, 0);
+    const created = await useApp.getState().addManualSession({
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+      description: "first note",
+    });
+    useApp.setState({
+      sessions: useApp.getState().sessions.map((session) =>
+        session.id === created!.id
+          ? {
+              ...session,
+              notes: [
+                { id: "n1", timestamp: 0, text: "first note" },
+                { id: "n2", timestamp: 120, text: "second note" },
+              ],
+            }
+          : session
+      ),
+    });
+
+    const updated = await useApp.getState().updateManualSession(created!.id, {
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+      description: "first note; second note",
+    });
+
+    expect(updated?.notes).toEqual([
+      { id: "n1", timestamp: 0, text: "first note" },
+      { id: "n2", timestamp: 120, text: "second note" },
+    ]);
+  });
+
   it("saves a typed timer note when the pet confirms the session", async () => {
     await useApp.getState().startSession(TASK_ID);
     writeSessionNoteDraft("called the client");
