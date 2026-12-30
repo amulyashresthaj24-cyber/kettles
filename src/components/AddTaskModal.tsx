@@ -14,6 +14,7 @@ import { DatePicker } from "./DatePicker";
 import { toLocalDateString } from "@/lib/billed";
 import { ProjectMark } from "./ProjectMark";
 import { isProjectArchived, projectIdForNewTask, projectsForNewWork } from "@/lib/projects-list";
+import { parseEstimateMinutes } from "@/lib/task-estimate";
 import { DialogFooter, Modal } from "@/components/ui/modal";
 import { PillSelect } from "@/components/ui/pill-select";
 
@@ -131,6 +132,11 @@ export function AddTaskModal({
         setError("That project is archived.");
         return;
       }
+      const parsedEstimate = parseEstimateMinutes(estimate);
+      if (!parsedEstimate.ok) {
+        setError(parsedEstimate.error);
+        return;
+      }
       if (editingTask) {
         await updateTask(editingTask.id, {
           title: title.trim(),
@@ -138,7 +144,7 @@ export function AddTaskModal({
           urgency,
           // Empty values, not undefined: undefined drops out of the JSON and the
           // server keeps the old one, so clearing a field used to undo itself.
-          estimateMinutes: estimate ? Number(estimate) : 0,
+          estimateMinutes: parsedEstimate.value ?? 0,
           description: description.trim(),
           dateRange: dateRange.trim(),
         });
@@ -149,7 +155,7 @@ export function AddTaskModal({
           projectId: projectId || null,
           urgency,
           status: defaultStatus,
-          estimateMinutes: estimate ? Number(estimate) : undefined,
+          estimateMinutes: parsedEstimate.value ?? undefined,
           description: description.trim() || undefined,
           dateRange: typeof dateRange === "string" ? dateRange.trim() || undefined : undefined,
         });
