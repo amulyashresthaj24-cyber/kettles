@@ -1683,8 +1683,7 @@ describe("refused writes roll back", () => {
   it("puts a note back when the server refuses it", async () => {
     await useApp.getState().startSession(TASK_ID);
     apiRefusesUpdates = true;
-    useApp.getState().addSessionNote("Keep this");
-    await settleWrites("sessions");
+    expect(await useApp.getState().addSessionNote("Keep this")).toBe(false);
     expect(active().notes ?? []).toHaveLength(0);
     expect(useApp.getState().error).toContain("refused");
   });

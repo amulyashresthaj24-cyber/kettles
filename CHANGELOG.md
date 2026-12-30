@@ -17,6 +17,8 @@
 - Starting a timer while another one is already open says so, instead of blaming the connection.
 - Turning share export on or off reports a failed save.
 - A queued idle pause no longer reopens a gap another device already resolved.
+- The desktop pet no longer says a timer is ready to review when finishing it was refused.
+- The desktop pet and the site summary no longer say a note was saved when the server refused it.
 - A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
 - Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
 - Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.

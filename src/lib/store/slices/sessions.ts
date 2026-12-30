@@ -851,49 +851,61 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     }
   },
 
-  addSessionNote: (text) => {
+  addSessionNote: async (text) => {
     const trimmed = text.trim();
     const id = get().activeSessionId;
-    if (!id || !trimmed) return;
+    if (!id || !trimmed) return false;
     const session = get().sessions.find((s) => s.id === id);
-    if (!session) return;
+    if (!session) return false;
     const note = { id: uid(), timestamp: elapsedFor(session), text: trimmed };
     const notes = [...(session.notes ?? []), note];
     const patch = { notes, updatedAt: Date.now(), unacked: true as const };
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
-    persistSessionPatch(id, patch).catch((error) => {
+    try {
+      await persistSessionPatch(id, patch);
+      return true;
+    } catch (error) {
       rollbackSessionPatch(id, patch, session, set, get);
       handleSessionApiError(id, error, "Failed to save note", set, get);
-    });
+      return false;
+    }
   },
 
-  updateSessionNote: (noteId, text) => {
+  updateSessionNote: async (noteId, text) => {
     const trimmed = text.trim();
     const id = get().activeSessionId;
-    if (!id || !trimmed) return;
+    if (!id || !trimmed) return false;
     const session = get().sessions.find((s) => s.id === id);
-    if (!session) return;
+    if (!session) return false;
     const notes = (session.notes ?? []).map((note) => (note.id === noteId ? { ...note, text: trimmed } : note));
     const patch = { notes, updatedAt: Date.now(), unacked: true as const };
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
-    persistSessionPatch(id, patch).catch((error) => {
+    try {
+      await persistSessionPatch(id, patch);
+      return true;
+    } catch (error) {
       rollbackSessionPatch(id, patch, session, set, get);
       handleSessionApiError(id, error, "Failed to save note", set, get);
-    });
+      return false;
+    }
   },
 
-  deleteSessionNote: (noteId) => {
+  deleteSessionNote: async (noteId) => {
     const id = get().activeSessionId;
-    if (!id) return;
+    if (!id) return false;
     const session = get().sessions.find((s) => s.id === id);
-    if (!session) return;
+    if (!session) return false;
     const notes = (session.notes ?? []).filter((note) => note.id !== noteId);
     const patch = { notes, updatedAt: Date.now(), unacked: true as const };
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
-    persistSessionPatch(id, patch).catch((error) => {
+    try {
+      await persistSessionPatch(id, patch);
+      return true;
+    } catch (error) {
       rollbackSessionPatch(id, patch, session, set, get);
       handleSessionApiError(id, error, "Failed to delete note", set, get);
-    });
+      return false;
+    }
   },
 
   stopSession: async () => {

@@ -641,6 +641,11 @@ export function DesktopShell() {
             const current = live.sessions.find((s) => s.id === live.activeSessionId);
             const logged = current ? sessionElapsed(current) : 0;
             await finishSession();
+            const after = useApp.getState();
+            const finished = after.sessions.find((session) => session.id === after.activeSessionId);
+            // A refused finish puts the timer back. Saying the hours are ready
+            // to review would send the user to a clock that is still running.
+            if (finished?.state !== "finishing") break;
             resolveOutcome(payload.interventionKey, "acted");
             void petSignal({
               quote: `Ready to review. ${formatDuration(logged)} on the clock.`,
@@ -751,7 +756,8 @@ export function DesktopShell() {
         
         const currentActive = useApp.getState().activeSessionId;
         if (currentActive) {
-          useApp.getState().addSessionNote(text);
+          const saved = await useApp.getState().addSessionNote(text);
+          if (!saved) return;
           petSignal({
             event: "hover" as any,
             quote: "Note saved to this session.",
