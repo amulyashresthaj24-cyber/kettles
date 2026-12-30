@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eachDayOf, getMonthRange, getWeekRange, getYearRange, parseReportCursor, parseReportYear, rangeDayCount, reportOffsetIsUsable, reportYearIsUsable } from "./report-dates";
+import { eachDayOf, formatClockRange, getMonthRange, getWeekRange, getYearRange, parseReportCursor, parseReportYear, rangeDayCount, reportOffsetIsUsable, reportYearIsUsable } from "./report-dates";
 
 describe("getWeekRange", () => {
   it("starts Monday when the reference day is Sunday", () => {
@@ -94,5 +94,19 @@ describe("rangeDayCount", () => {
       const elapsedWeeks = (range.end.getTime() - range.start.getTime()) / (7 * 86_400_000);
       expect(elapsedWeeks).not.toBe(1);
     }
+  });
+});
+
+describe("formatClockRange", () => {
+  it("keeps a same-day range as clocks only", () => {
+    const start = new Date(2026, 11, 15, 9, 0).getTime();
+    const end = new Date(2026, 11, 15, 10, 30).getTime();
+    expect(formatClockRange(start, end)).toBe("09:00 AM – 10:30 AM");
+  });
+
+  it("names the end day when the session finished later", () => {
+    const start = new Date(2026, 11, 15, 9, 0).getTime();
+    const end = new Date(2026, 11, 16, 10, 30).getTime();
+    expect(formatClockRange(start, end)).toBe("09:00 AM – Dec 16, 10:30 AM");
   });
 });

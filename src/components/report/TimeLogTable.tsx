@@ -4,11 +4,11 @@ import { CheckCircle, Circle } from "@/components/ui/icon";
 import { formatDuration, formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { TimeLogRow } from "@/lib/report/data";
-import { calendarDayKey } from "@/lib/report-dates";
+import { calendarDayKey, formatClockRange } from "@/lib/report-dates";
 import { ReportEmptyState } from "./ReportCard";
 import { ProjectMark } from "@/components/ProjectMark";
 
-const GRID = "grid grid-cols-[minmax(0,1fr)_130px_120px_150px_130px_80px_90px] items-center";
+const GRID = "grid grid-cols-[minmax(0,1fr)_130px_120px_150px_minmax(130px,190px)_80px_90px] items-center";
 
 interface TimeLogTableProps {
   logs: TimeLogRow[];
@@ -28,12 +28,6 @@ const fmtDate = (ts: number, timeZone?: string) =>
     weekday: "short",
     month: "short",
     day: "numeric",
-    ...(timeZone ? { timeZone } : {}),
-  });
-const fmtTime = (ts: number, timeZone?: string) =>
-  new Date(ts).toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
     ...(timeZone ? { timeZone } : {}),
   });
 
@@ -105,7 +99,7 @@ export function TimeLogTable({
               <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-text-muted">
                 <span>{log.projectName}</span>
                 <span>{log.clientName}</span>
-                <span className="tabular-nums">{fmtTime(log.startedAt, timeZone)} – {fmtTime(log.endedAt, timeZone)}</span>
+                <span className="tabular-nums">{formatClockRange(log.startedAt, log.endedAt, timeZone)}</span>
                 {log.earningsCents > 0 && <span className="tabular-nums text-text-secondary">{formatCurrency(log.earningsCents)}</span>}
               </div>
             </div>
@@ -231,7 +225,7 @@ export function TimeLogTable({
                 )}
               </div>
               <span className="text-[12px] text-text-muted tabular-nums">
-                {fmtTime(log.startedAt, timeZone)} – {fmtTime(log.endedAt, timeZone)}
+                {formatClockRange(log.startedAt, log.endedAt, timeZone)}
               </span>
               <span className="text-[13px] tabular-nums font-medium text-text-primary">
                 {formatDuration(log.seconds)}

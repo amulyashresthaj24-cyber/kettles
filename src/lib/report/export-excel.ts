@@ -4,7 +4,7 @@
 import type { WorkBook, WorkSheet } from "xlsx";
 import { formatDuration } from "@/lib/format";
 import type { DateRange } from "@/lib/report-dates";
-import { eachMonthOf, eachWeekOf } from "@/lib/report-dates";
+import { calendarDayKey, eachMonthOf, eachWeekOf } from "@/lib/report-dates";
 import { BRAND_NAME } from "./constants";
 import { reportExportFilename } from "./export-filename";
 import type { EnrichedSession, ReportData } from "./data";
@@ -240,6 +240,13 @@ function fmtTime12(ts: number, timeZone?: string): string {
   });
 }
 
+/** Name the end day when the session crossed midnight, so the clocks stay readable. */
+function fmtExportEnd(startedAt: number, endedAt: number, timeZone: string | undefined, clock: (ts: number, timeZone?: string) => string): string {
+  const end = clock(endedAt, timeZone);
+  if (calendarDayKey(startedAt, timeZone) === calendarDayKey(endedAt, timeZone)) return end;
+  return `${formatExportDate(endedAt, timeZone)} ${end}`;
+}
+
 /**
  * Client timesheet layout: Date | From | To | Hours | Task | Description
  * Task = task title. Sorted oldest-first like the reference spreadsheet.
@@ -252,13 +259,13 @@ function timesheetSheet(rows: EnrichedSession[], timeZone?: string): SheetSpec {
       ...logs.map((l) => [
         formatExportDate(l.startedAt, timeZone),
         fmtTime24(l.startedAt, timeZone),
-        fmtTime24(l.endedAt, timeZone),
+        fmtExportEnd(l.startedAt, l.endedAt, timeZone, fmtTime24),
         hours(l.seconds),
         l.taskTitle,
         l.description || "",
       ]),
     ],
-    widths: [12, 8, 8, 10, 28, 48],
+    widths: [12, 8, 18, 10, 28, 48],
     formats: { 3: HOURS_FMT },
   };
 }
@@ -271,7 +278,7 @@ function sessionsSheet(rows: EnrichedSession[], timeZone?: string): SheetSpec {
       ...logs.map((l) => [
         formatExportDate(l.startedAt, timeZone),
         fmtTime12(l.startedAt, timeZone),
-        fmtTime12(l.endedAt, timeZone),
+        fmtExportEnd(l.startedAt, l.endedAt, timeZone, fmtTime12),
         l.taskTitle,
         l.projectName,
         l.clientName,
@@ -283,7 +290,7 @@ function sessionsSheet(rows: EnrichedSession[], timeZone?: string): SheetSpec {
         dollars(l.earningsCents),
       ]),
     ],
-    widths: [12, 10, 10, 32, 20, 18, 20, 10, 14, 9, 10, 14],
+    widths: [12, 10, 22, 32, 20, 18, 20, 10, 14, 9, 10, 14],
     formats: { 8: HOURS_FMT, 11: CURRENCY_FMT },
   };
 }
