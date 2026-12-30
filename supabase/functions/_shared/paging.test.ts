@@ -23,14 +23,24 @@ describe("fetchAllPages", () => {
     expect(rows.at(-1)).toEqual({ id: PAGE_SIZE + 1 });
   });
 
-  it("stops at maxRows even when the last page is full", async () => {
+  it("returns exactly maxRows when the next row is missing", async () => {
     let calls = 0;
-    const rows = await fetchAllPages(async () => {
+    const rows = await fetchAllPages(async (from) => {
       calls += 1;
+      if (from >= PAGE_SIZE) return { data: [], error: null };
       return { data: Array.from({ length: PAGE_SIZE }, (_, i) => ({ id: i })), error: null };
     }, PAGE_SIZE);
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
     expect(rows).toHaveLength(PAGE_SIZE);
+  });
+
+  it("throws when the list continues past maxRows", async () => {
+    await expect(
+      fetchAllPages(async () => ({
+        data: Array.from({ length: PAGE_SIZE }, (_, i) => ({ id: i })),
+        error: null,
+      }), PAGE_SIZE)
+    ).rejects.toThrow(/maximum number of rows/);
   });
 
   it("throws the page error", async () => {

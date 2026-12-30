@@ -56,6 +56,10 @@
 - A Game Mode award retry still lands when the original day is more than a day old.
 - A custom reward stays on screen if Game Mode reloads before the create returns.
 - Google Calendar lists calendars past the first 250.
+- Finish, confirm, and stop wait until a draft classify has landed, so a refused classify cannot strip the task off hours that were already closed.
+- An agent draft, or a draft split off by idle recovery, stays on screen when the server refuses to store it.
+- Mark billed keeps closing the rest of a loose invoice line when one hour's stamp is refused.
+- A session list that hits the paging ceiling fails instead of dropping the older hours.
 
 ## [1.1.13] - 2026-12-23
 

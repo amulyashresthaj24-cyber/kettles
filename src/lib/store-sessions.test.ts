@@ -105,6 +105,9 @@ let apiRefusesSessionUpdates = false;
 let apiRefusesSessionCreates = false;
 /** Refuse only the draft classify update, so a following confirm can still land. */
 let apiRefusesClassify = false;
+/** Refuse the Nth session update (1-based). 0 disables the refusal. */
+let refuseSessionUpdateOnCall = 0;
+let sessionUpdateCalls = 0;
 let remoteTasks: Array<Record<string, unknown>> = [];
 let remoteProjects: Array<Record<string, unknown>> = [];
 let remoteClients: Array<Record<string, unknown>> = [];
@@ -151,6 +154,10 @@ vi.mock("./supabase", () => ({
         if (holdSessionWrites) await holdSessionWrites;
         if (apiNetworkDown) throw networkError();
         if (apiRefusesUpdates || apiRefusesSessionUpdates) throw new Error("400: refused");
+        sessionUpdateCalls += 1;
+        if (refuseSessionUpdateOnCall > 0 && sessionUpdateCalls === refuseSessionUpdateOnCall) {
+          throw new Error("400: refused");
+        }
         if (apiRefusesClassify && payload.state == null && "billable" in payload) {
           throw new Error("400: refused");
         }
@@ -258,6 +265,8 @@ beforeEach(() => {
   apiRefusesSessionUpdates = false;
   apiRefusesSessionCreates = false;
   apiRefusesClassify = false;
+  refuseSessionUpdateOnCall = 0;
+  sessionUpdateCalls = 0;
   remoteTasks = [];
   remoteProjects = [];
   remoteClients = [];
@@ -1381,6 +1390,27 @@ describe("draft expiry and AI tracking", () => {
       expect.objectContaining({ runId: "run-on", agent: "claude-code", label: "refactor", status: "ok" }),
     ]);
   });
+
+  it("keeps an agent draft when the server refuses to store it", async () => {
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, agentTrackingEnabled: true },
+      agentRuns: {},
+      sessions: [],
+      activeSessionId: null,
+    });
+    apiRefusesSessionCreates = true;
+    useApp.getState().beginAgentRun({
+      runId: "run-draft",
+      agent: "claude-code",
+      startedAt: Date.now() - 120_000,
+    });
+    useApp.getState().endAgentRun("run-draft", "ok");
+    await settleWrites("sessions");
+    expect(useApp.getState().sessions).toHaveLength(1);
+    expect(useApp.getState().sessions[0].state).toBe("draft");
+    expect(useApp.getState().sessions[0].source).toBe("agent_run");
+    expect(useApp.getState().error).toContain("refused");
+  });
 });
 
 describe("refused writes roll back", () => {
@@ -1440,6 +1470,30 @@ describe("refused writes roll back", () => {
     if (classified) await useApp.getState().confirmSession();
     expect(apiCalls.some((call) => call.method === "update" && (call.payload as { state?: string })?.state === "confirmed")).toBe(false);
     expect(useApp.getState().sessions[0].state).not.toBe("confirmed");
+  });
+
+  it("does not confirm while a refused classify is still on the wire", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    useApp.setState({
+      sessions: useApp.getState().sessions.map((session) => ({
+        ...session,
+        taskId: "",
+        projectId: "",
+        isDraft: true,
+        state: "finishing",
+      })),
+    });
+    const release = holdWrites();
+    apiRefusesClassify = true;
+    const classifying = useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false);
+    const confirming = useApp.getState().confirmSession();
+    release();
+    expect(await classifying).toBe(false);
+    expect(await confirming).toBeNull();
+    expect(useApp.getState().sessions[0].state).not.toBe("confirmed");
+    expect(useApp.getState().sessions[0].taskId).toBeFalsy();
+    expect(apiCalls.some((call) => call.method === "update" && (call.payload as { state?: string })?.state === "confirmed")).toBe(false);
   });
 
   it("puts a note back when the server refuses it", async () => {
@@ -1502,7 +1556,7 @@ describe("sessions on a task with no project", () => {
 describe("local drafts persist when stopped", () => {
   it("creates a classified draft on the server when it is stopped", async () => {
     await useApp.getState().startDraftSession(PROJECT_ID);
-    useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, true);
+    await useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, true);
     await settleWrites("sessions");
     apiCalls = [];
     await useApp.getState().stopSession();
@@ -1651,6 +1705,34 @@ describe("deleteProject mirrors the server cascade", () => {
     apiRefusesUpdates = true;
     await expect(useApp.getState().markSessionsBilledThrough([REMOTE_ID], "2026-09-15")).rejects.toThrow(/mark time billed/);
     expect(useApp.getState().sessions[0].billedThrough).toBeUndefined();
+  });
+
+  it("keeps marking the rest of a loose line when one billed stamp is refused", async () => {
+    const first = "11111111-2222-3333-4444-555555555551";
+    const second = "11111111-2222-3333-4444-555555555552";
+    const third = "11111111-2222-3333-4444-555555555553";
+    const hour = (id: string): Session =>
+      ({
+        id,
+        taskId: "",
+        projectId: "",
+        billable: true,
+        startedAt: Date.now() - 3_600_000,
+        endedAt: Date.now(),
+        durationSeconds: 3600,
+        paused: true,
+        state: "confirmed",
+        isDraft: false,
+        notes: [],
+      }) as Session;
+    useApp.setState({ sessions: [hour(first), hour(second), hour(third)] });
+    refuseSessionUpdateOnCall = 2;
+    await expect(
+      useApp.getState().markSessionsBilledThrough([first, second, third], "2026-09-15")
+    ).rejects.toThrow(/mark time billed/);
+    expect(useApp.getState().sessions.find((session) => session.id === first)?.billedThrough).toBe("2026-09-15");
+    expect(useApp.getState().sessions.find((session) => session.id === second)?.billedThrough).toBeUndefined();
+    expect(useApp.getState().sessions.find((session) => session.id === third)?.billedThrough).toBe("2026-09-15");
   });
 
   it("leaves tasks and sessions alone when the server refuses the delete", async () => {
@@ -2351,6 +2433,21 @@ describe("idle recovery stays in charge of discard and drafts", () => {
     expect(useApp.getState().sessions).toHaveLength(0);
     expect(useApp.getState().activeSessionId).toBeNull();
     expect(useApp.getState().pendingIdleRecoverySessionId).toBeNull();
+  });
+
+  it("keeps an idle draft when the server refuses to store it", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSessionForIdle(300);
+    useApp.getState().markIdleReturn(300);
+    await settleWrites("sessions");
+    apiRefusesSessionCreates = true;
+    const summary = await useApp.getState().resolveIdleRecovery("save_as_draft");
+    await settleWrites("sessions");
+    expect(summary).toBeTruthy();
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBeNull();
+    expect(useApp.getState().sessions.some((session) => session.source === "idle_recovery" && session.state === "draft")).toBe(true);
+    expect(useApp.getState().error).toContain("refused");
   });
 });
 

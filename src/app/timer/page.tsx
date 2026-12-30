@@ -748,7 +748,9 @@ export default function TimerPage() {
       isPaused={isPaused || isFinishing}
       projects={projects}
       tasks={tasks}
-      onClassify={classifyDraftSession}
+      onClassify={async (taskId, projectId, billable) => {
+        await classifyDraftSession(taskId, projectId, billable);
+      }}
     />
   );
   const sessionControls = !isFinishing && (
@@ -1151,10 +1153,11 @@ function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: 
 }
 
 /** What the timer is running against, and whether it is running. */
-function SessionHeader({ task, project, clientName, isDraft, isPaused, projects, tasks, onClassify }: { task?: Task; project?: Project; clientName?: string; isDraft: boolean; isPaused: boolean; projects: Project[]; tasks: Task[]; onClassify: (taskId: string, projectId: string, billable: boolean) => void }) {
+function SessionHeader({ task, project, clientName, isDraft, isPaused, projects, tasks, onClassify }: { task?: Task; project?: Project; clientName?: string; isDraft: boolean; isPaused: boolean; projects: Project[]; tasks: Task[]; onClassify: (taskId: string, projectId: string, billable: boolean) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [taskId, setTaskId] = useState("");
   const [projectId, setProjectId] = useState("");
+  const [classifying, setClassifying] = useState(false);
   const selectedTask = tasks.find((t) => t.id === taskId);
   return (
     <header className="flex flex-col gap-md border-b border-border-subtle p-lg">
@@ -1210,9 +1213,10 @@ function SessionHeader({ task, project, clientName, isDraft, isPaused, projects,
               </option>
             ))}
           </Select>
-          <Button size="sm" variant="primary" className="min-h-11 shrink-0 md:min-h-8" disabled={!taskId} onClick={() => {
+          <Button size="sm" variant="primary" className="min-h-11 shrink-0 md:min-h-8" disabled={!taskId || classifying} onClick={() => {
             const effectiveProjectId = projectId || selectedTask?.projectId || "";
-            onClassify(taskId, effectiveProjectId, projects.find((p) => p.id === effectiveProjectId)?.billable ?? false);
+            setClassifying(true);
+            void onClassify(taskId, effectiveProjectId, projects.find((p) => p.id === effectiveProjectId)?.billable ?? false).finally(() => setClassifying(false));
           }}>Apply</Button>
         </div>
       )}

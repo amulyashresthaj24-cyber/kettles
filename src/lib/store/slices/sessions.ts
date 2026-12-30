@@ -78,6 +78,19 @@ function forgetManualTask(projectId: string, title: string) {
 /** Drop remembered manual-log tasks. Sign-out must not reuse them. */
 export function clearPendingManualTasks() {
   pendingManualTasks.clear();
+  classifyDraftWrite = null;
+}
+
+/**
+ * Classify writes the task onto the timer, then waits for the server. Finish
+ * and confirm used to read that local task and bank the hours while the
+ * classify write was still on the wire. A refused classify then rolled the
+ * task back off a session the confirm had already closed.
+ */
+let classifyDraftWrite: Promise<boolean> | null = null;
+
+function waitForDraftClassify() {
+  return classifyDraftWrite;
 }
 
 export type SessionsSlice = Pick<
@@ -325,8 +338,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
           });
         }
       } catch (error) {
+        // The hours already happened. Keep the local draft so they can still
+        // be classified; dropping it made the agent time disappear.
         set({
-          sessions: get().sessions.filter((s) => s.id !== draft.id),
           error:
             error instanceof Error
               ? error.message
@@ -443,8 +457,20 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     try {
       await persistSessionPatch(id, patch);
+    } catch (error) {
+      set({
+        sessions: get()
+          .sessions.filter((s) => !draft || s.id !== draft.id)
+          .map((s) => (s.id === id ? session : s)),
+        pendingIdleRecoverySessionId: id,
+        ...(clearActive ? { activeSessionId: id } : {}),
+      });
+      handleSessionApiError(id, error, "Failed to resolve idle time", set, get);
+      return null;
+    }
 
-      if (draft) {
+    if (draft) {
+      try {
         const created = await serialWrite("sessions", () =>
           writeEntity<Session>(
             "sessions",
@@ -458,17 +484,16 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
             sessions: get().sessions.map((s) => (s.id === draft.id ? { ...draft, ...created } : s)),
           });
         }
+      } catch (error) {
+        // Idle time is already resolved. Keep the split draft locally so those
+        // hours are not thrown away with a refused create.
+        set({
+          error:
+            error instanceof Error
+              ? error.message
+              : "Failed to save idle draft",
+        });
       }
-    } catch (error) {
-      set({
-        sessions: get()
-          .sessions.filter((s) => !draft || s.id !== draft.id)
-          .map((s) => (s.id === id ? session : s)),
-        pendingIdleRecoverySessionId: id,
-        ...(clearActive ? { activeSessionId: id } : {}),
-      });
-      handleSessionApiError(id, error, "Failed to resolve idle time", set, get);
-      return null;
     }
 
     return describeIdleResolution(resolution, normalized, recovery, now);
@@ -559,6 +584,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   },
 
   finishSession: async () => {
+    const classifying = waitForDraftClassify();
+    if (classifying) await classifying;
     const id = get().activeSessionId;
     if (!id) return;
     const session = get().sessions.find((s) => s.id === id);
@@ -605,12 +632,19 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   },
 
   confirmSession: async (adjustedSeconds) => {
+    const classifying = waitForDraftClassify();
+    if (classifying) await classifying;
     const id = get().activeSessionId;
     if (!id) return null;
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return null;
     const normalized = normalizeSession(session);
     if (idleBlocksTimer(normalized)) return null;
+    // A draft still waiting for a task is not hours yet. Confirming it here
+    // used to bank the time after a classify write was refused.
+    if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
+      return null;
+    }
     const durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
     // Prefer freeze/pause time. Legacy rows confirmed long after a pause still
     // get their end pulled back; version 2 rows keep the pause itself.
@@ -633,14 +667,6 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       activeSessionId: null,
       error: null,
     });
-    // Unclassified drafts stay on this device until they have a task. A
-    // classified session whose task was deleted still has to close on the server.
-    if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
-      if (get().preferences?.gameModeEnabled) {
-        void get().awardSessionConfirmation(updated, false);
-      }
-      return updated;
-    }
 
     try {
       // A local row is created now. If its create is already queued (timer
@@ -697,6 +723,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   },
 
   saveSessionAsDraft: async () => {
+    const classifying = waitForDraftClassify();
+    if (classifying) await classifying;
     const id = get().activeSessionId;
     if (!id) return false;
     const session = get().sessions.find((s) => s.id === id);
@@ -741,6 +769,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   },
 
   discardSession: async () => {
+    const classifying = waitForDraftClassify();
+    if (classifying) await classifying;
     const id = get().activeSessionId;
     if (!id) return;
     await deleteSessionRecord(id, set, get, "Failed to discard session");
@@ -761,21 +791,29 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   },
 
   classifyDraftSession: async (taskId, projectId, billable) => {
-    const id = get().activeSessionId;
-    if (!id) return false;
-    const session = get().sessions.find((s) => s.id === id);
-    if (!session) return false;
-    const patch = { taskId, projectId, billable, isDraft: false, updatedAt: Date.now(), unacked: true as const };
-    set({
-      sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
-    });
+    const run = (async () => {
+      const id = get().activeSessionId;
+      if (!id) return false;
+      const session = get().sessions.find((s) => s.id === id);
+      if (!session) return false;
+      const patch = { taskId, projectId, billable, isDraft: false, updatedAt: Date.now(), unacked: true as const };
+      set({
+        sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+      });
+      try {
+        await persistSessionPatch(id, patch);
+        return true;
+      } catch (error) {
+        rollbackSessionPatch(id, patch, session, set, get);
+        handleSessionApiError(id, error, "Failed to classify draft", set, get);
+        return false;
+      }
+    })();
+    classifyDraftWrite = run;
     try {
-      await persistSessionPatch(id, patch);
-      return true;
-    } catch (error) {
-      rollbackSessionPatch(id, patch, session, set, get);
-      handleSessionApiError(id, error, "Failed to classify draft", set, get);
-      return false;
+      return await run;
+    } finally {
+      if (classifyDraftWrite === run) classifyDraftWrite = null;
     }
   },
 
@@ -825,6 +863,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   },
 
   stopSession: async () => {
+    const classifying = waitForDraftClassify();
+    if (classifying) await classifying;
     const id = get().activeSessionId;
     if (!id) return null;
     const session = get().sessions.find((s) => s.id === id);
@@ -1155,6 +1195,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   markSessionsBilledThrough: async (sessionIds, billedThrough) => {
     const cutoff = parseBilledThrough(billedThrough);
     if (!cutoff || sessionIds.length === 0) return;
+    let failed = false;
     for (const id of sessionIds) {
       const session = get().sessions.find((row) => row.id === id);
       if (!session) continue;
@@ -1168,7 +1209,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         set,
         get
       );
-      if (!saved) throw new Error("Failed to mark time billed");
+      if (!saved) failed = true;
     }
+    if (failed) throw new Error("Failed to mark time billed");
   },
 });
