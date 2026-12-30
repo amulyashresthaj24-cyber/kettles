@@ -2,6 +2,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { getSupabaseClient } from '../_shared/supabase.ts';
 import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
 import {
+  formatEntityResponse,
   publicErrorMessage,
   readJsonBody,
   validateRequired,
@@ -459,9 +460,10 @@ serve(withCors(async (req) => {
           const blocks = Number(entry.metadata?.blocksAwarded ?? 0);
           if (Number.isFinite(blocks) && blocks > 0) focusBlocksRewardedToday += blocks;
         }
+        const repairedDuration = Number(formatEntityResponse(sessionRow)?.durationSeconds);
         computed = calculateSessionReward({
           sessionId: body.sourceId,
-          durationSeconds: Number(sessionRow.duration_seconds) || Number(sessionData.durationSeconds) || 0,
+          durationSeconds: Number.isFinite(repairedDuration) ? repairedDuration : 0,
           estimateMinutes: Number(sessionData.estimateMinutes) || 0,
           isManual,
           streakDays: profile.streakDays,

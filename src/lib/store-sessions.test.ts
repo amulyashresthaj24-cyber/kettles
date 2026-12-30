@@ -103,6 +103,8 @@ let apiRefusesUpdates = false;
 let apiRefusesSessionUpdates = false;
 /** Session creates are refused by the server (a 4xx, not an outage). */
 let apiRefusesSessionCreates = false;
+/** Session deletes are refused by the server (a 4xx, not an outage). */
+let apiRefusesDeletes = false;
 /** Refuse only the draft classify update, so a following confirm can still land. */
 let apiRefusesClassify = false;
 /** Refuse the Nth session update (1-based). 0 disables the refusal. */
@@ -166,6 +168,7 @@ vi.mock("./supabase", () => ({
       delete: async (id: string) => {
         apiCalls.push({ method: "delete", id });
         if (holdSessionWrites) await holdSessionWrites;
+        if (apiRefusesDeletes) throw new Error("400: refused");
         return { success: true };
       },
       list: async (filters?: { updatedSince?: number }) => {
@@ -264,6 +267,7 @@ beforeEach(() => {
   apiRefusesUpdates = false;
   apiRefusesSessionUpdates = false;
   apiRefusesSessionCreates = false;
+  apiRefusesDeletes = false;
   apiRefusesClassify = false;
   refuseSessionUpdateOnCall = 0;
   sessionUpdateCalls = 0;
@@ -1057,6 +1061,28 @@ describe("timer actions update the screen before the server answers", () => {
     expect(result).toBeNull();
     expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
     expect(active().state).toBe("running");
+  });
+
+  it("puts a discarded timer back when the server refuses the delete", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    apiRefusesDeletes = true;
+    await useApp.getState().discardSession();
+    expect(useApp.getState().sessions).toHaveLength(1);
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(active().state).toBe("running");
+    expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("puts a deleted draft back when the server refuses the delete", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().saveSessionAsDraft();
+    const draft = useApp.getState().sessions[0];
+    apiRefusesDeletes = true;
+    await useApp.getState().deleteDraftSession(draft.id);
+    expect(useApp.getState().sessions.map((session) => session.id)).toEqual([draft.id]);
+    expect(useApp.getState().error).toContain("refused");
   });
 
   it("reopens the timer when the server refuses a confirm", async () => {

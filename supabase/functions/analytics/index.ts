@@ -3,7 +3,7 @@ import { getSupabaseClient } from '../_shared/supabase.ts';
 import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
 import { formatEntityResponse, rateDollars, publicErrorMessage } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
-import { sessionEndedSinceOr } from '../_shared/session-end-window.ts';
+import { SESSION_ENDED_AT_MISSING, sessionEndedSinceOr } from '../_shared/session-end-window.ts';
 
 /** Column `ended_at` can drift from JSONB. Fetch a padded window, then refilter. */
 const SESSION_END_PAD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -101,16 +101,13 @@ async function loadSessions(
   columns: string,
   endedSince?: string
 ): Promise<SessionRow[]> {
-  return fetchAllPages((from, to) => {
+  const dated = await fetchAllPages((from, to) => {
     let query = supabase
       .from('sessions')
       .select(columns)
       .eq('user_id', userId);
-    // Include rows whose ended_at column is empty: older writes kept the end
-    // only in JSONB, and a column filter would drop those hours. Pad the
+    // Include rows whose JSONB end drifted away from the column. Pad the
     // window so a stale column can still be repaired from JSONB afterwards.
-    // Also match the JSONB end itself: a later JSONB edit can leave the
-    // column more than the pad behind the hours the owner report shows.
     if (endedSince) {
       const paddedMs = new Date(endedSince).getTime() - SESSION_END_PAD_MS;
       const padded = new Date(paddedMs).toISOString();
@@ -121,6 +118,27 @@ async function loadSessions(
       .order('id', { ascending: true })
       .range(from, to);
   });
+  if (!endedSince) return dated;
+  // JSONB-only ends have an empty column, so they never match the dated window.
+  const missingEnd = await fetchAllPages((from, to) =>
+    supabase
+      .from('sessions')
+      .select(columns)
+      .eq('user_id', userId)
+      .or(SESSION_ENDED_AT_MISSING)
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+  const seen = new Set<string>();
+  const rows: SessionRow[] = [];
+  for (const row of [...dated, ...missingEnd] as Array<SessionRow & { id?: string }>) {
+    if (typeof row.id === 'string') {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+    }
+    rows.push(row);
+  }
+  return rows;
 }
 
 serve(withCors(async (req) => {
@@ -151,13 +169,13 @@ serve(withCors(async (req) => {
           loadSessions(
             supabase,
             user.id,
-            'started_at, duration_seconds, billable, ended_at, data',
+            'id, started_at, duration_seconds, billable, ended_at, data',
             todayISO
           ),
           loadSessions(
             supabase,
             user.id,
-            'started_at, duration_seconds, billable, project_id, ended_at, data',
+            'id, started_at, duration_seconds, billable, project_id, ended_at, data',
             weekStartISO
           ),
           fetchAllPages((from, to) =>
@@ -236,7 +254,7 @@ serve(withCors(async (req) => {
         const sessions = (await loadSessions(
           supabase,
           user.id,
-          'project_id, duration_seconds, billable, started_at, ended_at, data'
+          'id, project_id, duration_seconds, billable, started_at, ended_at, data'
         )).filter(isConfirmedRow);
 
         const rates = await loadProjectRates(supabase, user.id);
@@ -284,7 +302,7 @@ serve(withCors(async (req) => {
         const sessions = (await loadSessions(
           supabase,
           user.id,
-          'started_at, ended_at, duration_seconds, billable, data',
+          'id, started_at, ended_at, duration_seconds, billable, data',
           startDate.toISOString()
         )).filter(
           (row) => isConfirmedRow(row) && (endedAtIso(row) ?? '') >= startDate.toISOString()

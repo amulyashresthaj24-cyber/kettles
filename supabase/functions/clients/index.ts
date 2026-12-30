@@ -145,6 +145,23 @@ serve(withCors(async (req) => {
           return n === normalized;
         });
         if (match) {
+          const existingData = ((match as { data?: Record<string, unknown> }).data ?? {}) as Record<string, unknown>;
+          // A retry keys off clientKey. Name-matching used to return the row
+          // without storing that key, so a lost response could not find it.
+          if (clientKey && !readClientKey(existingData.clientKey)) {
+            const { data, error } = await supabase
+              .from('clients')
+              .update({ data: mergeEntityData(existingData, { clientKey }) })
+              .eq('id', (match as { id: string }).id)
+              .eq('user_id', user.id)
+              .select()
+              .single();
+            if (error) throw error;
+            return new Response(JSON.stringify(formatEntityResponse(data)), {
+              status: 200,
+              headers: jsonHeaders,
+            });
+          }
           return new Response(JSON.stringify(formatEntityResponse(match)), {
             status: 200,
             headers: jsonHeaders,
@@ -225,7 +242,15 @@ serve(withCors(async (req) => {
           .eq('user_id', user.id)
           .single();
         
-        if (fetchError) throw fetchError;
+        if (fetchError) {
+          if ((fetchError as { code?: string }).code === 'PGRST116') {
+            return new Response(JSON.stringify({ error: 'Client not found' }), {
+              status: 404,
+              headers: jsonHeaders,
+            });
+          }
+          throw fetchError;
+        }
 
         const money = normalizeMoneyFields(sanitizeData(body));
         if (money.error) {

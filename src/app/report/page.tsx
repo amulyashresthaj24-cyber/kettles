@@ -176,8 +176,11 @@ export default function ReportPage() {
   );
 
   const olderUnbilled = useMemo(
-    () => summarizeOlderUnbilled(source, reportFilters),
-    [source, reportFilters]
+    () =>
+      activeTab === "overview"
+        ? summarizeOlderUnbilled(source, reportFilters)
+        : { sessionCount: 0, seconds: 0, earningsCents: 0 },
+    [activeTab, source, reportFilters]
   );
 
   useEffect(() => {

@@ -254,7 +254,11 @@ export function settleWrites(entity: SyncEntity): Promise<void> {
 export const sessionAliases = new Map<string, string>();
 
 export function resolveSessionId(id: string): string {
-  return sessionAliases.get(id) ?? id;
+  const aliased = sessionAliases.get(id);
+  if (aliased) return aliased;
+  // Queued creates remap through the sync engine. The store row may already
+  // carry the server id while a caller still holds the local one.
+  return getSyncEngine().resolveId("sessions", id);
 }
 
 /** Persist a session patch in the session lane, under the server id if one is known. */
@@ -325,7 +329,7 @@ export async function applySessionPatch(
   get: () => State,
   options: { clearActive?: boolean } = {}
 ): Promise<boolean> {
-  const previous = get().sessions.find((s) => s.id === id);
+  const previous = get().sessions.find((s) => sessionMatches(s, id));
   // Merge keeps a local row only when its updatedAt is newer than the server's.
   // Timer actions used to leave that stamp unchanged, so a reload before the
   // write landed put the older server row back on screen.
@@ -333,7 +337,7 @@ export async function applySessionPatch(
   set({
     error: null,
     sessions: get().sessions.map((s) => {
-      if (s.id !== id) return s;
+      if (!sessionMatches(s, id)) return s;
       const next = { ...s, ...stamped } as Session;
       if ("endedAt" in stamped && stamped.endedAt == null) delete next.endedAt;
       if ("frozenAt" in stamped && stamped.frozenAt == null) delete next.frozenAt;

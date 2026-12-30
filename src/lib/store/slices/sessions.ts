@@ -9,7 +9,7 @@ import { TIMELINE_VERSION, durationAtIdleStart, hasTruthfulTimeline, idleStarted
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
 import { elapsedFor, isClassifiedSession, isRemoteId, normalizeSession } from "../model";
 import type { GetState, SetState, State } from "../types";
-import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, queueMutation, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
+import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
 import { getSyncEngine } from "../../sync-engine";
 
 function idleBlocksTimer(session: Session): boolean {
@@ -132,15 +132,18 @@ async function deleteSessionRecord(
   get: GetState,
   errorLabel: string
 ) {
-  const session = get().sessions.find((s) => s.id === id);
-  const wasActive = get().activeSessionId === id;
-  const pendingIdle = get().pendingIdleRecoverySessionId;
+  const session = get().sessions.find((s) => s.id === id || s.id === resolveSessionId(id));
+  const previousSessions = get().sessions;
+  const previousActive = get().activeSessionId;
+  const previousIdle = get().pendingIdleRecoverySessionId;
+  const wasActive =
+    previousActive === id || (!!previousActive && resolveSessionId(previousActive) === resolveSessionId(id));
   const idleGone =
-    !!pendingIdle &&
-    (pendingIdle === id || resolveSessionId(pendingIdle) === id || resolveSessionId(id) === pendingIdle);
+    !!previousIdle &&
+    (previousIdle === id || resolveSessionId(previousIdle) === id || resolveSessionId(id) === previousIdle);
   set({
-    sessions: get().sessions.filter((s) => s.id !== id),
-    activeSessionId: wasActive ? null : get().activeSessionId,
+    sessions: previousSessions.filter((s) => s.id !== id && s.id !== resolveSessionId(id)),
+    activeSessionId: wasActive ? null : previousActive,
     ...(idleGone ? { pendingIdleRecoverySessionId: null } : {}),
   });
   if (!session) return;
@@ -152,10 +155,14 @@ async function deleteSessionRecord(
   try {
     await serialWrite("sessions", () => writeEntity("sessions", "delete", resolveSessionId(id), {}));
   } catch (error) {
-    // The row is already gone from the screen; keep retrying the delete.
-    const target = resolveSessionId(id);
-    if (isRemoteId(target)) queueMutation("sessions", "delete", target, {});
-    set({ error: error instanceof Error ? error.message : errorLabel });
+    // A network miss is queued inside writeEntity and does not throw. A refusal
+    // means the server still has the row, so put it back on screen.
+    set({
+      sessions: previousSessions,
+      activeSessionId: previousActive,
+      pendingIdleRecoverySessionId: previousIdle,
+      error: error instanceof Error ? error.message : errorLabel,
+    });
   }
 }
 

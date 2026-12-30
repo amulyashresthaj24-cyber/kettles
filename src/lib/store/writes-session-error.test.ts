@@ -9,16 +9,18 @@ vi.mock("../supabase", () => ({
   api: {},
   isNetworkError: () => false,
 }));
+const remapped = new Map<string, string>();
+
 vi.mock("../sync-engine", () => ({
   getSyncEngine: () => ({
     enqueue: () => {},
     hasPendingCreate: () => false,
     hasPending: () => false,
-    resolveId: (_entity: string, id: string) => id,
+    resolveId: (_entity: string, id: string) => remapped.get(id) ?? id,
   }),
 }));
 
-import { handleSessionApiError, sessionAliases } from "./writes";
+import { handleSessionApiError, resolveSessionId, sessionAliases } from "./writes";
 
 const LOCAL = "k3j4h5g6f7d8s9a0";
 const REMOTE = "11111111-2222-3333-4444-555555555555";
@@ -104,5 +106,14 @@ describe("handleSessionApiError", () => {
     expect(store.snapshot().sessions).toHaveLength(1);
     expect(store.snapshot().activeSessionId).toBe(REMOTE);
     expect(store.snapshot().error).toBe("500 boom");
+  });
+});
+
+describe("resolveSessionId", () => {
+  it("follows a queued create remap the sync engine already minted", () => {
+    remapped.set(LOCAL, REMOTE);
+    expect(resolveSessionId(LOCAL)).toBe(REMOTE);
+    remapped.delete(LOCAL);
+    expect(resolveSessionId(LOCAL)).toBe(LOCAL);
   });
 });

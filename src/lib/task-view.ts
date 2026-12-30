@@ -194,7 +194,7 @@ export function groupTasks(
       break;
     }
     case "due": {
-      const bucket = (t: Task) => describeDue({ dateRange: t.dateRange, status: "todo" }, now)?.tone ?? "none";
+      const bucket = (t: Task) => describeDue(t, now)?.tone ?? "none";
       groups = (
         [
           ["overdue", "Overdue"],

@@ -6,6 +6,7 @@ import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 import { cn } from "@/lib/utils";
 import type { Client, Project } from "@/lib/types";
 import type { BillableFilter, BilledFilter } from "@/lib/report/data";
+import { isProjectArchived } from "@/lib/projects-list";
 import { ProjectMark } from "@/components/ProjectMark";
 
 export type PeriodMode = "week" | "month" | "year";
@@ -63,7 +64,7 @@ export function ReportFilterBar({
     onChange({ cursors: { ...cursors, [periodMode]: cursors[periodMode] + 1 } });
 
   const hasFilters = projectId || clientId || tag || billable !== "all" || billed !== "all";
-  const activeProjects = projects.filter((p) => !p.archived);
+  const activeProjects = projects.filter((p) => !isProjectArchived(p));
 
   return (
     <div className="flex flex-wrap items-center gap-3 py-3 border-b border-border-subtle">

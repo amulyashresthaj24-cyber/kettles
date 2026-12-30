@@ -217,7 +217,15 @@ serve(withCors(async (req) => {
           .eq('user_id', user.id)
           .single();
 
-        if (fetchError) throw fetchError;
+        if (fetchError) {
+          if ((fetchError as { code?: string }).code === 'PGRST116') {
+            return new Response(JSON.stringify({ error: 'Task not found' }), {
+              status: 404,
+              headers: jsonHeaders,
+            });
+          }
+          throw fetchError;
+        }
 
         const sanitized = sanitizeData(body);
         if (sanitized.status === 'in_progress') {

@@ -78,7 +78,7 @@ describe("groupTasks", () => {
   it("drops empty groups and never loses a task", () => {
     expect(ids("status")).toEqual([["To Do", ["low"]], ["In Progress", ["urgent"]], ["Done", ["done"]]]);
     expect(ids("project")).toEqual([["Web", ["low"]], ["No project", ["urgent", "done"]]]);
-    expect(ids("due")).toEqual([["Overdue", ["done"]], ["No due date", ["urgent", "low"]]]);
+    expect(ids("due")).toEqual([["Upcoming", ["done"]], ["No due date", ["urgent", "low"]]]);
     expect(ids("none")).toEqual([["All tasks", ["urgent", "done", "low"]]]);
   });
 

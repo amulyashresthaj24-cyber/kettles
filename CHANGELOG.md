@@ -72,12 +72,24 @@
 - Stopping a timer keeps notes the server response left out.
 - The desktop pet no longer says hours are logged when the timer is only waiting for review.
 - A timer whose create never finished still uploads when another task started in the same millisecond.
+- A refused discard or draft delete puts the timer back on screen.
+- An estimate alarm stops ringing if the auto-pause is refused, and the completion can fire again.
+- A timer edit still finds the row after a queued create remaps its id.
+- Game Mode session awards use the repaired duration, not a stale column.
+- A shared report still reads hours whose end lives only in JSONB after the dated page fills up.
+- Creating a client that already exists stores the retry key on that row.
+- Updating a missing task, project, or client returns 404 instead of 500.
+- The owner's share list pages past the first 1,000 links.
+- Finished tasks no longer sit under Overdue when the task list is grouped by due date.
+- The report project filter hides a project archived by status alone.
 
 ### Changed
 
 - The project workspace loads the kanban board only when the Board tab is open.
 - The projects list groups sessions by project once instead of scanning every hour for every project.
 - The calendar groups Google events by day once instead of scanning the overlay for every cell.
+- Budget alerts group sessions by project once instead of scanning every hour for every budgeted project.
+- The report overview is the only tab that scans unbilled hours from before the period.
 
 ## [1.1.13] - 2026-12-23
 

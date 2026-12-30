@@ -167,6 +167,21 @@ export function DesktopShell() {
 
       // Global auto-pause: freezes durationSeconds at the estimate.
       await pauseSession();
+      const live = useApp.getState().sessions.find((session) => session.id === activeSession.id)
+        ?? useApp.getState().sessions.find((session) => session.id === useApp.getState().activeSessionId);
+      // A refused pause rolls the timer back to running. Leaving the alarm
+      // latched would ring forever and never fire the completion again.
+      if (!live || live.state === "running") {
+        useApp.setState({
+          sessions: useApp.getState().sessions.map((session) =>
+            session.id === activeSession.id || session.id === live?.id
+              ? { ...session, completionAckMinutes: activeSession.completionAckMinutes }
+              : session
+          ),
+        });
+        useApp.getState().dismissCompletionAlarm();
+        fired = false;
+      }
     };
 
     checkCompletion();

@@ -12,7 +12,8 @@ import {
   publicErrorMessage,
 } from '../_shared/validators.ts';
 import { currentPeriodKey } from '../_shared/current-period-key.ts';
-import { sessionEndedInWindowOr } from '../_shared/session-end-window.ts';
+import { SESSION_ENDED_AT_MISSING, sessionEndedInWindowOr } from '../_shared/session-end-window.ts';
+import { fetchAllPages } from '../_shared/paging.ts';
 
 // ─── Constants (keep in sync with src/lib/report/share-types.ts) ─────────────
 
@@ -479,6 +480,25 @@ async function assertFilterOwnership(supabase: any, userId: string, filters: any
   return null;
 }
 
+async function fetchSessionPages(
+  build: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: unknown }>
+) {
+  const rows: any[] = [];
+  let from = 0;
+  while (rows.length < MAX_SESSIONS) {
+    const { data, error } = await build(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    const batch = data || [];
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+    if (rows.length >= MAX_SESSIONS && batch.length === PAGE_SIZE) {
+      throw new Error('SESSION_LIMIT');
+    }
+  }
+  return rows;
+}
+
 async function fetchSessionsPaginated(
   service: ReturnType<typeof getServiceRoleClient>,
   userId: string,
@@ -488,34 +508,47 @@ async function fetchSessionsPaginated(
   endMs: number,
   filters: ReturnType<typeof parseShareData>['filters']
 ) {
-  const rows: any[] = [];
-  let from = 0;
-  while (rows.length < MAX_SESSIONS) {
-    let query = service
-      .from('sessions')
-      .select('*')
-      .eq('user_id', userId)
-      // Older writes kept the end only in JSONB, and a later JSONB edit can
-      // leave the column far outside this window. Match either copy, then
-      // drop anything whose repaired end is outside the padded window.
-      .or(sessionEndedInWindowOr(startIso, endIso, startMs, endMs))
-      .order('ended_at', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
-
+  const applyFilters = (query: any) => {
     if (filters.projectId) query = query.eq('project_id', filters.projectId);
     if (filters.billable === 'billable') query = query.eq('billable', true);
     if (filters.billable === 'non-billable') query = query.eq('billable', false);
+    return query;
+  };
 
-    const { data, error } = await query;
-    if (error) throw error;
-    const batch = data || [];
-    rows.push(...batch);
-    if (batch.length < PAGE_SIZE) break;
-    from += PAGE_SIZE;
-    if (rows.length >= MAX_SESSIONS && batch.length === PAGE_SIZE) {
-      throw new Error('SESSION_LIMIT');
+  // Dated and JSONB-window rows page on their own. Open timers and JSONB-only
+  // ends used to share that 5,000-row cap and, ordered last, never got read.
+  const dated = await fetchSessionPages((from, to) =>
+    applyFilters(
+      service
+        .from('sessions')
+        .select('*')
+        .eq('user_id', userId)
+        .or(sessionEndedInWindowOr(startIso, endIso, startMs, endMs))
+        .order('ended_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
+  );
+  const missingEnd = await fetchSessionPages((from, to) =>
+    applyFilters(
+      service
+        .from('sessions')
+        .select('*')
+        .eq('user_id', userId)
+        .or(SESSION_ENDED_AT_MISSING)
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
+  );
+
+  const seen = new Set<string>();
+  const rows: any[] = [];
+  for (const row of [...dated, ...missingEnd]) {
+    if (typeof row?.id === 'string') {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
     }
+    rows.push(row);
   }
   return rows.filter((row) => {
     if (!isConfirmedSession(row)) return false;
@@ -920,12 +953,15 @@ serve(withCors(async (req) => {
     const service = getServiceRoleClient();
 
     if (req.method === 'GET' && !head) {
-      const { data, error } = await supabase
-        .from('report_shares')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
+      const data = await fetchAllPages((from, to) =>
+        supabase
+          .from('report_shares')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
       const shares = [];
       for (const row of data || []) {
         const views = await countViews(service, row.id);

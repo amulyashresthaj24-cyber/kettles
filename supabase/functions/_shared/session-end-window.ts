@@ -8,7 +8,6 @@
 export function sessionEndedInWindowOr(startIso: string, endIso: string, startMs: number, endMs: number): string {
   return [
     `and(ended_at.gte.${startIso},ended_at.lte.${endIso})`,
-    "ended_at.is.null",
     `and(data->endedAt.gte.${startMs},data->endedAt.lte.${endMs})`,
     `and(data->>endedAt.gte.${startIso},data->>endedAt.lte.${endIso})`,
   ].join(",");
@@ -17,8 +16,10 @@ export function sessionEndedInWindowOr(startIso: string, endIso: string, startMs
 export function sessionEndedSinceOr(startIso: string, startMs: number): string {
   return [
     `ended_at.gte.${startIso}`,
-    "ended_at.is.null",
     `data->endedAt.gte.${startMs}`,
     `data->>endedAt.gte.${startIso}`,
   ].join(",");
 }
+
+/** Open timers, drafts, and confirmed hours whose end lives only in JSONB. */
+export const SESSION_ENDED_AT_MISSING = "ended_at.is.null";
