@@ -293,6 +293,27 @@ describe("mergeSessionLists", () => {
     expect(mergeSessionLists([remote], [local])[0].state).toBe("running");
   });
 
+  it("lets a confirmed server row replace an unacked open timer", () => {
+    const remote = session({
+      state: "confirmed",
+      paused: true,
+      endedAt: NOW - 1_000,
+      durationSeconds: 60,
+      updatedAt: NOW,
+    });
+    const local = session({
+      state: "running",
+      paused: false,
+      updatedAt: NOW - 5_000,
+      unacked: true,
+    });
+    expect(mergeSessionLists([remote], [local])[0]).toMatchObject({
+      state: "confirmed",
+      endedAt: NOW - 1_000,
+      durationSeconds: 60,
+    });
+  });
+
   it("keeps an unacked local pause even when the server stamp is newer", () => {
     const remote = session({ state: "running", paused: false, updatedAt: NOW + 60_000 });
     const local = session({

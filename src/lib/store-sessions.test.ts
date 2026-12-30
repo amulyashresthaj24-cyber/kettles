@@ -119,10 +119,22 @@ let remoteClients: Array<Record<string, unknown>> = [];
  * so a test can act while a request is still on the wire.
  */
 let holdSessionWrites: Promise<void> | null = null;
+let holdSessionReads: Promise<void> | null = null;
 let holdTaskWrites: Promise<void> | null = null;
 /** Server ids the sync engine has already minted for local rows. */
 const remapped = new Map<string, string>();
 const deadLetters: Array<{ entityId: string }> = [];
+
+function holdReads() {
+  let release!: () => void;
+  holdSessionReads = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return () => {
+    holdSessionReads = null;
+    release();
+  };
+}
 
 function holdWrites() {
   let release!: () => void;
@@ -175,13 +187,15 @@ vi.mock("./supabase", () => ({
       },
       list: async (filters?: { updatedSince?: number }) => {
         apiCalls.push({ method: "list", payload: filters });
-        if (filters?.updatedSince === undefined) return { sessions: remoteSessions };
-        if (!serverSupportsDelta) return { sessions: remoteSessions };
+        const snapshot = remoteSessions;
+        if (holdSessionReads) await holdSessionReads;
+        if (filters?.updatedSince === undefined) return { sessions: snapshot };
+        if (!serverSupportsDelta) return { sessions: snapshot };
         const since = filters.updatedSince;
         return {
-          sessions: remoteSessions.filter((s) => (s.updatedAt ?? 0) >= since),
-          total: remoteSessions.length,
-          ids: remoteSessions.map((s) => s.id),
+          sessions: snapshot.filter((s) => (s.updatedAt ?? 0) >= since),
+          total: snapshot.length,
+          ids: snapshot.map((s) => s.id),
         };
       },
     },
@@ -335,6 +349,7 @@ beforeEach(() => {
   remoteProjects = [];
   remoteClients = [];
   holdSessionWrites = null;
+  holdSessionReads = null;
   holdTaskWrites = null;
   remapped.clear();
   serverSupportsDelta = true;
@@ -1407,6 +1422,81 @@ describe("incremental session sync", () => {
     expect(useApp.getState().activeSessionId).toBeNull();
     release();
     await loading;
+  });
+
+  it("does not reopen a timer another device already confirmed", async () => {
+    const startedAt = Date.now() - 120_000;
+    const local = {
+      id: REMOTE_ID,
+      taskId: TASK_ID,
+      projectId: PROJECT_ID,
+      billable: true,
+      startedAt,
+      durationSeconds: 0,
+      paused: false,
+      state: "running",
+      isDraft: false,
+      notes: [],
+      updatedAt: Date.now() - 30_000,
+      unacked: true,
+    } as Session;
+    useApp.setState({ sessions: [local], activeSessionId: REMOTE_ID });
+    remoteSessions = [
+      {
+        ...local,
+        state: "confirmed",
+        paused: true,
+        endedAt: startedAt + 90_000,
+        durationSeconds: 90,
+        unacked: undefined,
+        updatedAt: Date.now(),
+      },
+    ];
+
+    await useApp.getState().loadSessions();
+
+    const loaded = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(loaded?.state).toBe("confirmed");
+    expect(loaded?.endedAt).toBe(startedAt + 90_000);
+    expect(useApp.getState().activeSessionId).toBeNull();
+    expect(apiCalls.some((call) => call.method === "update" && (call.payload as { endedAt?: unknown })?.endedAt === null)).toBe(false);
+  });
+
+  it("runs a second session refresh after the first one finishes", async () => {
+    const startedAt = Date.now() - 120_000;
+    const running = {
+      id: REMOTE_ID,
+      taskId: TASK_ID,
+      projectId: PROJECT_ID,
+      billable: true,
+      startedAt,
+      durationSeconds: 0,
+      paused: false,
+      state: "running",
+      isDraft: false,
+      notes: [],
+      updatedAt: Date.now() - 120_000,
+    } as Session;
+    remoteSessions = [running];
+    const release = holdReads();
+    const first = useApp.getState().loadSessions();
+    await tick();
+    remoteSessions = [
+      {
+        ...running,
+        state: "confirmed",
+        paused: true,
+        endedAt: startedAt + 90_000,
+        durationSeconds: 90,
+        updatedAt: Date.now(),
+      },
+    ];
+    const second = useApp.getState().loadSessions();
+    release();
+    await Promise.all([first, second]);
+
+    expect(useApp.getState().sessions.find((session) => session.id === REMOTE_ID)?.state).toBe("confirmed");
+    expect(useApp.getState().activeSessionId).toBeNull();
   });
 
   it("keeps a session that only exists on this device through a complete read", async () => {

@@ -7,6 +7,11 @@ import { api } from "../supabase";
 import { getSyncEngine } from "../sync-engine";
 import type { Session } from "../types";
 import { isRemoteId, normalizeSession } from "./model";
+
+function isLiveTimerState(session: Session): boolean {
+  const state = normalizeSession(session).state;
+  return state === "running" || state === "paused" || state === "finishing";
+}
 import type { State } from "./types";
 
 function applyPendingParentDeletes(session: Session, local?: Session): Session {
@@ -66,6 +71,15 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
     }
 
     if (!local) return applyPendingParentDeletes(remote);
+
+    // Another device, or the companion extension, can confirm or draft a timer
+    // while this device still has an unacked open copy. Keeping that copy
+    // would reopen the hours, and a later load would clear `endedAt` on the
+    // server. A leftover `endedAt` on a still-live server row is different:
+    // that drift is repaired after the merge.
+    if (isLiveTimerState(local) && !isLiveTimerState(remote)) {
+      return applyPendingParentDeletes(remote, local);
+    }
 
     // A queued idle pause can land, then another device can resolve the gap
     // before this device clears `unacked`. Keeping the local pending row would

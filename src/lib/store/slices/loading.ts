@@ -158,6 +158,9 @@ async function replayUnackedSessions(get: GetState, set: SetState) {
 
 /** Cold start can ask for the workspace twice: getSession and INITIAL_SESSION. */
 let loadAllInFlight: Promise<void> | null = null;
+/** A visible-window refresh can overlap the 15s poll. Finish one read before the next. */
+let loadSessionsInFlight: Promise<void> | null = null;
+let loadSessionsAgain = false;
 
 /** Direct writes are not in the queue. Reading before they land puts the stale server row back. */
 async function settleWorkspaceWrites() {
@@ -218,49 +221,63 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
   },
 
   loadSessions: async () => {
-    try {
-      // Push queued edits before reading so a restart cannot reload stale rows.
-      try {
-        await getSyncEngine().flush();
-      } catch (error) {
-        console.warn("Sync flush before loadSessions failed:", error);
-      }
-      await settleWorkspaceWrites();
-
-      const remote = await fetchRemoteSessions(get());
-      const deletedSessions = getSyncEngine().getPendingDeletes("sessions");
-      const remoteSessionsFiltered = remote.sessions.filter((s) => !deletedSessions.has(s.id));
-      const merged = dropDeletedElsewhere(
-        mergeSessionLists(remoteSessionsFiltered, get().sessions.filter((s) => !deletedSessions.has(s.id))),
-        remote,
-        get().activeSessionId
-      );
-      const repaired = repairCachedSessions(merged);
-      const frozenSessions = freezeStaleRunning(repaired);
-      const reconciled = reconcileOpenTimers(frozenSessions, get().activeSessionId);
-      set({
-        sessions: ackLocalSessionRepairs(merged, reconciled.sessions),
-        activeSessionId: reconciled.activeSessionId,
-        pendingIdleRecoverySessionId: pendingIdleId(reconciled.sessions),
-        ...sessionSyncMarks(remote),
-      });
-      await persistReopenedTimers(merged, repaired);
-      await persistClearedFrozenAt(merged, repaired);
-      await persistClassifiedTimers(merged, repaired);
-      await persistFrozenSessions(repaired, reconciled.sessions);
-      await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
-      await replayUnackedSessions(get, set);
-
-      const recovered = reconcileOpenTimers(get().sessions, reconciled.activeSessionId);
-      set({
-        sessions: ackLocalSessionRepairs(get().sessions, recovered.sessions),
-        activeSessionId: recovered.activeSessionId,
-        pendingIdleRecoverySessionId: pendingIdleId(recovered.sessions),
-      });
-      await persistFrozenSessions(reconciled.sessions, recovered.sessions);
-    } catch (error) {
-      console.error('Failed to load sessions:', error);
+    if (loadSessionsInFlight) {
+      loadSessionsAgain = true;
+      return loadSessionsInFlight;
     }
+    loadSessionsInFlight = (async () => {
+      try {
+        do {
+          loadSessionsAgain = false;
+          try {
+            // Push queued edits before reading so a restart cannot reload stale rows.
+            try {
+              await getSyncEngine().flush();
+            } catch (error) {
+              console.warn("Sync flush before loadSessions failed:", error);
+            }
+            await settleWorkspaceWrites();
+
+            const remote = await fetchRemoteSessions(get());
+            const deletedSessions = getSyncEngine().getPendingDeletes("sessions");
+            const remoteSessionsFiltered = remote.sessions.filter((s) => !deletedSessions.has(s.id));
+            const merged = dropDeletedElsewhere(
+              mergeSessionLists(remoteSessionsFiltered, get().sessions.filter((s) => !deletedSessions.has(s.id))),
+              remote,
+              get().activeSessionId
+            );
+            const repaired = repairCachedSessions(merged);
+            const frozenSessions = freezeStaleRunning(repaired);
+            const reconciled = reconcileOpenTimers(frozenSessions, get().activeSessionId);
+            set({
+              sessions: ackLocalSessionRepairs(merged, reconciled.sessions),
+              activeSessionId: reconciled.activeSessionId,
+              pendingIdleRecoverySessionId: pendingIdleId(reconciled.sessions),
+              ...sessionSyncMarks(remote),
+            });
+            await persistReopenedTimers(merged, repaired);
+            await persistClearedFrozenAt(merged, repaired);
+            await persistClassifiedTimers(merged, repaired);
+            await persistFrozenSessions(repaired, reconciled.sessions);
+            await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
+            await replayUnackedSessions(get, set);
+
+            const recovered = reconcileOpenTimers(get().sessions, get().activeSessionId);
+            set({
+              sessions: ackLocalSessionRepairs(get().sessions, recovered.sessions),
+              activeSessionId: recovered.activeSessionId,
+              pendingIdleRecoverySessionId: pendingIdleId(recovered.sessions),
+            });
+            await persistFrozenSessions(reconciled.sessions, recovered.sessions);
+          } catch (error) {
+            console.error('Failed to load sessions:', error);
+          }
+        } while (loadSessionsAgain);
+      } finally {
+        loadSessionsInFlight = null;
+      }
+    })();
+    return loadSessionsInFlight;
   },
 
   loadAll: async () => {
