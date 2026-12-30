@@ -44,6 +44,7 @@
 - Clearing the local cache waits until unsaved settings reach the server, so those edits are not dropped.
 - Logging a session after the pet finished it no longer saves the same typed note twice.
 - Saving a report time log without changing the description keeps each original note.
+- Signing out clears an unsaved timer note, so the next account does not see it.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.

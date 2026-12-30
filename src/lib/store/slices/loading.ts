@@ -12,6 +12,7 @@ import { adoptServerSessionId, clearSessionAliases, handleSessionApiError, persi
 import { clearPendingManualTasks } from "./sessions";
 import { DEFAULT_PREFERENCES } from "../defaults";
 import { toLocalDateString } from "../../billed";
+import { clearSessionNoteDraft } from "../../session-note-draft";
 
 function pendingIdleId(sessions: Session[]): string | null {
   return sessions.find((session) => session.pendingIdleRecovery?.status === "pending")?.id ?? null;
@@ -481,6 +482,9 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
     cancelPreferencesPush();
     clearSessionAliases();
     clearPendingManualTasks();
+    // The note draft is module state, not part of the store. Leaving it would
+    // prefill the next account's timer on this same tab.
+    clearSessionNoteDraft();
     set({
       clients: [],
       projects: [],

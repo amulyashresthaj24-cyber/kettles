@@ -9,7 +9,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TIMELINE_VERSION, elapsedSecondsFor } from "./session-timeline";
-import { clearSessionNoteDraft, writeSessionNoteDraft } from "./session-note-draft";
+import { clearSessionNoteDraft, readSessionNoteDraft, writeSessionNoteDraft } from "./session-note-draft";
 import { uid } from "./format";
 import type { Session } from "./types";
 
@@ -901,6 +901,12 @@ describe("clearAll", () => {
     expect(state.preferencesDirty).toBe(false);
     expect(state.preferencesUpdatedAt).toBeUndefined();
     expect(state.profile).toBeNull();
+  });
+
+  it("does not hand one account's unsaved timer note to the next", () => {
+    writeSessionNoteDraft("called the client");
+    useApp.getState().clearAll();
+    expect(readSessionNoteDraft()).toBe("");
   });
 });
 
