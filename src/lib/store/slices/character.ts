@@ -192,8 +192,14 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
       );
       // A local award can land before its task or session has a server id.
       // Replacing the profile first drops that XP until the retry can send it.
+      // A wardrobe save can finish after this read started. The older profile
+      // must not put the previous look back on screen.
+      const loadedProfile =
+        localProfile && (localProfile.updatedAt ?? 0) > (payload.profile.updatedAt ?? 0)
+          ? localProfile
+          : payload.profile;
       set({
-        character: pending.length > 0 && localProfile ? localProfile : payload.profile,
+        character: pending.length > 0 && localProfile ? localProfile : loadedProfile,
         characterLedger: [...pendingLedger, ...payload.ledger].slice(0, MAX_LEDGER_ENTRIES),
         customRewards: payload.customRewards,
         characterAwardedKeys: mergedKeys,

@@ -123,6 +123,7 @@ vi.mock("./sync-engine", () => ({
     beginDirectWrite: () => undefined,
     finishDirectWrite: () => undefined,
     subscribeIdRemaps: () => () => undefined,
+    subscribeSyncSuccess: () => () => undefined,
   }),
 }));
 
@@ -474,6 +475,35 @@ describe("useApp Game Mode character slice", () => {
     expect(characterAward).toHaveBeenCalledTimes(1);
     expect(useApp.getState().character?.totalXp).toBe(50);
     expect(useApp.getState().character?.gold).toBe(27);
+  });
+
+  it("keeps a wardrobe save that landed while the character read was in flight", async () => {
+    const stale = { ...createDefaultCharacterProfile("Amulya"), displayName: "Old", updatedAt: 10 };
+    const saved = { ...stale, displayName: "New", updatedAt: 20 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      character: stale,
+      characterLoaded: true,
+    });
+    let releaseGet!: (value: unknown) => void;
+    characterGet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseGet = resolve;
+      })
+    );
+    characterUpdateProfile.mockResolvedValueOnce({ profile: saved });
+
+    const loading = useApp.getState().loadCharacter();
+    await useApp.getState().updateCharacterCustomization({ displayName: "New" });
+    releaseGet({
+      profile: stale,
+      ledger: [],
+      customRewards: [],
+      awardedKeys: [],
+    });
+    await loading;
+
+    expect(useApp.getState().character?.displayName).toBe("New");
   });
 
   it("loads the character profile when Game Mode is enabled", async () => {
