@@ -136,7 +136,7 @@ export function ShareReportDialog({
     const trimmedPassword = password.trim();
     if (trimmedPassword && (trimmedPassword.length < 8 || trimmedPassword.length > 128)) {
       notify({
-        title: "Password too short",
+        title: trimmedPassword.length < 8 ? "Password too short" : "Password too long",
         description: "Share passwords must be 8–128 characters, or leave blank for link-only access.",
         tone: "error",
       });
