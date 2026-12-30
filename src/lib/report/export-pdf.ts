@@ -45,6 +45,8 @@ function describeFilters(data: ReportData): string | null {
   }
   if (f.tag) parts.push(`Tag: ${f.tag}`);
   if (f.billable !== "all") parts.push(f.billable === "billable" ? "Billable only" : "Non-billable only");
+  if (f.billed === "billed") parts.push("Already billed");
+  if (f.billed === "unbilled") parts.push("Not yet billed");
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
