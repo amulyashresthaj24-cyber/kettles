@@ -11,6 +11,7 @@ import {
   projectsForNewWork,
   projectIdForNewTask,
   projectIdForNewTimeLog,
+  billableForProject,
 } from "./projects-list";
 import type { Client, Project, Session } from "./types";
 
@@ -253,5 +254,19 @@ describe("projectIdForQuickTask", () => {
     expect(projectIdForQuickTask(projects, null)).toBe("live");
     expect(projectIdForQuickTask([project({ id: "gone", status: "archived" })], null)).toBe("");
     expect(projectIdForQuickTask([], null)).toBe("");
+  });
+});
+
+describe("billableForProject", () => {
+  it("follows the project flag and treats a missing project as internal", () => {
+    const projects = [
+      project({ id: "billable", billable: true }),
+      project({ id: "internal", billable: false }),
+    ];
+    expect(billableForProject(projects, "billable")).toBe(true);
+    expect(billableForProject(projects, "internal")).toBe(false);
+    expect(billableForProject(projects, "gone")).toBe(false);
+    expect(billableForProject(projects, "")).toBe(false);
+    expect(billableForProject(projects, null)).toBe(false);
   });
 });

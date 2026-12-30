@@ -49,7 +49,7 @@ import { noteInputAfterFinish, readSessionNoteDraft, writeSessionNoteDraft } fro
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
 import { isExpiredDraft } from "@/lib/draft-sessions";
-import { isProjectArchived, projectsForNewWork } from "@/lib/projects-list";
+import { billableForProject, isProjectArchived, projectsForNewWork } from "@/lib/projects-list";
 import { isOpenTimer, normalizeSession } from "@/lib/store/model";
 import { canLogClassifiedTimer, classifiedTimerTaskTitle } from "@/lib/timer-finish";
 import { SessionBrowserSites } from "@/components/SessionBrowserSites";
@@ -556,7 +556,7 @@ export default function TimerPage() {
     setDraftSetup(false);
     setTaskId(t.id);
     setProjectId(t.projectId ?? "");
-    setBillable(false);
+    setBillable(billableForProject(projects, t.projectId));
     if (t.estimateMinutes) setEstimateMin(String(t.estimateMinutes));
   };
 
@@ -576,7 +576,12 @@ export default function TimerPage() {
     const chosen = alreadySelected
       ? (Number(estimateMin) > 0 ? Number(estimateMin) : 0)
       : t.estimateMinutes;
-    if (!(await startSession(t.id, alreadySelected ? billable : false, chosen))) warnStartFailed();
+    // loadAll can fill projects after this click. Read them again so a billable
+    // project is not started as internal just because the list was still empty.
+    const startBillable = alreadySelected
+      ? billable
+      : billableForProject(useApp.getState().projects, t.projectId);
+    if (!(await startSession(t.id, startBillable, chosen))) warnStartFailed();
   };
 
   const submitNote = async () => {
@@ -890,7 +895,10 @@ export default function TimerPage() {
   const setupProps = {
     projects: projectsForNewWork(projects, projectId),
     projectId,
-    onProjectChange: setProjectId,
+    onProjectChange: (value: string) => {
+      setProjectId(value);
+      setBillable(billableForProject(projects, value));
+    },
     onCreateProject: () => setProjectModalOpen(true),
     estimateMin,
     onEstimate: setEstimateMin,

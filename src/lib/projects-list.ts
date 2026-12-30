@@ -53,6 +53,15 @@ export function projectIdForNewTimeLog(
   return live[0]?.id ?? "";
 }
 
+/** New timer hours follow the project's billable flag. No project is internal. */
+export function billableForProject(
+  projects: Array<Pick<Project, "id" | "billable">>,
+  projectId?: string | null
+): boolean {
+  if (!projectId) return false;
+  return projects.find((project) => project.id === projectId)?.billable === true;
+}
+
 /** Project for a task created outside the task list, such as a pet note. */
 export function projectIdForQuickTask(
   projects: Array<Pick<Project, "id" | "archived" | "status">>,
