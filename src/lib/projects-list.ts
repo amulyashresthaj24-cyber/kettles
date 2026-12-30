@@ -41,10 +41,13 @@ export function projectIdForNewTask(
 
 /** Preferred project for a new time log. An archived or missing filter does not fall through to another project. */
 export function projectIdForNewTimeLog(
-  projects: Array<Pick<Project, "id" | "archived" | "status">>,
-  preferredId?: string | null
+  projects: Array<Pick<Project, "id" | "archived" | "status" | "clientId">>,
+  preferredId?: string | null,
+  clientId?: string | null
 ): string {
-  const live = projects.filter((project) => !isProjectArchived(project));
+  const live = projects.filter(
+    (project) => !isProjectArchived(project) && (!clientId || project.clientId === clientId)
+  );
   if (preferredId === "_none") return "";
   if (preferredId) return live.some((project) => project.id === preferredId) ? preferredId : "";
   return live[0]?.id ?? "";

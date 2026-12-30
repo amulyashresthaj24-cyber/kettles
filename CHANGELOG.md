@@ -49,6 +49,8 @@
 - A note saved on the timer stays on the hours when the companion ends that timer before the note reaches the server.
 - Adding time from a report filtered to an archived project no longer logs those hours on a different project.
 - A timer note deleted in the app stays deleted when the companion ends that timer before the delete reaches the server.
+- Adding a task from a calendar filtered to one project starts that task on the same project.
+- Adding time from a report filtered to one client no longer logs those hours on another client's project.
 - Saving a report time log without changing the description keeps each original note.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.

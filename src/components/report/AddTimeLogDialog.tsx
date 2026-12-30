@@ -18,6 +18,8 @@ interface AddTimeLogDialogProps {
   onClose: () => void;
   /** Prefill project when a project filter is active. */
   defaultProjectId?: string | null;
+  /** When only a client filter is active, keep the new log on that client. */
+  defaultClientId?: string | null;
   /** Prefill the times of a new log. Keep the object stable while the dialog is open. */
   range?: { start: number; end: number } | null;
   /** When set, dialog edits this log instead of creating. */
@@ -74,6 +76,7 @@ export function AddTimeLogDialog({
   open,
   onClose,
   defaultProjectId,
+  defaultClientId,
   range = null,
   editing = null,
 }: AddTimeLogDialogProps) {
@@ -148,7 +151,7 @@ export function AddTimeLogDialog({
       return;
     }
 
-    const pref = projectIdForNewTimeLog(projects, defaultProjectId);
+    const pref = projectIdForNewTimeLog(projects, defaultProjectId, defaultClientId);
     setProjectId(pref);
     setTaskMode("new");
     setTaskId("");
@@ -160,7 +163,7 @@ export function AddTimeLogDialog({
     setError(null);
     const proj = list.find((p) => p.id === pref);
     setBillable(proj?.billable ?? false);
-  }, [open, defaultProjectId, projects, editing, tasks, range]);
+  }, [open, defaultProjectId, defaultClientId, projects, editing, tasks, range]);
 
   const handleProjectChange = (id: string) => {
     setProjectId(id);

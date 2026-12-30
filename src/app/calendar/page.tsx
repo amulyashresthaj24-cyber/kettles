@@ -592,6 +592,7 @@ export default function CalendarPage() {
         }}
         editingTask={editingTask}
         defaultDateRange={selectedDateRange}
+        defaultProjectId={filterProject !== "all" ? filterProject : undefined}
       />
     </div>
   );

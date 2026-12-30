@@ -228,6 +228,17 @@ describe("projectIdForNewTimeLog", () => {
     expect(projectIdForNewTimeLog(projects, "_none")).toBe("");
     expect(projectIdForNewTimeLog(projects, null)).toBe("live");
   });
+
+  it("keeps a new log on the filtered client", () => {
+    const projects = [
+      project({ id: "other", name: "Other", clientId: "client-b" }),
+      project({ id: "mine", name: "Mine", clientId: "client-a" }),
+      project({ id: "archived", name: "Old", clientId: "client-a", archived: true, status: "archived" }),
+    ];
+    expect(projectIdForNewTimeLog(projects, null, "client-a")).toBe("mine");
+    expect(projectIdForNewTimeLog(projects, null, "client-missing")).toBe("");
+    expect(projectIdForNewTimeLog(projects, "mine", "client-a")).toBe("mine");
+  });
 });
 
 describe("projectIdForQuickTask", () => {

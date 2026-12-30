@@ -889,6 +889,7 @@ export default function ReportPage() {
           setEditingLog(null);
         }}
         defaultProjectId={filters.projectId}
+        defaultClientId={filters.clientId}
         editing={editingLog}
       />
     </PageLayout>
