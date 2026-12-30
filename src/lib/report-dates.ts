@@ -68,7 +68,11 @@ export function parseReportCursor(raw: string | null, fallback = 0): number {
 export function reportYearIsUsable(year: number): boolean {
   if (!Number.isInteger(year)) return false;
   const range = getYearRange(year);
-  return Number.isFinite(range.start.getTime()) && Number.isFinite(range.end.getTime());
+  return (
+    Number.isFinite(range.start.getTime()) &&
+    Number.isFinite(range.end.getTime()) &&
+    range.start.getFullYear() === year
+  );
 }
 
 /** A week or month offset whose range is a real calendar span. */
@@ -79,8 +83,13 @@ export function reportOffsetIsUsable(mode: "week" | "month", offset: number): bo
 }
 
 export function getYearRange(year: number): DateRange {
-  const start = new Date(year, 0, 1);
-  const end = new Date(year, 11, 31, 23, 59, 59, 999);
+  // `new Date(99, 0, 1)` is 1999. setFullYear keeps the year the report asked for.
+  const start = new Date(2000, 0, 1);
+  start.setFullYear(year, 0, 1);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(2000, 0, 1);
+  end.setFullYear(year, 11, 31);
+  end.setHours(23, 59, 59, 999);
   const label = year === new Date().getFullYear() ? "This year" : String(year);
   return { start, end, label, key: String(year) };
 }

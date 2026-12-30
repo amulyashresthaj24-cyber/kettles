@@ -42,6 +42,8 @@ describe("report period bounds", () => {
   it("opens year 2000 and rejects a year the calendar cannot represent", () => {
     expect(reportYearIsUsable(2000)).toBe(true);
     expect(reportYearIsUsable(2026)).toBe(true);
+    expect(reportYearIsUsable(99)).toBe(true);
+    expect(getYearRange(99).start.getFullYear()).toBe(99);
     expect(reportYearIsUsable(999999)).toBe(false);
   });
 
@@ -55,7 +57,9 @@ describe("getYearRange", () => {
   it("uses a stable year key", () => {
     const range = getYearRange(2025);
     expect(range.key).toBe("2025");
-    expect(range.start).toEqual(new Date(2025, 0, 1));
+    expect(range.start.getFullYear()).toBe(2025);
+    expect(range.start.getMonth()).toBe(0);
+    expect(range.start.getDate()).toBe(1);
     expect(range.end.getMonth()).toBe(11);
     expect(range.end.getDate()).toBe(31);
   });

@@ -117,7 +117,8 @@ export default function ReportPage() {
     if (!window.location.search) return;
     const params = new URLSearchParams(window.location.search);
     const mode = params.get("mode");
-    const cursor = parseReportCursor(params.get("cursor"));
+    const rawCursor = params.get("cursor");
+    const cursor = parseReportCursor(rawCursor);
     const tab = params.get("tab");
     setFilters((f) => ({
       ...f,
@@ -129,9 +130,9 @@ export default function ReportPage() {
             ? { [mode]: cursor }
             : {}
           : {}),
-        // Year 2000 used to be dropped, and a year past the Date range opened
-        // an empty report of Invalid Date.
-        ...(mode === "year" && reportYearIsUsable(cursor) ? { year: cursor } : {}),
+        // A missing or broken year cursor used to become 0, and Date maps
+        // years 0–99 onto 1900–1999. Only a real year in the link is applied.
+        ...(mode === "year" && rawCursor != null && reportYearIsUsable(cursor) ? { year: cursor } : {}),
       },
       projectId: params.get("project"),
       clientId: params.get("client"),
