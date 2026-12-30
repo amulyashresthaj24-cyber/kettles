@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- Pet break reminders wait for the configured interval instead of firing in the first seconds of a timer.
+- An invoice draft uses today's date when it is copied or emailed, even if the page stayed open overnight.
+- The companion extension disables Start timer when there is no project, instead of ignoring the click.
+- Clearing the end time of an older confirmed session is refused even when that row never stored a state.
 - Logging a finished timer still works after the task was deleted.
 - The companion extension no longer resumes a timer waiting for review, rewrite its start time, or bank unclassified hours.
 - Starting a timer checks the server first, so a clock opened in the extension or on another device is kept instead of running a second one.
@@ -161,6 +165,7 @@
 
 ### Changed
 
+- The wardrobe loads on demand, so `/character` does not ship that screen on first load.
 - The project workspace loads the kanban board only when the Board tab is open.
 - The projects list groups sessions by project once instead of scanning every hour for every project.
 - The calendar groups Google events by day once instead of scanning the overlay for every cell.

@@ -47,6 +47,7 @@ function InvoicesContent() {
   const [preferredId, setPreferredId] = useState<string | null>(null);
   const [queryReady, setQueryReady] = useState(false);
   const [marking, setMarking] = useState(false);
+  const [preparedAt, setPreparedAt] = useState(() => Date.now());
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("client")?.trim() || null;
@@ -54,11 +55,19 @@ function InvoicesContent() {
     setQueryReady(true);
   }, []);
 
+  useEffect(() => {
+    const refreshPrepared = () => {
+      if (document.visibilityState === "visible") setPreparedAt(Date.now());
+    };
+    document.addEventListener("visibilitychange", refreshPrepared);
+    return () => document.removeEventListener("visibilitychange", refreshPrepared);
+  }, []);
+
   const selected = queryReady ? selectInvoiceDraft(ledger.drafts, preferredId) : null;
   const missingPreferred = queryReady && preferredId != null && selected == null;
   const ready = initialLoadComplete && queryReady;
 
-  const preparedOn = useMemo(() => new Date(), []);
+  const preparedOn = new Date(preparedAt);
   const text = selected
     ? formatInvoiceText(selected, { fromName: user?.name, preparedOn })
     : "";
@@ -66,7 +75,7 @@ function InvoicesContent() {
 
   const copyDraft = async (draft: InvoiceDraft) => {
     if (!ready) return;
-    const body = formatInvoiceText(draft, { fromName: user?.name, preparedOn });
+    const body = formatInvoiceText(draft, { fromName: user?.name, preparedOn: new Date() });
     try {
       await navigator.clipboard.writeText(body);
       notify({
@@ -295,7 +304,17 @@ function InvoicesContent() {
                     <div className="flex shrink-0 flex-wrap gap-2">
                       {mailto ? (
                         <Button asChild variant="secondary" size="sm" className="gap-1.5">
-                          <a href={mailto}>
+                          <a
+                            href={mailto}
+                            onClick={(event) => {
+                              const body = formatInvoiceText(selected, {
+                                fromName: user?.name,
+                                preparedOn: new Date(),
+                              });
+                              const href = invoiceMailto(selected, body);
+                              if (href) event.currentTarget.href = href;
+                            }}
+                          >
                             <EnvelopeSimple size={14} />
                             Email
                           </a>

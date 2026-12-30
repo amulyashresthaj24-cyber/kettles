@@ -13,6 +13,7 @@ import { openKettles } from "../shared/chrome-ui.js";
 import {
   companionCanEnd,
   companionCanResume,
+  companionCanStart,
   companionEndPatch,
   companionIdlePending,
   companionIsClassified,
@@ -210,8 +211,9 @@ function renderActions(stateName) {
     return;
   }
 
-  actionPanel.innerHTML = `<button id="startButton" class="button primary wide" type="button">Start timer</button>`;
-  document.querySelector("#startButton").addEventListener("click", startTimer);
+  const canStart = companionCanStart(activeProjectId());
+  actionPanel.innerHTML = `<button id="startButton" class="button primary wide" type="button"${canStart ? "" : " disabled"}>Start timer</button>`;
+  if (canStart) document.querySelector("#startButton").addEventListener("click", startTimer);
 }
 
 function render() {
@@ -276,7 +278,7 @@ async function runTimerAction(action) {
 
 async function startTimer() {
   const projectId = activeProjectId();
-  if (!projectId) return;
+  if (!companionCanStart(projectId)) return;
   const project = selectedProject();
   await runTimerAction(async () => {
     currentSnapshot = await loadKettlesSnapshot(currentSettings);

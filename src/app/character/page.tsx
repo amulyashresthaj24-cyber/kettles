@@ -1,13 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AuthGuard } from "@/components/AuthGuard";
 import { KettleLoader } from "@/components/KettleLoader";
 import { Button } from "@/components/ui/button";
-import { Wardrobe } from "@/components/character/Wardrobe";
 import { useApp } from "@/lib/store-supabase";
 import { matchesSavedStyle } from "@/lib/rpg/capsule";
+
+const Wardrobe = dynamic(
+  () => import("@/components/character/Wardrobe").then((mod) => mod.Wardrobe),
+  { ssr: false, loading: () => <KettleLoader message="Loading your wardrobe…" /> }
+);
 
 function CharacterProfile() {
   const enabled = useApp(s => s.preferences?.gameModeEnabled);

@@ -421,7 +421,8 @@ serve(withCors(async (req) => {
           if (!body.endedAt) {
             // A stale resume must not reopen hours that were already confirmed.
             // Draft review and a leftover end stamp on a live timer still clear.
-            if (currentData?.ended_at && currentData?.data?.state === 'confirmed') {
+            // Older confirmed rows can have an end stamp and no state field.
+            if (currentConfirmed && currentData?.ended_at) {
               return new Response(JSON.stringify({ error: 'Those hours are already logged' }), {
                 status: 409,
                 headers: jsonHeaders,

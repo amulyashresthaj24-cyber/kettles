@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   companionCanEnd,
   companionCanResume,
+  companionCanStart,
   companionElapsedSeconds,
   companionEndPatch,
   companionPausePatch,
@@ -96,6 +97,12 @@ describe("companion timer writes", () => {
       durationSeconds: 45,
       frozenAt: startedAt + 45_000,
     });
+  });
+
+  it("does not start a companion timer without a project", () => {
+    expect(companionCanStart("")).toBe(false);
+    expect(companionCanStart(undefined)).toBe(false);
+    expect(companionCanStart("project-1")).toBe(true);
   });
 
   it("starts a draft with a truthful timeline", () => {

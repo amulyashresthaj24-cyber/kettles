@@ -39,6 +39,10 @@ export function companionElapsedSeconds(session, now = Date.now()) {
   return banked + Math.max(0, Math.floor((now - since) / 1000));
 }
 
+export function companionCanStart(projectId) {
+  return Boolean(projectId);
+}
+
 export function companionCanResume(session) {
   return companionSessionState(session) === "paused" && !companionIdlePending(session);
 }

@@ -23,6 +23,7 @@ import { getSyncEngine } from "@/lib/sync-engine";
 import { elapsedSecondsFor, idleGapSeconds } from "@/lib/session-timeline";
 import { needsDraftClassify } from "@/lib/store/model";
 import { trayTimerAction, trayTimerState } from "@/lib/tray-timer";
+import { breakIntervalSeconds, shouldFireBreakReminder } from "@/lib/break-reminder";
 import { projectIdForQuickTask } from "@/lib/projects-list";
 import {
   agentDisplayName,
@@ -1127,11 +1128,8 @@ export function DesktopShell() {
       // 1. Break Reminders Trigger Check
       if (prefs?.petBreakRemindersEnabled && isRunning && activeSession) {
         const elapsed = sessionElapsed(activeSession);
-        // Guard against a 0/NaN preference silently killing reminders, and use
-        // a 2s fire window so a skipped tick can't miss the exact second.
-        const intervalMin = Number(prefs.petBreakIntervalMinutes);
-        const breakIntervalSec = (Number.isFinite(intervalMin) && intervalMin >= 1 ? intervalMin : 45) * 60;
-        if (elapsed > 0 && elapsed % breakIntervalSec < 2 && now - lastBreakTriggerTimeRef.current > 60000) {
+        const breakIntervalSec = breakIntervalSeconds(prefs.petBreakIntervalMinutes);
+        if (shouldFireBreakReminder(elapsed, breakIntervalSec, now, lastBreakTriggerTimeRef.current)) {
           lastBreakTriggerTimeRef.current = now;
           customMessageRef.current = "Break time. Back in 5m.";
           messageTimeRef.current = now;
