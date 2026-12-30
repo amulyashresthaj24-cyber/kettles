@@ -204,7 +204,16 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         const sent = await get().retryCharacterAward(key);
         if (!sent) blocked = true;
       }
-      if (blocked && localProfile) set({ character: localProfile });
+      // A later retry can still be blocked after an earlier one landed. Rolling
+      // back to the pre-load profile would drop the award the server just stored.
+      if (blocked && localProfile) {
+        const current = get().character;
+        const serverAhead =
+          !!current &&
+          (current.totalXp > localProfile.totalXp ||
+            (current.totalXp === localProfile.totalXp && current.gold > localProfile.gold));
+        if (!serverAhead) set({ character: localProfile });
+      }
       return get().character ?? payload.profile;
     } catch (error) {
       console.error("Failed to load character profile:", error);

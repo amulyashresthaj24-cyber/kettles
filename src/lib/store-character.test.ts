@@ -433,6 +433,49 @@ describe("useApp Game Mode character slice", () => {
     expect(useApp.getState().characterLedger.map((entry) => entry.id)).toContain("local_pending");
   });
 
+  it("keeps a successful award retry when a later retry is still blocked", async () => {
+    const task = makeTask({ status: "done" });
+    const localSession = makeFinishingSession({
+      id: "localsession1",
+      state: "confirmed",
+      endedAt: 1_700_001_800_000,
+    });
+    const staleLocal = { ...createDefaultCharacterProfile("Amulya"), totalXp: 10, gold: 5 };
+    const afterTask = { ...staleLocal, totalXp: 50, gold: 27 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      sessions: [localSession],
+      character: staleLocal,
+      characterAwardedKeys: [`task:${task.id}`, `session:${localSession.id}`],
+      characterLoaded: true,
+    });
+    characterGet.mockResolvedValue({
+      profile: staleLocal,
+      ledger: [],
+      customRewards: [],
+      awardedKeys: [],
+    });
+    characterAward.mockResolvedValue({
+      applied: true,
+      profile: afterTask,
+      entry: {
+        id: "srv-task-partial",
+        idempotencyKey: `task:${task.id}`,
+        eventType: "task_complete",
+        xpDelta: 40,
+        goldDelta: 22,
+        createdAt: Date.now(),
+      },
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().character?.totalXp).toBe(50);
+    expect(useApp.getState().character?.gold).toBe(27);
+  });
+
   it("loads the character profile when Game Mode is enabled", async () => {
     useApp.getState().setPreferences({ gameModeEnabled: true });
     await flushMicrotasks();
