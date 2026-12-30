@@ -58,6 +58,7 @@
 - Adding a time log from a past or future report period starts the new entry on a day inside that period.
 - Adding or renaming a client to a name that is already saved no longer claims the client was created or updated.
 - Adding a time log just after midnight starts that hour yesterday, instead of rolling the end onto tomorrow.
+- Saving a client refuses a rate the server will not accept, including while offline.
 - Saving a report time log without changing the description keeps each original note.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.

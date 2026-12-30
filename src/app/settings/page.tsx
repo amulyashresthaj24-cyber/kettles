@@ -25,6 +25,7 @@ import { setAnalog, setStill, useAnalog, useStill } from "@/lib/use-analog";
 import { toLocalDateString } from "@/lib/billed";
 import { accountDisplayName } from "@/lib/format";
 import { findClientByNormalizedName } from "@/lib/clients";
+import { parseRateInput } from "@/lib/rates";
 import { useApp } from "@/lib/store-supabase";
 import { preferencesSavedBeforeLocalReset } from "@/lib/local-cache-reset";
 import { useAuth } from "@/lib/auth";
@@ -358,6 +359,15 @@ function SettingsContent() {
   const handleSaveClient = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!clientName.trim()) return;
+    const parsedRate = parseRateInput(String(clientHourlyRate));
+    if (!parsedRate.ok) {
+      notify({
+        title: "Validation error",
+        description: parsedRate.error,
+        tone: "warning",
+      });
+      return;
+    }
     const duplicate = findClientByNormalizedName(clients, clientName);
     if (duplicate && duplicate.id !== editingClient?.id) {
       notify({
@@ -372,7 +382,7 @@ function SettingsContent() {
       if (editingClient) {
         await updateClient(editingClient.id, {
           name: clientName.trim(),
-          hourlyRate: Number(clientHourlyRate),
+          hourlyRate: parsedRate.value ?? 0,
           company: clientCompany.trim() || null,
           email: clientEmail.trim() || null,
           phone: clientPhone.trim() || null,
@@ -386,7 +396,7 @@ function SettingsContent() {
       } else {
         await addClient({
           name: clientName.trim(),
-          hourlyRate: Number(clientHourlyRate),
+          hourlyRate: parsedRate.value ?? 0,
           company: clientCompany.trim() || undefined,
           email: clientEmail.trim() || undefined,
           phone: clientPhone.trim() || undefined,
