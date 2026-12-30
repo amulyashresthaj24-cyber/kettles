@@ -853,14 +853,6 @@ function SettingsContent() {
                         </SelectRow>
                       </div>
                     </SettingsGroup>
-                    <SettingsGroup footer="Starts a break as soon as focus ends.">
-                      <SwitchRow
-                        id="autoBreakEnabled"
-                        label="Auto-start breaks"
-                        checked={!!preferences?.autoBreakEnabled}
-                        onChange={(value) => setPreferences({ autoBreakEnabled: value })}
-                      />
-                    </SettingsGroup>
                     <SettingsGroup footer="When on, finished AI runs are saved as notes on the session. Idle pause still waits while a hooked agent is working.">
                       <SwitchRow
                         id="agentTrackingEnabled"
