@@ -361,6 +361,23 @@ describe("mergeSessionLists", () => {
     });
   });
 
+  it("keeps a paused-finish flag the server row does not have yet", () => {
+    const remote = session({
+      state: "finishing",
+      paused: true,
+      endedAt: undefined,
+      updatedAt: NOW + 5_000,
+    });
+    const local = session({
+      state: "finishing",
+      paused: true,
+      endedAt: undefined,
+      finishFromPaused: true,
+      updatedAt: NOW,
+    });
+    expect(mergeSessionLists([remote], [local])[0].finishFromPaused).toBe(true);
+  });
+
   it("keeps an unacked local pause even when the server stamp is newer", () => {
     const remote = session({ state: "running", paused: false, updatedAt: NOW + 60_000 });
     const local = session({

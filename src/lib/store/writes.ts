@@ -272,9 +272,10 @@ export function resolveSessionId(id: string): string {
 }
 
 /** Persist a session patch in the session lane, under the server id if one is known. */
-type SessionWritePatch = Omit<Partial<Session>, "endedAt" | "frozenAt"> & {
+type SessionWritePatch = Omit<Partial<Session>, "endedAt" | "frozenAt" | "finishFromPaused"> & {
   endedAt?: number | null;
   frozenAt?: number | null;
+  finishFromPaused?: boolean | null;
 };
 
 export async function persistSessionPatch(id: string, patch: SessionWritePatch) {
@@ -306,7 +307,10 @@ export function rollbackSessionPatch(
       const unchanged = keys.every((key) => {
         // A null clear deletes the local field. Comparing that missing value
         // to null used to skip the rollback, so a refused resume stayed running.
-        if ((key === "endedAt" || key === "frozenAt") && patch[key] == null) {
+        if (
+          (key === "endedAt" || key === "frozenAt" || key === "finishFromPaused") &&
+          patch[key] == null
+        ) {
           return s[key] == null;
         }
         return s[key] === patch[key as keyof SessionWritePatch];
@@ -351,6 +355,7 @@ export async function applySessionPatch(
       const next = { ...s, ...stamped } as Session;
       if ("endedAt" in stamped && stamped.endedAt == null) delete next.endedAt;
       if ("frozenAt" in stamped && stamped.frozenAt == null) delete next.frozenAt;
+      if ("finishFromPaused" in stamped && stamped.finishFromPaused == null) delete next.finishFromPaused;
       return next;
     }),
     ...(options.clearActive ? { activeSessionId: null } : {}),

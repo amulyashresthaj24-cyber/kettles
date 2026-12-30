@@ -432,6 +432,18 @@ describe("session timeline", () => {
     expect(elapsedSecondsFor(active())).toBe(1201);
   });
 
+  it("remembers a paused finish so Back can pause again after a reload", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await useApp.getState().pauseSession();
+    await useApp.getState().finishSession();
+    expect(active().state).toBe("finishing");
+    expect(active().finishFromPaused).toBe(true);
+
+    await useApp.getState().resumeFromFinishing();
+    expect(active().state).toBe("running");
+    expect(active().finishFromPaused).toBeUndefined();
+  });
+
   it("keeps startedAt immutable across a resume", async () => {
     vi.useFakeTimers();
     const t0 = Date.UTC(2026, 0, 1, 9, 0, 0);
@@ -1172,6 +1184,21 @@ describe("timer actions update the screen before the server answers", () => {
 
     expect(active().state).toBe("finishing");
     expect(active().frozenAt).toBe(frozenAt);
+    expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("keeps a paused finish in review when going back is refused", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSession();
+    await useApp.getState().finishSession();
+    expect(active().finishFromPaused).toBe(true);
+
+    apiRefusesUpdates = true;
+    await useApp.getState().resumeFromFinishing();
+
+    expect(active().state).toBe("finishing");
+    expect(active().finishFromPaused).toBe(true);
     expect(useApp.getState().error).toContain("refused");
   });
 

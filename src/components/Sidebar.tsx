@@ -9,6 +9,7 @@ import { Kbd } from "./Kbd";
 import { NAV_ICONS } from "./nav-icons";
 import { GO_TO_KEYS } from "@/lib/shortcuts";
 import { useApp } from "@/lib/store-supabase";
+import { accountDisplayName } from "@/lib/format";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { BrandMark } from "./BrandMark";
@@ -81,6 +82,8 @@ export default function Sidebar({
   const router = useRouter();
   const gameMode = useApp((s) => !!s.preferences?.gameModeEnabled);
   const user = useApp((s) => s.user);
+  const profileName = useApp((s) => s.profile?.fullName);
+  const displayName = accountDisplayName(user?.name, profileName);
   const [desktopReady, setDesktopReady] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLButtonElement>(null);
@@ -216,10 +219,10 @@ export default function Sidebar({
           )}
         >
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-surface-mid text-[13px] font-semibold text-text-primary">
-            {user ? user.name?.[0]?.toUpperCase() || "U" : <User size={13} className="text-text-muted" aria-hidden />}
+            {user ? displayName[0]?.toUpperCase() || "U" : <User size={13} className="text-text-muted" aria-hidden />}
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[13px] font-medium leading-tight text-text-primary">{user?.name || "Guest"}</span>
+            <span className="truncate text-[13px] font-medium leading-tight text-text-primary">{displayName || "Guest"}</span>
             {user?.email && <span className="truncate text-[11px] leading-tight text-text-faint">{user.email}</span>}
           </span>
           <CaretDown size={11} className="shrink-0 text-text-faint" aria-hidden />

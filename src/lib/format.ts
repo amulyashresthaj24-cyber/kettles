@@ -69,3 +69,8 @@ export function formatDate(d: Date): string {
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 }
+
+/** Profile name wins: onboarding writes `fullName` before the account metadata catches up. */
+export function accountDisplayName(userName?: string | null, profileName?: string | null): string {
+  return (profileName || userName || "").trim();
+}

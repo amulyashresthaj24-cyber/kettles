@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, EnvelopeSimple, Receipt } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
-import { formatCurrency, formatDuration } from "@/lib/format";
+import { accountDisplayName, formatCurrency, formatDuration } from "@/lib/format";
 import {
   buildInvoiceLedger,
   formatInvoiceText,
@@ -33,6 +33,8 @@ function InvoicesContent() {
   const projects = useApp((s) => s.projects);
   const clients = useApp((s) => s.clients);
   const user = useApp((s) => s.user);
+  const profileName = useApp((s) => s.profile?.fullName);
+  const fromName = accountDisplayName(user?.name, profileName);
   const initialLoadComplete = useApp((s) => s.initialLoadComplete);
   const updateProject = useApp((s) => s.updateProject);
   const markSessionsBilledThrough = useApp((s) => s.markSessionsBilledThrough);
@@ -69,13 +71,13 @@ function InvoicesContent() {
 
   const preparedOn = new Date(preparedAt);
   const text = selected
-    ? formatInvoiceText(selected, { fromName: user?.name, preparedOn })
+    ? formatInvoiceText(selected, { fromName, preparedOn })
     : "";
   const mailto = selected ? invoiceMailto(selected, text) : null;
 
   const copyDraft = async (draft: InvoiceDraft) => {
     if (!ready) return;
-    const body = formatInvoiceText(draft, { fromName: user?.name, preparedOn: new Date() });
+    const body = formatInvoiceText(draft, { fromName, preparedOn: new Date() });
     try {
       await navigator.clipboard.writeText(body);
       notify({
@@ -309,7 +311,7 @@ function InvoicesContent() {
                             href={mailto}
                             onClick={(event) => {
                               const body = formatInvoiceText(selected, {
-                                fromName: user?.name,
+                                fromName,
                                 preparedOn: new Date(),
                               });
                               const href = invoiceMailto(selected, body);

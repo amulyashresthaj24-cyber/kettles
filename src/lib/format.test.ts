@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCurrency, formatDuration, formatHMS, formatMinSec, formatMSS, noteElapsedSeconds, uid } from "./format";
+import { accountDisplayName, formatCurrency, formatDuration, formatHMS, formatMinSec, formatMSS, noteElapsedSeconds, uid } from "./format";
 
 describe("duration formatting", () => {
   it("clamps negatives and pads clocks", () => {
@@ -36,5 +36,13 @@ describe("formatCurrency", () => {
 describe("uid", () => {
   it("stays shorter than a server uuid so local rows are distinguishable", () => {
     expect(uid().length).toBeLessThan(20);
+  });
+});
+
+describe("accountDisplayName", () => {
+  it("prefers the profile name saved during onboarding", () => {
+    expect(accountDisplayName("ada", "Ada Lovelace")).toBe("Ada Lovelace");
+    expect(accountDisplayName("ada", "")).toBe("ada");
+    expect(accountDisplayName(null, null)).toBe("");
   });
 });

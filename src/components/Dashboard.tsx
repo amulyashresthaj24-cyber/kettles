@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/icon";
 import { isClosingSession, useApp } from "@/lib/store-supabase";
 import { normalizeSession } from "@/lib/store/model";
-import { formatDuration, formatCurrency } from "@/lib/format";
+import { accountDisplayName, formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
 import { localDayBounds } from "@/lib/local-day";
 import { isTaskCompletedOnDay, isTaskOnDay } from "@/lib/task-dates";
@@ -81,6 +81,8 @@ export default function Dashboard() {
   const analog = useAnalog();
   const router = useRouter();
   const user = useApp((s) => s.user);
+  const profileName = useApp((s) => s.profile?.fullName);
+  const displayName = accountDisplayName(user?.name, profileName) || "User";
   const tasks = useApp((s) => s.tasks);
   const sessions = useApp((s) => s.sessions);
   const projects = useApp((s) => s.projects);
@@ -510,7 +512,7 @@ export default function Dashboard() {
     return (
       <PageLayout>
         <PageHeader
-          title={`${greeting}, ${user?.name ?? "User"}`}
+          title={`${greeting}, ${displayName}`}
           subtitle={dateStr}
         />
         <PageContent>
@@ -537,7 +539,7 @@ export default function Dashboard() {
     return (
       <PageLayout>
         <AnalogHome
-          greeting={`${greeting}, ${user?.name ?? "User"}`}
+          greeting={`${greeting}, ${displayName}`}
           date={dateStr}
           dayStart={todayStart}
           weekStart={weekStart}
@@ -574,7 +576,7 @@ export default function Dashboard() {
       <div style={{ maxWidth: "var(--content-max-width)", marginLeft: "auto", marginRight: "auto", width: "100%" }}>
         {/* Header */}
         <PageHeader
-          title={`${greeting}, ${user?.name ?? "User"}`}
+          title={`${greeting}, ${displayName}`}
           subtitle={dateStr}
           action={
             <>

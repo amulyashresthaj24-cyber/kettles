@@ -266,26 +266,33 @@ export default function TimerPage() {
   }, [taskId, tasks]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || processedFinishParam.current) return;
-    if (!window.location.search.includes("finish=1")) return;
+    if (typeof window === "undefined") return;
+    if (!window.location.search.includes("finish=1")) {
+      // A later Finish link on this same page visit has to be able to run.
+      processedFinishParam.current = false;
+      return;
+    }
+    if (processedFinishParam.current) return;
     if (!session) {
       // A leftover finish=1 used to sit in the URL and finish the next timer
       // started on this page. Wait for the workspace so a rehydrating clock
       // still opens review.
       if (!initialLoadComplete) return;
-      processedFinishParam.current = true;
       const url = new URL(window.location.href);
       url.searchParams.delete("finish");
       window.history.replaceState({}, "", url.pathname + url.search);
+      // replaceState does not re-render, so the latch has to clear here or a
+      // later Finish link on this same page is ignored.
+      processedFinishParam.current = false;
       return;
     }
     if (session.state === "finishing") {
       // Finish already opened review. Leaving finish=1 in the URL used to
       // finish the timer again as soon as Continue put it back to running.
-      processedFinishParam.current = true;
       const url = new URL(window.location.href);
       url.searchParams.delete("finish");
       window.history.replaceState({}, "", url.pathname + url.search);
+      processedFinishParam.current = false;
       return;
     }
     // Idle recovery owns the timer until the gap is answered. Keep finish=1
@@ -298,8 +305,9 @@ export default function TimerPage() {
       const url = new URL(window.location.href);
       url.searchParams.delete("finish");
       window.history.replaceState({}, "", url.pathname + url.search);
+      processedFinishParam.current = false;
     });
-  }, [finishSession, session, initialLoadComplete]);
+  });
 
   // This page no longer re-renders every second: the live clock lives in
   // FocusRing and LiveDuration. `elapsed` here is as of the last render, which
@@ -549,8 +557,9 @@ export default function TimerPage() {
   const handleBackToTimer = async () => {
     setSavedDraft(false);
     setAdjustEditing(false);
+    const returnPaused = finishReturnPaused.current || session?.finishFromPaused === true;
     await resumeFromFinishing();
-    if (finishReturnPaused.current) await pauseSession();
+    if (returnPaused) await pauseSession();
   };
 
   const handleDiscardActive = async (e?: React.MouseEvent) => {

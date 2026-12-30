@@ -23,6 +23,7 @@ import { PetSprite } from "@/components/PetSprite";
 import { Digits } from "@/components/lcd/parts";
 import { setAnalog, setStill, useAnalog, useStill } from "@/lib/use-analog";
 import { toLocalDateString } from "@/lib/billed";
+import { accountDisplayName } from "@/lib/format";
 import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -151,10 +152,12 @@ function SettingsContent() {
   const deleteClient = useApp((s) => s.deleteClient);
   const projects = useApp((s) => s.projects);
   const initialLoadComplete = useApp((s) => s.initialLoadComplete);
+  const profile = useApp((s) => s.profile);
+  const savedName = accountDisplayName(user?.name, profile?.fullName);
   const deleteProject = useApp((s) => s.deleteProject);
   const archiveProject = useApp((s) => s.archiveProject);
   const restoreProject = useApp((s) => s.restoreProject);
-  const [displayName, setDisplayName] = useState(user?.name || "");
+  const [displayName, setDisplayName] = useState(savedName);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -189,9 +192,11 @@ function SettingsContent() {
     return () => observer.disconnect();
   }, []);
 
+  const savedNameRef = useRef(savedName);
   useEffect(() => {
-    if (user?.name) setDisplayName(user.name);
-  }, [user]);
+    setDisplayName((current) => (current.trim() === savedNameRef.current ? savedName : current));
+    savedNameRef.current = savedName;
+  }, [savedName]);
 
   const [openAddProject, setOpenAddProject] = useState(false);
   const [openEditProject, setOpenEditProject] = useState(false);
@@ -459,7 +464,7 @@ function SettingsContent() {
       const snapshot = useApp.getState();
       const payload = {
         exportedAt: new Date().toISOString(),
-        user: { name: user?.name, email: user?.email },
+        user: { name: savedName, email: user?.email },
         clients: snapshot.clients,
         projects: snapshot.projects,
         tasks: snapshot.tasks,
@@ -536,7 +541,7 @@ function SettingsContent() {
     }
   };
 
-  const nameDirty = displayName.trim() !== (user?.name || "").trim();
+  const nameDirty = displayName.trim() !== savedName;
   const activeMascot = mascotChoice(preferences?.activeMascot);
   const filtered = filterSettingsIndex(query, { includeDesktop: desktopAvailable });
   const sections = groupSettingsRows(filtered.rows);
@@ -595,7 +600,7 @@ function SettingsContent() {
                   {filtered.account ? (
                     <SettingsGroup>
                       <AccountRow
-                        name={user?.name || ""}
+                        name={savedName}
                         email={user?.email || ""}
                         onClick={() => openScreen("account")}
                       />

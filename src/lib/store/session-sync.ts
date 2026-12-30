@@ -108,6 +108,7 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
           ...local,
           estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
           completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
+          finishFromPaused: local.finishFromPaused ?? remote.finishFromPaused,
         }),
         local
       );
@@ -120,12 +121,13 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
         ? local.pendingIdleRecovery
         : undefined;
 
-    if (local.estimateMinutes || local.completionAckMinutes || keptIdleReturn) {
+    if (local.estimateMinutes || local.completionAckMinutes || local.finishFromPaused || keptIdleReturn) {
       return applyPendingParentDeletes(
         {
           ...remote,
           estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
           completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
+          finishFromPaused: local.finishFromPaused ?? remote.finishFromPaused,
           ...(keptIdleReturn ? { pendingIdleRecovery: keptIdleReturn } : {}),
         },
         local

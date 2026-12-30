@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
 import { getSyncEngine } from "@/lib/sync-engine";
+import { getSupabaseClient } from "@/lib/supabase";
 import {
   CaretRight,
   CaretLeft,
@@ -156,6 +157,21 @@ export default function OnboardingPage() {
           fullName: data.fullName,
           avatarUrl: data.avatarUrl,
         });
+        // Settings and the sidebar read the account name. Leaving it behind
+        // made onboarding look like it had not saved the name.
+        try {
+          const { error } = await getSupabaseClient().auth.updateUser({
+            data: { name: data.fullName.trim() },
+          });
+          if (!error) {
+            useApp.getState().setUser({
+              name: data.fullName.trim(),
+              email: useApp.getState().user?.email,
+            });
+          }
+        } catch {
+          // The profile name is already stored. Display prefers that.
+        }
         setStep("project");
       } else if (step === "project") {
         setStep("task");
@@ -299,6 +315,19 @@ export default function OnboardingPage() {
         onboardingCompleted: true,
         onboardingCompletedAt: now,
       });
+      try {
+        const { error } = await getSupabaseClient().auth.updateUser({
+          data: { name: data.fullName.trim() },
+        });
+        if (!error) {
+          useApp.getState().setUser({
+            name: data.fullName.trim(),
+            email: useApp.getState().user?.email,
+          });
+        }
+      } catch {
+        // Display prefers the profile name if the account metadata stays stale.
+      }
       sessionStorage.removeItem("flowmate-onboarding-creates");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save onboarding");

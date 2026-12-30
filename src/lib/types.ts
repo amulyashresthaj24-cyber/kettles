@@ -284,6 +284,8 @@ export interface Session {
   estimateMinutes?: number;
   /** Estimate value the completion alarm already fired at (local-only latch). */
   completionAckMinutes?: number;
+  /** True when finish review was opened from a paused timer. Back returns to paused. */
+  finishFromPaused?: boolean;
   /** Client/server edit timestamp (ms) — used to keep local edits over stale remote rows. */
   updatedAt?: number;
   /**

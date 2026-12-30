@@ -910,6 +910,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       paused: true,
       frozenAt,
       durationSeconds,
+      // Back from review used to live only in a page ref, so a reload resumed
+      // a timer that had been paused before Finish.
+      finishFromPaused: normalized.state === "paused",
     };
 
     await applySessionPatch(id, patch, "Failed to finish session", set, get);
@@ -930,6 +933,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       frozenAt: null,
       endedAt: null,
       isDraft: normalized.isDraft === true,
+      finishFromPaused: null,
     };
 
     await applySessionPatch(id, patch, "Failed to resume session", set, get);
