@@ -372,6 +372,23 @@ serve(withCors(async (req) => {
         }
 
         const mergedData = mergeEntityData(currentData?.data, patched.data);
+        const currentState = currentData?.data?.state;
+        const currentConfirmed =
+          currentState === 'confirmed' ||
+          (!currentState && Boolean(currentData?.ended_at) && currentData?.data?.isDraft !== true);
+        const nextState = mergedData?.state;
+        const nextLive =
+          nextState === 'running' ||
+          nextState === 'paused' ||
+          nextState === 'finishing' ||
+          nextState === 'draft';
+        // A queued pause or resume must not turn logged hours back into a timer.
+        if (currentConfirmed && nextLive) {
+          return new Response(JSON.stringify({ error: 'Those hours are already logged' }), {
+            status: 409,
+            headers: jsonHeaders,
+          });
+        }
         
         const updateData: any = {
           data: mergedData,

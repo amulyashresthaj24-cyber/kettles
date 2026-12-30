@@ -320,7 +320,7 @@ async function endSession() {
 }
 
 async function saveWorkingNote() {
-  const session = (await freshActiveSession()) ?? currentSnapshot?.activeSession;
+  const session = await freshActiveSession();
   if (!session) return;
   noteStatus.textContent = "Saving";
   const text = notesInput.value.trim();
@@ -382,10 +382,24 @@ tagSelector.addEventListener("click", (event) => {
   setSelectedTags(exists ? selected.filter((item) => item.toLowerCase() !== tag.toLowerCase()) : [...selected, tag]);
 });
 
+function flushWorkingNote() {
+  if (noteSaveTimer) {
+    window.clearTimeout(noteSaveTimer);
+    noteSaveTimer = null;
+  }
+  if (notesPanel.hidden) return;
+  void saveWorkingNote();
+}
+
 notesInput.addEventListener("input", () => {
   noteStatus.textContent = "Saving";
   if (noteSaveTimer) window.clearTimeout(noteSaveTimer);
   noteSaveTimer = window.setTimeout(saveWorkingNote, 650);
+});
+notesInput.addEventListener("blur", flushWorkingNote);
+window.addEventListener("pagehide", flushWorkingNote);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushWorkingNote();
 });
 
 openProjectButton.addEventListener("click", () => {
