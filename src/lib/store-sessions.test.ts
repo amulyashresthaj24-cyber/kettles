@@ -2538,6 +2538,23 @@ describe("manual sessions are marked as manual", () => {
     expect(updated?.durationSeconds).toBe(900);
   });
 
+  it("refuses a new time log on an archived project", async () => {
+    useApp.setState({
+      projects: [{ id: PROJECT_ID, name: "Acme", billable: true, archived: true, status: "archived" } as never],
+    });
+    const startedAt = Date.now() - 1_800_000;
+    const created = await useApp.getState().addManualSession({
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+    });
+    expect(created).toBeNull();
+    expect(useApp.getState().error).toBe("That project is archived.");
+    expect(useApp.getState().sessions).toEqual([]);
+  });
+
   it("reuses the task when a manual log is retried after the session write fails", async () => {
     const startedAt = Date.now() - 1_800_000;
     const input = {

@@ -1317,6 +1317,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       set({ error: "Project not found" });
       return null;
     }
+    if (project && isProjectArchived(project)) {
+      set({ error: "That project is archived." });
+      return null;
+    }
     if (!input.startedAt || !input.endedAt || input.endedAt <= input.startedAt) {
       set({ error: "End time must be after start time" });
       return null;

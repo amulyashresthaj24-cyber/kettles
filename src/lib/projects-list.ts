@@ -39,6 +39,17 @@ export function projectIdForNewTask(
   return preferredId;
 }
 
+/** Preferred project for a new time log. An archived or missing filter does not fall through to another project. */
+export function projectIdForNewTimeLog(
+  projects: Array<Pick<Project, "id" | "archived" | "status">>,
+  preferredId?: string | null
+): string {
+  const live = projects.filter((project) => !isProjectArchived(project));
+  if (preferredId === "_none") return "";
+  if (preferredId) return live.some((project) => project.id === preferredId) ? preferredId : "";
+  return live[0]?.id ?? "";
+}
+
 /** Project for a task created outside the task list, such as a pet note. */
 export function projectIdForQuickTask(
   projects: Array<Pick<Project, "id" | "archived" | "status">>,

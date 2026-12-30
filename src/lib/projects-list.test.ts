@@ -10,6 +10,7 @@ import {
   projectIdForQuickTask,
   projectsForNewWork,
   projectIdForNewTask,
+  projectIdForNewTimeLog,
 } from "./projects-list";
 import type { Client, Project, Session } from "./types";
 
@@ -213,6 +214,19 @@ describe("projectIdForNewTask", () => {
     expect(projectIdForNewTask(projects, "archived")).toBe("");
     expect(projectIdForNewTask(projects, "gone")).toBe("gone");
     expect(projectIdForNewTask(projects, null)).toBe("");
+  });
+});
+
+describe("projectIdForNewTimeLog", () => {
+  it("does not move a new log onto another project when the filter is archived", () => {
+    const projects = [
+      project({ id: "live", name: "Live" }),
+      project({ id: "archived", name: "Old", archived: true, status: "archived" }),
+    ];
+    expect(projectIdForNewTimeLog(projects, "live")).toBe("live");
+    expect(projectIdForNewTimeLog(projects, "archived")).toBe("");
+    expect(projectIdForNewTimeLog(projects, "_none")).toBe("");
+    expect(projectIdForNewTimeLog(projects, null)).toBe("live");
   });
 });
 

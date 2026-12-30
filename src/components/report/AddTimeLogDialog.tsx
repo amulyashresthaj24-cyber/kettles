@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { ProjectOptionLabel } from "@/components/ProjectMark";
 import { useNotification } from "@/components/ui/notification";
 import { rollOvernightEnd } from "@/lib/local-day";
+import { projectIdForNewTimeLog } from "@/lib/projects-list";
 import { useApp } from "@/lib/store-supabase";
 import type { TimeLogRow } from "@/lib/report/data";
 import { cn } from "@/lib/utils";
@@ -147,12 +148,7 @@ export function AddTimeLogDialog({
       return;
     }
 
-    const pref =
-      defaultProjectId === "_none"
-        ? ""
-        : (defaultProjectId && list.some((p) => p.id === defaultProjectId)
-          ? defaultProjectId
-          : list[0]?.id) ?? "";
+    const pref = projectIdForNewTimeLog(projects, defaultProjectId);
     setProjectId(pref);
     setTaskMode("new");
     setTaskId("");
