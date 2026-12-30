@@ -3337,6 +3337,41 @@ describe("rehydrate repairs cached timers", () => {
     expect(restored?.paused).toBe(true);
     expect(restored?.unacked).toBe(true);
   });
+
+  it("restores the estimate alarm on a paused timer that already rang", async () => {
+    const startedAt = Date.now() - 25 * 60_000;
+    localStorage.setItem(
+      "flowmate-supabase-session-store",
+      JSON.stringify({
+        state: {
+          sessions: [
+            {
+              id: REMOTE_ID,
+              taskId: TASK_ID,
+              projectId: PROJECT_ID,
+              billable: true,
+              startedAt,
+              durationSeconds: 25 * 60,
+              paused: true,
+              state: "paused",
+              isDraft: false,
+              notes: [],
+              estimateMinutes: 25,
+              completionAckMinutes: 25,
+              frozenAt: startedAt + 25 * 60_000,
+              updatedAt: startedAt,
+            },
+          ],
+          activeSessionId: REMOTE_ID,
+        },
+        version: 0,
+      })
+    );
+
+    await useApp.persist.rehydrate();
+
+    expect(useApp.getState().completionAlarmSessionId).toBe(REMOTE_ID);
+  });
 });
 
 describe("clearing optional project and client fields", () => {

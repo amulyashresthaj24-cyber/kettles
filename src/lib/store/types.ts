@@ -257,6 +257,7 @@ export type PersistedState = Pick<
   | "customRewards"
   | "characterAwardedKeys"
   | "characterLedger"
+  | "completionAlarmSessionId"
 >;
 
 export type RemapSlice = Pick<

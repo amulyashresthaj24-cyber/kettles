@@ -38,6 +38,7 @@ import {
   reconcileSessionTasks,
   normalizeSession,
   projectWithPatch,
+  restoreCompletionAlarm,
   withTaskDisplayFallbacks,
 } from "./model";
 import {
@@ -158,6 +159,35 @@ describe("ackLocalSessionRepairs", () => {
     const [acked] = ackLocalSessionRepairs([prior], [repaired], NOW);
     expect(acked.state).toBe("draft");
     expect(acked.unacked).toBeUndefined();
+  });
+});
+
+describe("restoreCompletionAlarm", () => {
+  it("puts the estimate prompt back on a paused timer that already rang", () => {
+    const paused = session({
+      state: "paused",
+      paused: true,
+      estimateMinutes: 25,
+      completionAckMinutes: 25,
+    });
+    expect(restoreCompletionAlarm([paused], paused.id)).toBe(paused.id);
+  });
+
+  it("does not ring after the estimate was extended past the last alarm", () => {
+    const paused = session({
+      state: "paused",
+      paused: true,
+      estimateMinutes: 30,
+      completionAckMinutes: 25,
+    });
+    expect(restoreCompletionAlarm([paused], paused.id)).toBeNull();
+  });
+
+  it("leaves a running or idle-paused timer quiet", () => {
+    const running = session({ state: "running" });
+    const idlePaused = session({ state: "paused", paused: true, estimateMinutes: 25 });
+    expect(restoreCompletionAlarm([running], running.id)).toBeNull();
+    expect(restoreCompletionAlarm([idlePaused], idlePaused.id)).toBeNull();
   });
 });
 

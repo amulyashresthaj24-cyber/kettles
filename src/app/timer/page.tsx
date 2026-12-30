@@ -279,19 +279,26 @@ export default function TimerPage() {
       window.history.replaceState({}, "", url.pathname + url.search);
       return;
     }
-    if (session.state !== "finishing") {
-      // Idle recovery owns the timer until the gap is answered. Keep finish=1
-      // so resolving the gap still opens the review the user asked for.
-      if (session.pendingIdleRecovery?.status === "pending") return;
+    if (session.state === "finishing") {
+      // Finish already opened review. Leaving finish=1 in the URL used to
+      // finish the timer again as soon as Continue put it back to running.
       processedFinishParam.current = true;
-      void finishSession().then(() => {
-        // A refused finish used to put finish=1 back in play and retry forever.
-        // Idle recovery still keeps the flag, because that path returns above.
-        const url = new URL(window.location.href);
-        url.searchParams.delete("finish");
-        window.history.replaceState({}, "", url.pathname + url.search);
-      });
+      const url = new URL(window.location.href);
+      url.searchParams.delete("finish");
+      window.history.replaceState({}, "", url.pathname + url.search);
+      return;
     }
+    // Idle recovery owns the timer until the gap is answered. Keep finish=1
+    // so resolving the gap still opens the review the user asked for.
+    if (session.pendingIdleRecovery?.status === "pending") return;
+    processedFinishParam.current = true;
+    void finishSession().then(() => {
+      // A refused finish used to put finish=1 back in play and retry forever.
+      // Idle recovery still keeps the flag, because that path returns above.
+      const url = new URL(window.location.href);
+      url.searchParams.delete("finish");
+      window.history.replaceState({}, "", url.pathname + url.search);
+    });
   }, [finishSession, session, initialLoadComplete]);
 
   // This page no longer re-renders every second: the live clock lives in

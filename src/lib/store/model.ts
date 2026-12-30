@@ -220,6 +220,26 @@ export function repairCachedSessions(sessions: Session[]): Session[] {
   );
 }
 
+/**
+ * The alarm id used to live only in memory. After a reload the timer stayed
+ * paused at its estimate, and Resume skipped the prompt because the latch
+ * on the session was still set.
+ */
+export function restoreCompletionAlarm(
+  sessions: Session[],
+  activeSessionId: string | null
+): string | null {
+  if (!activeSessionId) return null;
+  const active = sessions.find((session) => session.id === activeSessionId);
+  if (!active || normalizeSession(active).state !== "paused") return null;
+  // Keep going resumes the timer, so a paused row that already acknowledged
+  // its estimate is still waiting on the extend/finish prompt.
+  const acknowledged = active.completionAckMinutes ?? 0;
+  if (acknowledged <= 0) return null;
+  if (active.estimateMinutes != null && acknowledged < active.estimateMinutes) return null;
+  return active.id;
+}
+
 function sessionRepairChanged(prior: Session, session: Session): boolean {
   // Filling in a missing state is not a repair the server has to store.
   // Comparing the raw row would mark every legacy timer unacked on reload.

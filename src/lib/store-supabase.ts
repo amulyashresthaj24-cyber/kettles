@@ -20,7 +20,7 @@ import { createDeferredStorage } from "./persist-storage";
 import { getSyncEngine } from "./sync-engine";
 import { onConnectionChange } from "./desktop";
 import { DEFAULT_PREFERENCES } from "./store/defaults";
-import { ackLocalSessionRepairs, freezeStaleRunning, normalizeSession, reconcileOpenTimers, remapStoreIds, repairCachedSessions } from "./store/model";
+import { ackLocalSessionRepairs, freezeStaleRunning, normalizeSession, reconcileOpenTimers, remapStoreIds, repairCachedSessions, restoreCompletionAlarm } from "./store/model";
 import type { PersistedState, State } from "./store/types";
 import { createCalendarSlice } from "./store/slices/calendar";
 import { createCharacterSlice } from "./store/slices/character";
@@ -95,6 +95,9 @@ persist((set, get) => ({
     // the sync queue could replay them.
     sessions: state.sessions,
     activeSessionId: state.activeSessionId,
+    // The estimate alarm is a paused prompt. Without this id a reload leaves
+    // the timer paused and Resume never rings again.
+    completionAlarmSessionId: state.completionAlarmSessionId,
     // Without these the next launch cannot sync incrementally.
     sessionsCursor: state.sessionsCursor,
     sessionsFullSyncAt: state.sessionsFullSyncAt,
@@ -128,6 +131,10 @@ persist((set, get) => ({
     // Derived rather than persisted: an unresolved gap must survive a restart.
     state.pendingIdleRecoverySessionId =
       reconciled.sessions.find((s) => s.pendingIdleRecovery?.status === "pending")?.id ?? null;
+    state.completionAlarmSessionId = restoreCompletionAlarm(
+      reconciled.sessions,
+      reconciled.activeSessionId
+    );
     // Live agent runs are in-memory only.
     state.agentRuns = state.agentRuns ?? {};
   },

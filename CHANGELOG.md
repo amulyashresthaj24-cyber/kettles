@@ -12,6 +12,8 @@
 - A report link with a broken period cursor opens the current week or month instead of an empty range.
 - A leftover Finish link no longer finishes the next timer started on that page.
 - The desktop app says when a system shortcut could not be registered.
+- Reloading after an estimate alarm puts the extend and finish prompt back, and Resume can ring again.
+- Opening Finish while the timer is already in review no longer finishes it again after Continue.
 - Creating or updating a share link returns 400 for invalid JSON instead of 500.
 - Opening the desktop app sends an unfinished account to onboarding instead of the dashboard.
 - Reviewing an agent draft from the pet opens the timer so the hours can be named.
