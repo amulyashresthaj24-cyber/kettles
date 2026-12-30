@@ -294,6 +294,11 @@ export interface Session {
    * Never sent to the server.
    */
   unacked?: boolean;
+  /**
+   * Local-only. Note ids deleted here that the server may still hold.
+   * A companion close must not put those notes back. Never sent to the server.
+   */
+  deletedNoteIds?: string[];
   /** How this time was recorded. Absent on rows predating the field. */
   source?: SessionSource;
   /**

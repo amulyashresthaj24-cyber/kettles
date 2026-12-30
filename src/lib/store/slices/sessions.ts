@@ -1249,7 +1249,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return false;
     const notes = (session.notes ?? []).filter((note) => note.id !== noteId);
-    const patch = { notes, updatedAt: Date.now(), unacked: true as const };
+    const deletedNoteIds = Array.from(new Set([...(session.deletedNoteIds ?? []), noteId]));
+    const patch = { notes, deletedNoteIds, updatedAt: Date.now(), unacked: true as const };
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
     try {
       await persistSessionPatch(id, patch);

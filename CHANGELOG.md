@@ -48,6 +48,7 @@
 - Saving a draft or going back to the timer keeps a note typed on the finish sheet.
 - A note saved on the timer stays on the hours when the companion ends that timer before the note reaches the server.
 - Adding time from a report filtered to an archived project no longer logs those hours on a different project.
+- A timer note deleted in the app stays deleted when the companion ends that timer before the delete reaches the server.
 - Saving a report time log without changing the description keeps each original note.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.

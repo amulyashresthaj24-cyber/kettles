@@ -43,14 +43,15 @@ export function clearSessionUnacked(id: string, updatedAt?: number) {
       if (updatedAt != null && session.updatedAt !== updatedAt) return session;
       const next = { ...session };
       delete next.unacked;
+      delete next.deletedNoteIds;
       return next;
     }),
   });
 }
 
 function withoutLocalSessionFields(payload: Record<string, unknown>) {
-  if (!("unacked" in payload)) return payload;
-  const { unacked: _unacked, ...rest } = payload;
+  if (!("unacked" in payload) && !("deletedNoteIds" in payload)) return payload;
+  const { unacked: _unacked, deletedNoteIds: _deletedNoteIds, ...rest } = payload;
   return rest;
 }
 

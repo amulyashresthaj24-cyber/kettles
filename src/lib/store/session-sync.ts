@@ -91,12 +91,18 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
       if (!local.unacked) return closed;
       const localNotes = local.notes ?? [];
       const localIds = new Set(localNotes.map((note) => note.id));
-      const remoteOnly = (closed.notes ?? []).filter((note) => !localIds.has(note.id));
+      const deletedIds = new Set(local.deletedNoteIds ?? []);
+      // A note missing locally is either deleted here or added on the server.
+      // Only the tombstone tells those apart, so a deleted note stays gone.
+      const remoteOnly = (closed.notes ?? []).filter(
+        (note) => !localIds.has(note.id) && !deletedIds.has(note.id)
+      );
       return normalizeSession({
         ...closed,
         notes: [...localNotes, ...remoteOnly],
         unacked: true,
         updatedAt: local.updatedAt ?? closed.updatedAt,
+        deletedNoteIds: local.deletedNoteIds,
       });
     }
 
