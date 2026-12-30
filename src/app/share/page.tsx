@@ -224,12 +224,15 @@ export default function SharePage() {
             return;
           }
           if (err.code === "unavailable") {
+            // A revoked or expired link must not keep showing the last report.
+            hasReportRef.current = false;
+            setReport(null);
             setLiveState("error");
             setErrorMessage("This share link is unavailable.");
             return;
           }
           if (err.code === "rate_limited") {
-            setLiveState("error");
+            setLiveState(hasReportRef.current ? "stale" : "error");
             setErrorMessage("Too many attempts. Try again later.");
             backoffRef.current = Math.min(backoffRef.current * 2, 5 * 60_000);
             return;
@@ -324,7 +327,8 @@ export default function SharePage() {
   }, [token, periodKey, load]);
 
   const submitPassword = () => {
-    setPassword(passwordInput);
+    // Owners save a trimmed password, so a pasted space must not fail the unlock.
+    setPassword(passwordInput.trim());
     setPasswordInput("");
   };
 
@@ -403,7 +407,9 @@ export default function SharePage() {
       <div className="min-h-screen bg-base flex items-center justify-center p-6">
         <div className="w-full max-w-sm text-center flex flex-col gap-3">
           <ShareNetwork size={28} className="mx-auto text-text-faint" />
-          <h1 className="text-[18px] font-semibold text-text-primary">Link unavailable</h1>
+          <h1 className="text-[18px] font-semibold text-text-primary">
+            {errorCode === "rate_limited" ? "Too many attempts" : "Link unavailable"}
+          </h1>
           <p className="text-[13px] text-text-muted">{errorMessage}</p>
           <Button size="sm" variant="secondary" onClick={() => load()}>
             Retry
@@ -560,6 +566,11 @@ export default function SharePage() {
       </header>
 
       <main className="px-4 sm:px-8 py-5 flex flex-col gap-4 max-w-6xl mx-auto w-full">
+        {errorMessage && (
+          <p className="text-[13px] text-error" role="status">
+            {errorMessage}
+          </p>
+        )}
         {tab === "overview" && (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
