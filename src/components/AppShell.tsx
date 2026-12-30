@@ -10,6 +10,7 @@ import { IdleRecoveryCard } from "./IdleRecoveryCard";
 import { KettleLoader } from "./KettleLoader";
 import { useAuth } from "@/lib/auth";
 import { NotificationProvider } from "./ui/notification";
+import { StoreErrorBridge } from "./StoreErrorBridge";
 import { getSyncEngine } from "@/lib/sync-engine";
 import { isDesktop } from "@/lib/desktop";
 import { useApp } from "@/lib/store-supabase";
@@ -241,6 +242,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (isMiniTimerPage) {
     return (
       <NotificationProvider>
+        <StoreErrorBridge />
         <DesktopShell />
         <DesktopUpdatePrompt />
         <ReminderAgent />
@@ -251,6 +253,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <NotificationProvider>
+      <StoreErrorBridge />
       <DesktopShell />
       <DesktopUpdatePrompt />
       <ReminderAgent />

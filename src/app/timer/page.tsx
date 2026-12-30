@@ -17,7 +17,7 @@ import {
   BellRinging,
 } from "@/components/ui/icon";
 import { isOverlayOpen } from "@/lib/key-events";
-import { useApp } from "@/lib/store-supabase";
+import { isClosingSession, useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
 import { panelClass, ui } from "@/components/ui/system";
 import { Field, Panel } from "@/components/ui/panel";
@@ -339,6 +339,9 @@ export default function TimerPage() {
   useEffect(() => {
     idleWarningShown.current = false;
     setIdleVisible(false);
+    setNoteInput("");
+    setNoteWarning("");
+    setShowQuickNote(false);
   }, [session?.id]);
 
   useEffect(() => {
@@ -429,7 +432,7 @@ export default function TimerPage() {
   // network blip used to do nothing at all, with no explanation.
   const warnStartFailed = () => {
     const state = useApp.getState();
-    if (state.activeSessionId || state.sessions.some(isOpenTimer)) {
+    if (isClosingSession() || state.activeSessionId || state.sessions.some(isOpenTimer)) {
       notify({
         title: "A timer is already open",
         description: "Finish or discard it before starting another.",
@@ -476,6 +479,17 @@ export default function TimerPage() {
       ? (Number(estimateMin) > 0 ? Number(estimateMin) : 0)
       : t.estimateMinutes;
     if (!(await startSession(t.id, alreadySelected ? billable : false, chosen))) warnStartFailed();
+  };
+
+  const submitNote = async () => {
+    const text = noteInput;
+    if (!text.trim()) return false;
+    const saved = await addSessionNote(text);
+    if (!saved) return false;
+    setNoteInput("");
+    setNoteWarning("");
+    setShowQuickNote(false);
+    return true;
   };
 
   const handleFinish = () => {
@@ -956,7 +970,7 @@ export default function TimerPage() {
                 noteInput={noteInput}
                 noteWarning={noteWarning}
                 onChangeNote={(v) => { setNoteInput(v); setNoteWarning(""); }}
-                onSubmit={() => { addSessionNote(noteInput); setNoteInput(""); setNoteWarning(""); }}
+                onSubmit={() => { void submitNote(); }}
                 onEdit={updateSessionNote}
                 onDelete={deleteSessionNote}
               />
@@ -967,7 +981,7 @@ export default function TimerPage() {
           {showQuickNote && (
             <form
               className="fixed bottom-[calc(8.5rem+env(safe-area-inset-bottom))] left-3 right-3 z-popover flex animate-dropdown-in gap-sm rounded-lg border border-border-subtle bg-surface-raised p-sm shadow-elevation-2 md:bottom-20 md:left-auto md:right-6 md:w-[280px]"
-              onSubmit={(e) => { e.preventDefault(); addSessionNote(noteInput); setNoteInput(""); setShowQuickNote(false); }}
+              onSubmit={(e) => { e.preventDefault(); void submitNote(); }}
             >
               <Input autoFocus placeholder="Add note..." value={noteInput} onChange={(e) => setNoteInput(e.target.value)} />
               <Button size="sm" variant="primary" className="h-9">Save</Button>
@@ -998,7 +1012,7 @@ export default function TimerPage() {
             noteWarning={noteWarning}
             onChangeNote={(v) => { setNoteInput(v); setNoteWarning(""); }}
             onClose={() => setShowNotes(false)}
-            onSubmit={() => { addSessionNote(noteInput); setNoteInput(""); setNoteWarning(""); }}
+            onSubmit={() => { void submitNote(); }}
             onEdit={updateSessionNote}
             onDelete={deleteSessionNote}
           />
@@ -1297,8 +1311,8 @@ function FinishOverlay(props: {
   savedDraft: boolean;
   notes: { id: string; timestamp: number; text: string }[];
   session: Session;
-  onAddNote: (text: string) => void;
-  onDeleteNote: (id: string) => void;
+  onAddNote: (text: string) => Promise<boolean>;
+  onDeleteNote: (id: string) => Promise<boolean> | void;
   onFinished: () => void;
   onContinueLater: () => void;
   onSaveDraft: () => void;
@@ -1308,6 +1322,27 @@ function FinishOverlay(props: {
 }) {
   const [finishNote, setFinishNote] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const logging = useRef(false);
+
+  const flushFinishNote = async () => {
+    const text = finishNote.trim();
+    if (!text) return true;
+    const saved = await props.onAddNote(text);
+    if (saved) setFinishNote("");
+    return saved;
+  };
+
+  const logSession = async (completed: boolean) => {
+    if (logging.current) return;
+    logging.current = true;
+    try {
+      if (!(await flushFinishNote())) return;
+      if (completed) props.onFinished();
+      else props.onContinueLater();
+    } finally {
+      logging.current = false;
+    }
+  };
 
   if (props.savedDraft) {
     return (
@@ -1382,10 +1417,10 @@ function FinishOverlay(props: {
       ) : (
         <div className="flex flex-col gap-sm">
           <div className="flex flex-col gap-sm sm:flex-row">
-            <Button size="lg" variant="primary" className="min-h-11 sm:min-h-10 sm:flex-1" onClick={props.onContinueLater}>
+            <Button size="lg" variant="primary" className="min-h-11 sm:min-h-10 sm:flex-1" onClick={() => { void logSession(false); }}>
               Log time
             </Button>
-            <Button size="lg" variant="secondary" className="min-h-11 border-border sm:min-h-10 sm:flex-1" onClick={props.onFinished}>
+            <Button size="lg" variant="secondary" className="min-h-11 border-border sm:min-h-10 sm:flex-1" onClick={() => { void logSession(true); }}>
               <CheckCircle size={16} />Log and mark done
             </Button>
           </div>
@@ -1435,10 +1470,7 @@ function FinishOverlay(props: {
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                if (finishNote.trim()) {
-                  props.onAddNote(finishNote.trim());
-                  setFinishNote("");
-                }
+                if (finishNote.trim()) void flushFinishNote();
               }
             }}
           />
@@ -1447,10 +1479,7 @@ function FinishOverlay(props: {
             variant="secondary"
             className="h-11 border-border md:h-9"
             disabled={!finishNote.trim()}
-            onClick={() => {
-              props.onAddNote(finishNote.trim());
-              setFinishNote("");
-            }}
+            onClick={() => { void flushFinishNote(); }}
           >
             Add
           </Button>
@@ -1467,8 +1496,8 @@ type NotesEditorProps = {
   noteWarning: string;
   onChangeNote: (v: string) => void;
   onSubmit: () => void;
-  onEdit: (id: string, text: string) => void;
-  onDelete: (id: string) => void;
+  onEdit: (id: string, text: string) => Promise<boolean> | void;
+  onDelete: (id: string) => Promise<boolean> | void;
   inputRef?: React.Ref<HTMLTextAreaElement>;
 };
 
@@ -1540,14 +1569,16 @@ function NoteRow({
 }: {
   note: { id: string; timestamp: number; text: string };
   startedAt: number;
-  onEdit: (id: string, text: string) => void;
-  onDelete: (id: string) => void;
+  onEdit: (id: string, text: string) => Promise<boolean> | void;
+  onDelete: (id: string) => Promise<boolean> | void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(note.text);
 
-  const save = () => {
-    if (draft.trim()) onEdit(note.id, draft);
+  const save = async () => {
+    if (!draft.trim()) return;
+    const saved = await onEdit(note.id, draft);
+    if (saved === false) return;
     setEditing(false);
   };
 
@@ -1556,7 +1587,7 @@ function NoteRow({
       <form
         className="flex flex-col gap-2 rounded-lg p-3"
         style={{ background: "var(--surface-mid)", border: "1px solid var(--border)" }}
-        onSubmit={(e) => { e.preventDefault(); save(); }}
+        onSubmit={(e) => { e.preventDefault(); void save(); }}
       >
         <Textarea
           autoFocus
@@ -1565,7 +1596,7 @@ function NoteRow({
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Escape") { e.stopPropagation(); setDraft(note.text); setEditing(false); }
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save();
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void save();
           }}
         />
         <div className="flex justify-end gap-sm">

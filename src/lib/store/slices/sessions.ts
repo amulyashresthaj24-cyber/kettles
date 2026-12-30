@@ -17,6 +17,25 @@ function idleBlocksTimer(session: Session): boolean {
 }
 
 /**
+ * Confirm, stop, and save-as-draft close the timer on screen before the write
+ * lands. Starting another timer in that window used to leave two open clocks
+ * if the close was then refused.
+ */
+let sessionCloseDepth = 0;
+
+export function isClosingSession() {
+  return sessionCloseDepth > 0;
+}
+
+function beginSessionClose() {
+  sessionCloseDepth += 1;
+}
+
+function endSessionClose() {
+  sessionCloseDepth = Math.max(0, sessionCloseDepth - 1);
+}
+
+/**
  * When a closed timer actually stopped. A pause already stamped `frozenAt`.
  * Legacy rows that were confirmed long after the pause get their end pulled
  * back to the logged duration. Version 2 rows keep a truthful start, so a
@@ -126,6 +145,172 @@ export type SessionsSlice = Pick<
   | "markSessionsBilledThrough"
 >;
 
+async function confirmSessionNow(
+  id: string,
+  session: Session,
+  normalized: Session,
+  adjustedSeconds: number | undefined,
+  set: SetState,
+  get: GetState
+) {
+  const durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
+  // Prefer freeze/pause time. Legacy rows confirmed long after a pause still
+  // get their end pulled back; version 2 rows keep the pause itself.
+  const endedAt = closedEndedAt(normalized, durationSeconds);
+  const patch = {
+    state: "confirmed" as const,
+    paused: true,
+    endedAt,
+    durationSeconds,
+    isDraft: false,
+    frozenAt: null,
+    updatedAt: Date.now(),
+    unacked: true as const,
+  };
+
+  // Banked on screen at once; the write follows in the session lane.
+  const updated: Session = { ...normalized, ...patch, frozenAt: undefined };
+  set({
+    sessions: get().sessions.map((s) => (s.id === id ? updated : s)),
+    activeSessionId: null,
+    error: null,
+  });
+
+  try {
+    // A local row is created now. If its create is already queued (timer
+    // started offline), writeEntity replaces that create instead of making
+    // the row twice. Confirming is the moment the work is banked, so a dead
+    // network queues it rather than failing. Local-vs-remote is decided in
+    // the lane: a create still in flight may have minted the id by then.
+    const remote = await serialWrite("sessions", () => {
+      const target = resolveSessionId(id);
+      return isRemoteId(target)
+        ? writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>)
+        : writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
+    });
+    if (!remote) {
+      const queued = get().sessions.find((s) => s.id === resolveSessionId(id)) ?? updated;
+      if (get().preferences?.gameModeEnabled) {
+        void get().awardSessionConfirmation(queued, false);
+      }
+      return queued;
+    }
+    const banked = normalizeSession({
+      ...remote,
+      state: "confirmed",
+      paused: true,
+      isDraft: false,
+      notes: normalized.notes,
+      frozenAt: undefined,
+    });
+    delete banked.unacked;
+    const targetId = resolveSessionId(id);
+    set({
+      sessions: get()
+        .sessions.filter((s) => s.id !== banked.id || s.id === id || s.id === targetId)
+        .map((s) => (s.id === id || s.id === targetId ? banked : s)),
+    });
+    if (get().preferences?.gameModeEnabled) {
+      void get().awardSessionConfirmation(banked, false);
+    }
+    return banked;
+  } catch (error) {
+    // Refused: reopen the timer exactly as it was, unless it moved on.
+    const targetId = resolveSessionId(id);
+    set({
+      sessions: get().sessions.map((s) =>
+        (s.id === id || s.id === targetId) && s.state === "confirmed" && s.endedAt === updated.endedAt
+          ? session
+          : s
+      ),
+      ...(get().activeSessionId === null ? { activeSessionId: session.id } : {}),
+    });
+    handleSessionApiError(targetId, error, "Failed to confirm session", set, get);
+    return null;
+  }
+}
+
+async function stopSessionNow(
+  id: string,
+  session: Session,
+  normalized: Session,
+  set: SetState,
+  get: GetState
+) {
+  const final = elapsedFor(normalized);
+
+  const patch = {
+    durationSeconds: final,
+    endedAt: closedEndedAt(normalized, final),
+    paused: true,
+    state: "confirmed" as const,
+    isDraft: false,
+    frozenAt: null,
+    updatedAt: Date.now(),
+    unacked: true as const,
+  };
+
+  // Local-only and offline rows still have to be closed locally, or the row
+  // stays "running" with no endedAt and gets re-adopted as active on reload.
+  // Closed on screen now; the write follows in the session lane.
+  const updated = normalizeSession({ ...normalized, ...patch, frozenAt: undefined });
+  set({
+    sessions: get().sessions.map((s) => (s.id === id ? updated : s)),
+    activeSessionId: null,
+    error: null,
+  });
+
+  try {
+    // Same create-on-close path as confirmSession: a local draft has no
+    // server row yet, and an update against that id is skipped.
+    const remote = await serialWrite("sessions", () => {
+      const target = resolveSessionId(id);
+      if (isRemoteId(target)) {
+        return writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>);
+      }
+      // Unclassified drafts stay on this device. A classified session whose
+      // task was deleted still has to be created on the server.
+      if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
+        return Promise.resolve(null);
+      }
+      return writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
+    });
+    if (!remote) {
+      if (get().preferences?.gameModeEnabled) {
+        void get().awardSessionConfirmation(updated, false);
+      }
+      return updated;
+    }
+    const stopped = normalizeSession({
+      ...remote,
+      frozenAt: undefined,
+      notes: normalized.notes,
+    });
+    delete stopped.unacked;
+    const targetId = resolveSessionId(id);
+    set({
+      sessions: get().sessions.map((s) => (s.id === id || s.id === targetId ? stopped : s)),
+    });
+    if (get().preferences?.gameModeEnabled) {
+      void get().awardSessionConfirmation(stopped, false);
+    }
+    return stopped;
+  } catch (error) {
+    // Refused: put the timer back the way it was, unless it moved on.
+    const targetId = resolveSessionId(id);
+    set({
+      sessions: get().sessions.map((s) =>
+        (s.id === id || s.id === targetId) && s.state === "confirmed" && s.endedAt === updated.endedAt
+          ? session
+          : s
+      ),
+      ...(get().activeSessionId === null ? { activeSessionId: session.id } : {}),
+      error: error instanceof Error ? error.message : "Failed to stop session",
+    });
+    return null;
+  }
+}
+
 async function deleteSessionRecord(
   id: string,
   set: SetState,
@@ -168,7 +353,7 @@ async function deleteSessionRecord(
 
 export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice => ({
   startSession: async (taskId, billable, estimateMinutes) => {
-    if (get().activeSessionId || get().sessions.some(isOpenTimer)) return null;
+    if (isClosingSession() || get().activeSessionId || get().sessions.some(isOpenTimer)) return null;
     const task = get().tasks.find((t) => t.id === taskId);
     if (!task) return null;
     
@@ -231,7 +416,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   },
 
   startDraftSession: async (projectId = "", billable = false, estimateMinutes) => {
-    if (get().activeSessionId || get().sessions.some(isOpenTimer)) return null;
+    if (isClosingSession() || get().activeSessionId || get().sessions.some(isOpenTimer)) return null;
     const session: Session = {
       id: uid(),
       taskId: "",
@@ -672,80 +857,11 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
       return null;
     }
-    const durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
-    // Prefer freeze/pause time. Legacy rows confirmed long after a pause still
-    // get their end pulled back; version 2 rows keep the pause itself.
-    const endedAt = closedEndedAt(normalized, durationSeconds);
-    const patch = {
-      state: "confirmed" as const,
-      paused: true,
-      endedAt,
-      durationSeconds,
-      isDraft: false,
-      frozenAt: null,
-      updatedAt: Date.now(),
-      unacked: true as const,
-    };
-
-    // Banked on screen at once; the write follows in the session lane.
-    const updated: Session = { ...normalized, ...patch, frozenAt: undefined };
-    set({
-      sessions: get().sessions.map((s) => (s.id === id ? updated : s)),
-      activeSessionId: null,
-      error: null,
-    });
-
+    beginSessionClose();
     try {
-      // A local row is created now. If its create is already queued (timer
-      // started offline), writeEntity replaces that create instead of making
-      // the row twice. Confirming is the moment the work is banked, so a dead
-      // network queues it rather than failing. Local-vs-remote is decided in
-      // the lane: a create still in flight may have minted the id by then.
-      const remote = await serialWrite("sessions", () => {
-        const target = resolveSessionId(id);
-        return isRemoteId(target)
-          ? writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>)
-          : writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
-      });
-      if (!remote) {
-        const queued = get().sessions.find((s) => s.id === resolveSessionId(id)) ?? updated;
-        if (get().preferences?.gameModeEnabled) {
-          void get().awardSessionConfirmation(queued, false);
-        }
-        return queued;
-      }
-      const banked = normalizeSession({
-        ...remote,
-        state: "confirmed",
-        paused: true,
-        isDraft: false,
-        notes: normalized.notes,
-        frozenAt: undefined,
-      });
-      delete banked.unacked;
-      const targetId = resolveSessionId(id);
-      set({
-        sessions: get()
-          .sessions.filter((s) => s.id !== banked.id || s.id === id || s.id === targetId)
-          .map((s) => (s.id === id || s.id === targetId ? banked : s)),
-      });
-      if (get().preferences?.gameModeEnabled) {
-        void get().awardSessionConfirmation(banked, false);
-      }
-      return banked;
-    } catch (error) {
-      // Refused: reopen the timer exactly as it was, unless it moved on.
-      const targetId = resolveSessionId(id);
-      set({
-        sessions: get().sessions.map((s) =>
-          (s.id === id || s.id === targetId) && s.state === "confirmed" && s.endedAt === updated.endedAt
-            ? session
-            : s
-        ),
-        ...(get().activeSessionId === null ? { activeSessionId: session.id } : {}),
-      });
-      handleSessionApiError(targetId, error, "Failed to confirm session", set, get);
-      return null;
+      return await confirmSessionNow(id, session, normalized, adjustedSeconds, set, get);
+    } finally {
+      endSessionClose();
     }
   },
 
@@ -768,9 +884,14 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       frozenAt: normalized.frozenAt ?? Date.now(),
       updatedAt: Date.now(),
     };
-    return applySessionPatch(id, patch, "Failed to save session as draft", set, get, {
-      clearActive: true,
-    });
+    beginSessionClose();
+    try {
+      return await applySessionPatch(id, patch, "Failed to save session as draft", set, get, {
+        clearActive: true,
+      });
+    } finally {
+      endSessionClose();
+    }
   },
 
   reviewDraftSession: async (id) => {
@@ -779,7 +900,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (normalizeSession(session).state !== "draft") return false;
     // Opening a draft while another timer is open used to leave that timer
     // running in the background, still counting, with no clock on screen.
-    if (get().sessions.some((row) => row.id !== id && isOpenTimer(row))) {
+    if (isClosingSession() || get().sessions.some((row) => row.id !== id && isOpenTimer(row))) {
       set({ error: "Finish or discard the open timer before reviewing a draft." });
       return false;
     }
@@ -922,77 +1043,11 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
       return null;
     }
-    const final = elapsedFor(normalized);
-
-    const patch = {
-      durationSeconds: final,
-      endedAt: closedEndedAt(normalized, final),
-      paused: true,
-      state: "confirmed" as const,
-      isDraft: false,
-      frozenAt: null,
-      updatedAt: Date.now(),
-      unacked: true as const,
-    };
-
-    // Local-only and offline rows still have to be closed locally, or the row
-    // stays "running" with no endedAt and gets re-adopted as active on reload.
-    // Closed on screen now; the write follows in the session lane.
-    const updated = normalizeSession({ ...normalized, ...patch, frozenAt: undefined });
-    set({
-      sessions: get().sessions.map((s) => (s.id === id ? updated : s)),
-      activeSessionId: null,
-      error: null,
-    });
-
+    beginSessionClose();
     try {
-      // Same create-on-close path as confirmSession: a local draft has no
-      // server row yet, and an update against that id is skipped.
-      const remote = await serialWrite("sessions", () => {
-        const target = resolveSessionId(id);
-        if (isRemoteId(target)) {
-          return writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>);
-        }
-        // Unclassified drafts stay on this device. A classified session whose
-        // task was deleted still has to be created on the server.
-        if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
-          return Promise.resolve(null);
-        }
-        return writeEntity<Session>("sessions", "create", target, { ...updated, id: undefined });
-      });
-      if (!remote) {
-        if (get().preferences?.gameModeEnabled) {
-          void get().awardSessionConfirmation(updated, false);
-        }
-        return updated;
-      }
-      const stopped = normalizeSession({
-        ...remote,
-        frozenAt: undefined,
-        notes: normalized.notes,
-      });
-      delete stopped.unacked;
-      const targetId = resolveSessionId(id);
-      set({
-        sessions: get().sessions.map((s) => (s.id === id || s.id === targetId ? stopped : s)),
-      });
-      if (get().preferences?.gameModeEnabled) {
-        void get().awardSessionConfirmation(stopped, false);
-      }
-      return stopped;
-    } catch (error) {
-      // Refused: put the timer back the way it was, unless it moved on.
-      const targetId = resolveSessionId(id);
-      set({
-        sessions: get().sessions.map((s) =>
-          (s.id === id || s.id === targetId) && s.state === "confirmed" && s.endedAt === updated.endedAt
-            ? session
-            : s
-        ),
-        ...(get().activeSessionId === null ? { activeSessionId: session.id } : {}),
-        error: error instanceof Error ? error.message : "Failed to stop session",
-      });
-      return null;
+      return await stopSessionNow(id, session, normalized, set, get);
+    } finally {
+      endSessionClose();
     }
   },
 

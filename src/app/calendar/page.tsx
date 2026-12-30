@@ -23,6 +23,8 @@ import type { Task, Project, GoogleCalendarEvent } from "@/lib/types";
 import { GOOGLE_CALENDAR_ENABLED, getProjectColor, projectTint } from "@/lib/constants";
 import { ProjectMark } from "@/components/ProjectMark";
 import { groupBy, indexById } from "@/lib/collections";
+import { WorkspaceLoading } from "@/components/WorkspaceLoading";
+import { SkeletonRows } from "@/components/ui/skeleton";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -142,6 +144,7 @@ export default function CalendarPage() {
 
   const tasks = useApp((s) => s.tasks);
   const projects = useApp((s) => s.projects);
+  const initialLoadComplete = useApp((s) => s.initialLoadComplete);
   const selectedFilterProject = projects.find((p) => p.id === filterProject);
   const selectedTaskId = useApp((s) => s.selectedTaskId);
   const setSelectedTaskId = useApp((s) => s.setSelectedTaskId);
@@ -305,6 +308,18 @@ export default function CalendarPage() {
     { id: "doing", label: "In Progress" },
     { id: "done", label: "Done" },
   ];
+
+  if (!initialLoadComplete) {
+    return (
+      <div className="no-shell-padding flex h-full flex-col overflow-hidden" style={{ background: "var(--base)", color: "var(--text-primary)" }}>
+        <div className="page-pad">
+          <WorkspaceLoading>
+            <SkeletonRows rows={8} rowClassName="h-12" />
+          </WorkspaceLoading>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="no-shell-padding flex flex-col h-full overflow-hidden" style={{ background: "var(--base)", color: "var(--text-primary)" }}>

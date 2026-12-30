@@ -625,7 +625,14 @@ export function DesktopShell() {
               router.push("/timer");
               break;
             }
-            await confirmSession();
+            const banked = await confirmSession();
+            if (!banked) {
+              void petSignal({
+                quote: "Those hours weren't logged.",
+                quoteKind: "chat",
+                state: "failed",
+              });
+            }
             break;
           }
           case "discard":

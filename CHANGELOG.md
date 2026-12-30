@@ -19,6 +19,13 @@
 - A queued idle pause no longer reopens a gap another device already resolved.
 - The desktop pet no longer says a timer is ready to review when finishing it was refused.
 - The desktop pet and the site summary no longer say a note was saved when the server refused it.
+- Failed saves now show an error instead of looking like they succeeded.
+- A timer note stays in the box if the server refuses it, and a leftover note does not carry onto the next session.
+- Logging a finished timer keeps a note that was typed but not added yet.
+- Editing a timer note stays open if the server refuses the change.
+- Starting another timer waits until a confirm, stop, or draft save has finished, so a refused close cannot leave two clocks open.
+- The dashboard and calendar wait for the workspace load, and a failed load shows a retry instead of stale or empty hours.
+- The desktop pet says so when confirming a timer is refused.
 - A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
 - Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
 - Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.
@@ -133,6 +140,7 @@
 - Game Mode awards no longer scan every task and session to compute momentum.
 - Task actions look up selected rows by id instead of scanning the list for each one.
 - The timer counts open tasks once per task-list change.
+- The dashboard and calendar show a loading state until the workspace arrives.
 
 ## [1.1.13] - 2026-12-23
 

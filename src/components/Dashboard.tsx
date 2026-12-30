@@ -499,6 +499,23 @@ export default function Dashboard() {
     </Panel>
   );
 
+  if (!initialLoadComplete) {
+    return (
+      <PageLayout>
+        <PageHeader
+          title={`${greeting}, ${user?.name ?? "User"}`}
+          subtitle={dateStr}
+        />
+        <PageContent>
+          <WorkspaceLoading>
+            <SkeletonRows rows={6} rowClassName="h-16" />
+          </WorkspaceLoading>
+        </PageContent>
+        <AddTaskModal open={openAdd} onClose={() => setOpenAdd(false)} />
+      </PageLayout>
+    );
+  }
+
   const usageCard = desktopAvailable && (
     <AppUsageCard
       title="Today's apps and sites"

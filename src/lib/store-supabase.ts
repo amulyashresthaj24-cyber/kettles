@@ -34,6 +34,7 @@ import { bindSessionAckStore, clearSessionUnacked } from "./store/writes";
 export { DEFAULT_PREFERENCES } from "./store/defaults";
 export { remapStoreIds, repairStaleResumedAt } from "./store/model";
 export { settleWrites } from "./store/writes";
+export { isClosingSession } from "./store/slices/sessions";
 
 export const useApp = create<State>()(
 persist((set, get) => ({

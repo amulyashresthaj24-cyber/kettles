@@ -1119,6 +1119,36 @@ describe("timer actions update the screen before the server answers", () => {
     expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
     expect(active().state).toBe("finishing");
   });
+
+  it("does not start another timer while a confirm is still saving", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().finishSession();
+    const release = holdWrites();
+    const confirming = useApp.getState().confirmSession();
+    await tick();
+    expect(useApp.getState().activeSessionId).toBeNull();
+    expect(await useApp.getState().startSession(TASK_ID)).toBeNull();
+    expect(await useApp.getState().startDraftSession()).toBeNull();
+    apiRefusesUpdates = true;
+    release();
+    expect(await confirming).toBeNull();
+    expect(useApp.getState().sessions.filter((session) => !session.endedAt && session.state !== "confirmed" && session.state !== "draft")).toHaveLength(1);
+    expect(active().state).toBe("finishing");
+  });
+
+  it("does not start another timer while a stop is still saving", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    const release = holdWrites();
+    const stopping = useApp.getState().stopSession();
+    await tick();
+    expect(await useApp.getState().startDraftSession()).toBeNull();
+    apiRefusesUpdates = true;
+    release();
+    expect(await stopping).toBeNull();
+    expect(active().state).toBe("running");
+  });
 });
 
 describe("task writes update the screen before the server answers", () => {
