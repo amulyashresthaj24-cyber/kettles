@@ -110,6 +110,7 @@ let apiRefusesDeletes = false;
 let apiListFails = false;
 /** Refuse only the draft classify update, so a following confirm can still land. */
 let apiRefusesClassify = false;
+let apiRefusesShareList = false;
 /** Refuse the Nth session update (1-based). 0 disables the refusal. */
 let refuseSessionUpdateOnCall = 0;
 let sessionUpdateCalls = 0;
@@ -244,6 +245,11 @@ vi.mock("./supabase", () => ({
     },
     profile: { get: async () => null, upsert: async () => ({}) },
     reportShares: {
+      list: async () => {
+        apiCalls.push({ method: "reportShares.list" });
+        if (apiRefusesShareList) throw new Error("503: shares unavailable");
+        return { shares: [] };
+      },
       rotateToken: async (id: string) => {
         apiCalls.push({ method: "reportShares.rotateToken", id });
         return {
@@ -347,6 +353,7 @@ beforeEach(() => {
   apiRefusesDeletes = false;
   apiListFails = false;
   apiRefusesClassify = false;
+  apiRefusesShareList = false;
   refuseSessionUpdateOnCall = 0;
   sessionUpdateCalls = 0;
   remoteTasks = [];
@@ -3671,5 +3678,23 @@ describe("replacing a report share link", () => {
       /have not reached the server/
     );
     expect(apiCalls).not.toContainEqual(expect.objectContaining({ method: "reportShares.rotateToken" }));
+  });
+});
+
+describe("loading report shares", () => {
+  it("marks a failed share list so an empty manage tab is not read as no links", async () => {
+    apiRefusesShareList = true;
+    useApp.setState({ reportShares: [], reportSharesLoaded: false, reportSharesLoadFailed: false });
+    await expect(useApp.getState().loadReportShares()).rejects.toThrow(/shares unavailable/);
+    expect(useApp.getState().reportSharesLoaded).toBe(true);
+    expect(useApp.getState().reportSharesLoadFailed).toBe(true);
+    expect(useApp.getState().reportShares).toEqual([]);
+  });
+
+  it("clears the failed flag after a later share list succeeds", async () => {
+    useApp.setState({ reportSharesLoaded: true, reportSharesLoadFailed: true });
+    await useApp.getState().loadReportShares();
+    expect(useApp.getState().reportSharesLoadFailed).toBe(false);
+    expect(useApp.getState().reportShares).toEqual([]);
   });
 });

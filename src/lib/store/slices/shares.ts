@@ -45,10 +45,10 @@ export const createSharesSlice = (set: SetState, get: GetState): SharesSlice => 
   loadReportShares: async () => {
     try {
       const { shares } = await api.reportShares.list();
-      set({ reportShares: shares || [], reportSharesLoaded: true });
+      set({ reportShares: shares || [], reportSharesLoaded: true, reportSharesLoadFailed: false });
     } catch (error) {
       console.error("Failed to load report shares:", error);
-      set({ reportSharesLoaded: true });
+      set({ reportSharesLoaded: true, reportSharesLoadFailed: true });
       throw error;
     }
   },

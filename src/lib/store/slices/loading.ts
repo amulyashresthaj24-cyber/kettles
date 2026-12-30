@@ -502,6 +502,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       sessionsFullSyncAt: undefined,
       reportShares: [],
       reportSharesLoaded: false,
+      reportSharesLoadFailed: false,
       profile: null,
       profileLoaded: false,
       // Preferences are per account. Keeping them let the next account on this

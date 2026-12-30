@@ -52,6 +52,8 @@ export interface State {
   sessionsFullSyncAt?: number;
   reportShares: ReportShare[];
   reportSharesLoaded: boolean;
+  /** True when the last share-list read failed. An empty list is then not "no links". */
+  reportSharesLoadFailed: boolean;
   /** `user_profiles` row for the signed-in user. null = not loaded, or none yet. */
   profile: UserProfile | null;
   profileLoaded: boolean;

@@ -57,6 +57,7 @@ persist((set, get) => ({
   initialLoadError: null,
   reportShares: [],
   reportSharesLoaded: false,
+  reportSharesLoadFailed: false,
   profile: null,
   profileLoaded: false,
 
