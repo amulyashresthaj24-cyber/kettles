@@ -249,6 +249,7 @@
 ### Changed
 
 - The companion extension asks only for the open timer, so a reminder check or popup open no longer downloads every logged session.
+- A companion reminder check no longer downloads every task and project. When a timer is running, it asks only for that timer's task and project.
 - The wardrobe loads on demand, so `/character` does not ship that screen on first load.
 - The project workspace loads the kanban board only when the Board tab is open.
 - The projects list groups sessions by project once instead of scanning every hour for every project.

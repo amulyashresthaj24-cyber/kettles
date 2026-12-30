@@ -1,5 +1,5 @@
 import { REMINDER_ALARM_NAME } from "../shared/config.js";
-import { loadKettlesSnapshot } from "../shared/api.js";
+import { loadKettlesReminderSnapshot } from "../shared/api.js";
 import { BROWSER_FOCUS_ALARM, reportOpenTab, scheduleBrowserFocusAlarm } from "../shared/browser-focus.js";
 import { buildReminder } from "../shared/reminders.js";
 import { getSettings, saveSettings } from "../shared/storage.js";
@@ -19,7 +19,7 @@ async function runReminderCheck() {
   if (!settings.notificationsEnabled || !settings.accessToken) return;
 
   try {
-    const snapshot = await loadKettlesSnapshot(settings);
+    const snapshot = await loadKettlesReminderSnapshot(settings);
     const reminder = buildReminder(settings, snapshot);
     if (!reminder) return;
 
