@@ -1,10 +1,21 @@
 /**
  * Timer finish-sheet clock math. The inputs are clock times, not dates, so an
  * overnight session has to keep the start day's calendar and roll the end
- * forward when it lands before the start.
+ * forward when it lands before the start. A session that already ended on a
+ * later day keeps that end day, or saving the same clocks would collapse it.
  */
 
 import { localDayStart, rollOvernightEnd } from "./local-day";
+
+/** Place the end clock on the session's end day. Same-day earlier clocks still roll overnight. */
+function endOnSessionDays(startedAt: number, startDayMs: number, endClock: string, endDayMs?: number): number {
+  const endAnchor = endDayMs ?? startDayMs;
+  const endedAt = timeOnDay(endAnchor, endClock);
+  if (localDayStart(endAnchor) === localDayStart(startDayMs)) {
+    return rollOvernightEnd(startedAt, endedAt);
+  }
+  return endedAt;
+}
 
 export function timeOnDay(dayMs: number, hhmm: string): number {
   const [hours, minutes] = hhmm.split(":").map(Number);
@@ -24,18 +35,21 @@ function parseClock(hhmm: string): { hours: number; minutes: number } | null {
 
 /**
  * Wall-clock bounds for the finish-sheet Started/Ended fields.
- * The start stays on the session's calendar day; an earlier end rolls forward.
+ * The start stays on the session's calendar day. An earlier end rolls forward
+ * only when the session ended on that same day. Pass `endDayMs` when the
+ * session already ended on a later day.
  */
 export function boundsFromClockTimes(
   dayMs: number,
   start: string,
-  end: string
+  end: string,
+  endDayMs?: number
 ): { startedAt: number; endedAt: number } | null {
   const startClock = parseClock(start);
   const endClock = parseClock(end);
   if (!startClock || !endClock) return null;
   const startedAt = timeOnDay(dayMs, start);
-  const endedAt = rollOvernightEnd(startedAt, timeOnDay(dayMs, end));
+  const endedAt = endOnSessionDays(startedAt, dayMs, end, endDayMs);
   if (!Number.isFinite(startedAt) || !Number.isFinite(endedAt) || endedAt <= startedAt) return null;
   return { startedAt, endedAt };
 }
@@ -83,10 +97,15 @@ export function finishWindowLabel(startedAt: number, endedAt: number, now: numbe
   return `${shortDay(startedAt)} – ${shortDay(endedAt)}`;
 }
 
-/** Seconds between two clock times on `dayMs`. An end before the start is the next day. */
-export function durationBetweenClockTimes(dayMs: number, start: string, end: string): number {
+/** Seconds between two clock times. An end before the start is the next day when both fall on `dayMs`. */
+export function durationBetweenClockTimes(
+  dayMs: number,
+  start: string,
+  end: string,
+  endDayMs?: number
+): number {
   const startedAt = timeOnDay(dayMs, start);
-  const endedAt = rollOvernightEnd(startedAt, timeOnDay(dayMs, end));
+  const endedAt = endOnSessionDays(startedAt, dayMs, end, endDayMs);
   return Math.max(0, Math.round((endedAt - startedAt) / 1000));
 }
 
@@ -99,8 +118,8 @@ export function workedSecondsBetweenClockTimes(
   start: string,
   end: string
 ): number {
-  const wall = durationBetweenClockTimes(session.startedAt, start, end);
   const closedAt = session.frozenAt ?? session.startedAt + session.durationSeconds * 1000;
+  const wall = durationBetweenClockTimes(session.startedAt, start, end, closedAt);
   const paused = Math.max(0, Math.round((closedAt - session.startedAt) / 1000) - session.durationSeconds);
   return Math.max(0, wall - paused);
 }

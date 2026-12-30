@@ -49,6 +49,41 @@ export function rollOvernightEnd(startedAt: number, endedAt: number): number {
   return endedAt < startedAt ? nextLocalDaySameClock(endedAt) : endedAt;
 }
 
+function pad2(n: number) {
+  return n.toString().padStart(2, "0");
+}
+
+/** Local `YYYY-MM-DD` for a date input. */
+export function localDateInputValue(ms: number): string {
+  const date = new Date(ms);
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+/** Combine local date (`YYYY-MM-DD`) and time (`HH:mm`) into epoch ms. */
+export function combineLocalDateTime(dateStr: string, timeStr: string): number {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const [hours, minutes] = timeStr.split(":").map(Number);
+  return new Date(year, (month ?? 1) - 1, day ?? 1, hours ?? 0, minutes ?? 0, 0, 0).getTime();
+}
+
+/**
+ * Start and end from date fields and clocks.
+ * The same start and end date still rolls an earlier end clock onto the next day.
+ * A later end date keeps a session that finished after that next morning.
+ */
+export function rangeFromDateClocks(
+  startDate: string,
+  from: string,
+  endDate: string,
+  to: string
+): { startedAt: number; endedAt: number } {
+  const startedAt = combineLocalDateTime(startDate, from);
+  const endDay = endDate || startDate;
+  let endedAt = combineLocalDateTime(endDay, to);
+  if (endDay === startDate) endedAt = rollOvernightEnd(startedAt, endedAt);
+  return { startedAt, endedAt };
+}
+
 /**
  * Clock hour on the local day, 0 at midnight and 24 at the next midnight.
  * Uses the wall clock so a spring-forward morning stays on the hour the user sees.

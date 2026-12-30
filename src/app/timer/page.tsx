@@ -828,7 +828,12 @@ export default function TimerPage() {
 
   const saveAdjust = async () => {
     if (!session) return;
-    const bounds = boundsFromClockTimes(session.startedAt, adjustStart, adjustEnd);
+    const bounds = boundsFromClockTimes(
+      session.startedAt,
+      adjustStart,
+      adjustEnd,
+      session.frozenAt ?? Date.now()
+    );
     if (!bounds) {
       notify({
         title: "Check Started and Ended",

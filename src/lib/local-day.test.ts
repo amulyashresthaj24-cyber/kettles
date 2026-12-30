@@ -6,6 +6,7 @@ import {
   localDayStart,
   localHourOfDay,
   nextLocalDaySameClock,
+  rangeFromDateClocks,
   rollOvernightEnd,
 } from "./local-day";
 
@@ -81,5 +82,21 @@ describe("rollOvernightEnd", () => {
     expect(rolled - startedAt).toBe(
       new Date(2026, 2, 9, 1, 0).getTime() - startedAt
     );
+  });
+});
+
+describe("rangeFromDateClocks", () => {
+  it("rolls an earlier end clock onto the next day when both dates match", () => {
+    expect(rangeFromDateClocks("2026-12-15", "23:00", "2026-12-15", "01:00")).toEqual({
+      startedAt: new Date(2026, 11, 15, 23, 0).getTime(),
+      endedAt: new Date(2026, 11, 16, 1, 0).getTime(),
+    });
+  });
+
+  it("keeps a later end date when the end clock is after the start clock", () => {
+    expect(rangeFromDateClocks("2026-12-15", "09:00", "2026-12-16", "10:30")).toEqual({
+      startedAt: new Date(2026, 11, 15, 9, 0).getTime(),
+      endedAt: new Date(2026, 11, 16, 10, 30).getTime(),
+    });
   });
 });

@@ -20,6 +20,11 @@ describe("durationBetweenClockTimes", () => {
     expect(durationBetweenClockTimes(day, "23:00", "01:00")).toBe(2 * 60 * 60);
   });
 
+  it("keeps a later end day when the end clock is after the start clock", () => {
+    const nextDay = new Date(2026, 11, 16, 10, 30, 0).getTime();
+    expect(durationBetweenClockTimes(day, "09:00", "10:30", nextDay)).toBe(25.5 * 60 * 60);
+  });
+
   it("keeps an overnight span on the wall clock across a daylight-saving change", () => {
     const spring = new Date(2026, 2, 8, 12, 0, 0).getTime();
     const fall = new Date(2026, 10, 1, 12, 0, 0).getTime();
@@ -59,6 +64,18 @@ describe("workedSecondsBetweenClockTimes", () => {
       )
     ).toBe(90 * 60);
   });
+
+  it("keeps a session that ended the next morning after the start clock", () => {
+    const startedAt = new Date(2026, 11, 15, 9, 0, 0).getTime();
+    const frozenAt = new Date(2026, 11, 16, 10, 30, 0).getTime();
+    expect(
+      workedSecondsBetweenClockTimes(
+        { startedAt, durationSeconds: 4 * 60 * 60, frozenAt },
+        "09:00",
+        "10:30"
+      )
+    ).toBe(4 * 60 * 60);
+  });
 });
 
 describe("boundsFromClockTimes", () => {
@@ -75,6 +92,14 @@ describe("boundsFromClockTimes", () => {
     expect(boundsFromClockTimes(day, "23:00", "01:00")).toEqual({
       startedAt: new Date(2026, 11, 15, 23, 0, 0).getTime(),
       endedAt: new Date(2026, 11, 16, 1, 0, 0).getTime(),
+    });
+  });
+
+  it("keeps the original end day when the session already crossed midnight", () => {
+    const endDay = new Date(2026, 11, 16, 10, 30, 0).getTime();
+    expect(boundsFromClockTimes(day, "09:00", "10:30", endDay)).toEqual({
+      startedAt: new Date(2026, 11, 15, 9, 0, 0).getTime(),
+      endedAt: new Date(2026, 11, 16, 10, 30, 0).getTime(),
     });
   });
 

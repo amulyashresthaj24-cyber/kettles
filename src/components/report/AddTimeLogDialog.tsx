@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ProjectOptionLabel } from "@/components/ProjectMark";
 import { useNotification } from "@/components/ui/notification";
-import { rollOvernightEnd } from "@/lib/local-day";
+import { localDateInputValue, rangeFromDateClocks } from "@/lib/local-day";
 import { projectIdForNewTimeLog } from "@/lib/projects-list";
 import { useApp } from "@/lib/store-supabase";
 import type { TimeLogRow } from "@/lib/report/data";
@@ -31,8 +31,7 @@ function pad2(n: number) {
 }
 
 function todayDateInput() {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return localDateInputValue(Date.now());
 }
 
 function nowTimeInput() {
@@ -46,8 +45,7 @@ function minutesAgoTimeInput(mins: number) {
 }
 
 function dateInputFromTs(ts: number) {
-  const d = new Date(ts);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return localDateInputValue(ts);
 }
 
 function timeInputFromTs(ts: number) {
@@ -55,21 +53,12 @@ function timeInputFromTs(ts: number) {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** Combine local date (YYYY-MM-DD) + time (HH:mm) → epoch ms. */
-function combineLocal(dateStr: string, timeStr: string): number {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const [hh, mm] = timeStr.split(":").map(Number);
-  return new Date(y, (m ?? 1) - 1, d ?? 1, hh ?? 0, mm ?? 0, 0, 0).getTime();
-}
-
 /**
- * Build start/end from a single date field. If end time is earlier than start
- * (overnight), roll the end into the next calendar day.
+ * Build start/end from the date fields. The same date still rolls an earlier
+ * end clock onto the next day. A later end date keeps a multi-day session.
  */
-export function resolveEntryRange(dateStr: string, from: string, to: string) {
-  const startedAt = combineLocal(dateStr, from);
-  const endedAt = rollOvernightEnd(startedAt, combineLocal(dateStr, to));
-  return { startedAt, endedAt };
+export function resolveEntryRange(dateStr: string, from: string, to: string, endDateStr = dateStr) {
+  return rangeFromDateClocks(dateStr, from, endDateStr, to);
 }
 
 export function AddTimeLogDialog({
@@ -97,6 +86,7 @@ export function AddTimeLogDialog({
   const [taskId, setTaskId] = useState("");
   const [taskTitle, setTaskTitle] = useState("");
   const [date, setDate] = useState(todayDateInput);
+  const [endDate, setEndDate] = useState(todayDateInput);
   const [from, setFrom] = useState(() => minutesAgoTimeInput(60));
   const [to, setTo] = useState(nowTimeInput);
   const [description, setDescription] = useState("");
@@ -143,6 +133,7 @@ export function AddTimeLogDialog({
       const rawTitle = hasTask ? linkedTask!.title : editing.taskTitle;
       setTaskTitle(rawTitle && rawTitle !== "Unknown task" ? rawTitle : "");
       setDate(dateInputFromTs(editing.startedAt));
+      setEndDate(dateInputFromTs(editing.endedAt));
       setFrom(timeInputFromTs(editing.startedAt));
       setTo(timeInputFromTs(editing.endedAt));
       setDescription(editing.description || "");
@@ -157,6 +148,7 @@ export function AddTimeLogDialog({
     setTaskId("");
     setTaskTitle("");
     setDate(range ? dateInputFromTs(range.start) : todayDateInput());
+    setEndDate(range ? dateInputFromTs(range.end) : todayDateInput());
     setFrom(range ? timeInputFromTs(range.start) : minutesAgoTimeInput(60));
     setTo(range ? timeInputFromTs(range.end) : nowTimeInput());
     setDescription("");
@@ -200,7 +192,7 @@ export function AddTimeLogDialog({
     }
   };
 
-  const { startedAt, endedAt } = resolveEntryRange(date, from, to);
+  const { startedAt, endedAt } = resolveEntryRange(date, from, to, endDate);
   const clocksUnchanged =
     !!editing &&
     Math.floor(startedAt / 60_000) === Math.floor(editing.startedAt / 60_000) &&
@@ -354,9 +346,12 @@ export function AddTimeLogDialog({
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Date">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Start date">
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+          <Field label="End date">
+            <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
           </Field>
           <Field label="From">
             <Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} />
