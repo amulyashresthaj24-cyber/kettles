@@ -6,6 +6,7 @@
 
 - The companion extension notifies about a missing timer once per local day, even when the workday crosses UTC midnight.
 - Tags chosen in the companion extension stay on the hours after the draft is given a task.
+- A shared report keeps hours whose companion tags never landed on the task.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.

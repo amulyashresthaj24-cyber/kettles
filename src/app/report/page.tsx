@@ -235,8 +235,14 @@ export default function ReportPage() {
   }, [appSpans, data.rows, liveSessionId]);
 
   const tagOptions = useMemo(
-    () => Array.from(new Set(tasks.flatMap((t) => t.tags ?? []))).sort(),
-    [tasks]
+    () =>
+      Array.from(
+        new Set([
+          ...tasks.flatMap((t) => t.tags ?? []),
+          ...sessions.flatMap((session) => session.selectedTags ?? []),
+        ])
+      ).sort(),
+    [tasks, sessions]
   );
 
   const totals = data.totals;
