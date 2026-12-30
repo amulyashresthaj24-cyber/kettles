@@ -57,6 +57,13 @@ export function getMonthRange(offset: number, from: Date = new Date()): DateRang
   return { start, end, label, key: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}` };
 }
 
+/** Week and month offsets from a report URL. A bad cursor stays on the current period. */
+export function parseReportCursor(raw: string | null, fallback = 0): number {
+  if (raw == null || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  return Number.isInteger(value) ? value : fallback;
+}
+
 export function getYearRange(year: number): DateRange {
   const start = new Date(year, 0, 1);
   const end = new Date(year, 11, 31, 23, 59, 59, 999);

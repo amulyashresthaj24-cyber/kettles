@@ -38,7 +38,8 @@ import { useNotification } from "@/components/ui/notification";
 import { AuthGuard } from "@/components/AuthGuard";
 import { KettleLoader } from "@/components/KettleLoader";
 import { getSupabaseClient } from "@/lib/supabase";
-import { isDesktop, clearAppUsage, getAppVersion } from "@/lib/desktop";
+import { isDesktop, clearAppUsage, getAppVersion, invoke } from "@/lib/desktop";
+import { describeFailedShortcuts } from "@/lib/shortcuts";
 import { announceDesktopUpdate, checkForDesktopUpdate } from "@/lib/updater";
 import { ALARM_SOUNDS, GOOGLE_CALENDAR_ENABLED } from "@/lib/constants";
 import type { Client, Project } from "@/lib/types";
@@ -107,6 +108,7 @@ function SettingsContent() {
   const [query, setQuery] = useState("");
   const [desktopAvailable, setDesktopAvailable] = useState(false);
   const [desktopKnown, setDesktopKnown] = useState(false);
+  const [failedShortcuts, setFailedShortcuts] = useState<string[]>([]);
 
   const screen: SettingsScreen =
     requested === "pet" && desktopKnown && !desktopAvailable ? "root" : requested;
@@ -179,6 +181,11 @@ function SettingsContent() {
     void getAppVersion().then((version) => {
       if (version) setAppVersion(version);
     });
+    if (isDesktop()) {
+      void invoke<string[]>("get_failed_shortcuts").then((failed) => {
+        if (failed) setFailedShortcuts(failed);
+      });
+    }
     return () => observer.disconnect();
   }, []);
 
@@ -888,6 +895,11 @@ function SettingsContent() {
                     {desktopAvailable ? (
                       <SettingsGroup footer="Deletes the local record of which apps were focused on this PC. Billed time stays.">
                         <ActionRow tone="danger" label="Clear local history" onClick={() => setClearAppUsageOpen(true)} />
+                      </SettingsGroup>
+                    ) : null}
+                    {describeFailedShortcuts(failedShortcuts) ? (
+                      <SettingsGroup footer="Another app already owns that combination, so Kettles cannot use it system-wide.">
+                        <ValueRow label="Unavailable shortcuts" value={failedShortcuts.join(", ")} />
                       </SettingsGroup>
                     ) : null}
                     <SettingsGroup

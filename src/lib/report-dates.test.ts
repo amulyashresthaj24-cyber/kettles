@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eachDayOf, getMonthRange, getWeekRange, getYearRange, rangeDayCount } from "./report-dates";
+import { eachDayOf, getMonthRange, getWeekRange, getYearRange, parseReportCursor, rangeDayCount } from "./report-dates";
 
 describe("getWeekRange", () => {
   it("starts Monday when the reference day is Sunday", () => {
@@ -25,6 +25,16 @@ describe("getMonthRange", () => {
     expect(range.end.getDate()).toBe(31);
     expect(range.key).toBe("2026-12");
     expect(range.label).toBe("This month");
+  });
+});
+
+describe("parseReportCursor", () => {
+  it("keeps a whole-number offset and ignores a broken cursor", () => {
+    expect(parseReportCursor("-2")).toBe(-2);
+    expect(parseReportCursor("0")).toBe(0);
+    expect(parseReportCursor("foo")).toBe(0);
+    expect(parseReportCursor("1.5")).toBe(0);
+    expect(parseReportCursor(null)).toBe(0);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { allNavItems } from "./nav-items";
-import { GO_TO_KEYS, SHORTCUTS, goToHref } from "./shortcuts";
+import { GO_TO_KEYS, SHORTCUTS, describeFailedShortcuts, goToHref } from "./shortcuts";
 
 describe("go-to shortcuts", () => {
   it("gives every nav destination its own key", () => {
@@ -14,5 +14,15 @@ describe("go-to shortcuts", () => {
   it("lists no combination twice in one scope", () => {
     const seen = SHORTCUTS.map((s) => `${s.scope}:${s.keys.join("+")}`);
     expect(new Set(seen).size).toBe(seen.length);
+  });
+
+  it("names a global shortcut another app already owns", () => {
+    expect(describeFailedShortcuts([])).toBeNull();
+    expect(describeFailedShortcuts(["Alt+Shift+Space"])).toBe(
+      "Alt+Shift+Space is already used by another app."
+    );
+    expect(describeFailedShortcuts(["Alt+Shift+Space", "Alt+Shift+T"])).toBe(
+      "Alt+Shift+Space and Alt+Shift+T are already used by another app."
+    );
   });
 });

@@ -23,7 +23,7 @@ import { useNotification } from "@/components/ui/notification";
 import { cn } from "@/lib/utils";
 import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
-import { getMonthRange, getWeekRange, getYearRange, rangeDayCount } from "@/lib/report-dates";
+import { getMonthRange, getWeekRange, getYearRange, parseReportCursor, rangeDayCount } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
 import { buildReportData, buildTimeLog, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
@@ -117,7 +117,7 @@ export default function ReportPage() {
     if (!window.location.search) return;
     const params = new URLSearchParams(window.location.search);
     const mode = params.get("mode");
-    const cursor = Number(params.get("cursor") ?? "0");
+    const cursor = parseReportCursor(params.get("cursor"));
     const tab = params.get("tab");
     setFilters((f) => ({
       ...f,

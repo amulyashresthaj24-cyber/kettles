@@ -23,6 +23,7 @@ import { getSyncEngine } from "@/lib/sync-engine";
 import { elapsedSecondsFor, idleGapSeconds } from "@/lib/session-timeline";
 import { needsDraftClassify } from "@/lib/store/model";
 import { trayTimerAction, trayTimerState } from "@/lib/tray-timer";
+import { describeFailedShortcuts } from "@/lib/shortcuts";
 import { breakIntervalSeconds, shouldFireBreakReminder } from "@/lib/break-reminder";
 import { projectIdForQuickTask } from "@/lib/projects-list";
 import {
@@ -1275,6 +1276,34 @@ export function DesktopShell() {
     const intervalId = window.setInterval(syncPetStatus, 1000);
     return () => window.clearInterval(intervalId);
   }, [activeSession, completionAlarmSessionId, agentRuns]);
+
+  // A global shortcut the OS refused used to fail only in the desktop log.
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    const announced = new Set<string>();
+    const show = (failed: string[] | null) => {
+      const names = (failed ?? []).filter((name) => name && !announced.has(name));
+      const description = describeFailedShortcuts(names);
+      if (cancelled || !description) return;
+      for (const name of names) announced.add(name);
+      notify({
+        title: "A system shortcut could not be registered",
+        description,
+        tone: "warning",
+      });
+    };
+    void invoke<string[]>("get_failed_shortcuts").then(show);
+    void listen<string[]>("shortcut-registration-failed", show).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [notify]);
 
   // Pending break-end/snooze nudges survive session re-renders; clear on unmount.
   useEffect(() => () => {

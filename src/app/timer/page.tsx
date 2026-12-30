@@ -266,8 +266,20 @@ export default function TimerPage() {
   }, [taskId, tasks]);
 
   useEffect(() => {
-    if (!session || typeof window === "undefined" || processedFinishParam.current) return;
-    if (window.location.search.includes("finish=1") && session.state !== "finishing") {
+    if (typeof window === "undefined" || processedFinishParam.current) return;
+    if (!window.location.search.includes("finish=1")) return;
+    if (!session) {
+      // A leftover finish=1 used to sit in the URL and finish the next timer
+      // started on this page. Wait for the workspace so a rehydrating clock
+      // still opens review.
+      if (!initialLoadComplete) return;
+      processedFinishParam.current = true;
+      const url = new URL(window.location.href);
+      url.searchParams.delete("finish");
+      window.history.replaceState({}, "", url.pathname + url.search);
+      return;
+    }
+    if (session.state !== "finishing") {
       // Idle recovery owns the timer until the gap is answered. Keep finish=1
       // so resolving the gap still opens the review the user asked for.
       if (session.pendingIdleRecovery?.status === "pending") return;
@@ -280,7 +292,7 @@ export default function TimerPage() {
         window.history.replaceState({}, "", url.pathname + url.search);
       });
     }
-  }, [finishSession, session]);
+  }, [finishSession, session, initialLoadComplete]);
 
   // This page no longer re-renders every second: the live clock lives in
   // FocusRing and LiveDuration. `elapsed` here is as of the last render, which
