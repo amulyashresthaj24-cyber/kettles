@@ -1956,6 +1956,23 @@ describe("draft expiry and AI tracking", () => {
     expect(useApp.getState().sessions.map((s) => s.id)).toEqual(["fresh-draft"]);
   });
 
+  it("does not review a draft that has already expired", async () => {
+    const draft = bankedDraft(REMOTE_ID, Date.now() - 8 * DAY);
+    useApp.setState({ sessions: [draft], activeSessionId: null, error: null });
+    expect(await useApp.getState().reviewDraftSession(draft.id)).toBe(false);
+    expect(useApp.getState().sessions[0]?.state).toBe("draft");
+    expect(useApp.getState().error).toContain("expired");
+  });
+
+  it("prunes an expired draft when sessions reload", async () => {
+    const draft = bankedDraft(REMOTE_ID, Date.now() - 8 * DAY);
+    useApp.setState({ sessions: [draft], activeSessionId: null });
+    remoteSessions = [draft];
+    await useApp.getState().loadSessions();
+    await settleWrites("sessions");
+    expect(useApp.getState().sessions.map((session) => session.id)).toEqual([]);
+  });
+
   it("does not record AI work when tracking is off", async () => {
     useApp.setState({
       preferences: { ...DEFAULT_PREFERENCES, agentTrackingEnabled: false },

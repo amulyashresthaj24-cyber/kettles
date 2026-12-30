@@ -274,6 +274,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
               pendingIdleRecoverySessionId: pendingIdleId(recovered.sessions),
             });
             await persistFrozenSessions(reconciled.sessions, recovered.sessions);
+            void get().pruneExpiredDrafts();
           } catch (error) {
             console.error('Failed to load sessions:', error);
           }

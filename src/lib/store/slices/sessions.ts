@@ -1055,6 +1055,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return false;
     if (normalizeSession(session).state !== "draft") return false;
+    if (isExpiredDraft(session, Date.now())) {
+      set({ error: "That draft has expired." });
+      return false;
+    }
     await adoptRemoteOpenTimers(get, set);
     // Opening a draft while another timer is open used to leave that timer
     // running in the background, still counting, with no clock on screen.

@@ -20,6 +20,7 @@ import {
   CalendarBlank as CalendarIcon,
 } from "@/components/ui/icon";
 import { isClosingSession, useApp } from "@/lib/store-supabase";
+import { isExpiredDraft } from "@/lib/draft-sessions";
 import { normalizeSession } from "@/lib/store/model";
 import { accountDisplayName, formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
@@ -223,7 +224,7 @@ export default function Dashboard() {
         if (session.endedAt >= todayStart && session.endedAt < todayEnd) today.push(session);
         if (session.endedAt >= weekStart && session.endedAt < weekEnd) week.push(session);
       }
-      if (normalizeSession(session).state === "draft") {
+      if (normalizeSession(session).state === "draft" && !isExpiredDraft(session, Date.now())) {
         const at = sessionReferenceTime(session);
         if (at >= todayStart && at < todayEnd) drafts.push(session);
       }

@@ -47,6 +47,7 @@ import { localDayBounds } from "@/lib/local-day";
 import { durationBetweenClockTimes, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
+import { isExpiredDraft } from "@/lib/draft-sessions";
 import { isOpenTimer, normalizeSession } from "@/lib/store/model";
 import { canLogClassifiedTimer, classifiedTimerTaskTitle } from "@/lib/timer-finish";
 import { SessionBrowserSites } from "@/components/SessionBrowserSites";
@@ -347,7 +348,7 @@ export default function TimerPage() {
   }, [session, isFinishing, isDraft]);
   const noteCount = session?.notes?.length ?? 0;
   const draftSessions = useMemo(
-    () => sessions.filter((item) => normalizeSession(item).state === "draft"),
+    () => sessions.filter((item) => normalizeSession(item).state === "draft" && !isExpiredDraft(item, Date.now())),
     [sessions]
   );
   const openTaskCount = useMemo(
