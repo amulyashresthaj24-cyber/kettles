@@ -59,10 +59,12 @@ export async function updateSession(settings, sessionId, patch) {
 }
 
 export async function loadKettlesSnapshot(settings) {
+  // The popup and the reminder only need the open timer. Asking for every
+  // logged session made each check grow with the account's history.
   const [tasksResult, projectsResult, sessionsResult] = await Promise.all([
     edgeFunction(settings, "tasks"),
     edgeFunction(settings, "projects"),
-    edgeFunction(settings, "sessions")
+    edgeFunction(settings, "sessions?active=true")
   ]);
 
   const tasks = tasksResult.tasks || [];
