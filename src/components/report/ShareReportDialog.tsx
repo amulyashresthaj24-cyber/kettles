@@ -7,6 +7,7 @@ import { CheckCircle, Link, Lock, ShareNetwork, Trash } from "@/components/ui/ic
 import { useNotification } from "@/components/ui/notification";
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
+import { addLocalDaysSameClock } from "@/lib/local-day";
 import { getPublicShareOrigin } from "@/lib/supabase";
 import type { ReportFilterState } from "@/components/report/ReportFilterBar";
 import type { Client, Project } from "@/lib/types";
@@ -35,7 +36,7 @@ interface ShareReportDialogProps {
 function expiryMs(choice: ExpiryChoice): number | null {
   if (choice === "never") return null;
   const days = Number(choice);
-  return Date.now() + days * 86_400_000;
+  return addLocalDaysSameClock(Date.now(), days);
 }
 
 function relativeTime(ms: number | null): string {

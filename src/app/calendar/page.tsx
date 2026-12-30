@@ -510,6 +510,7 @@ export default function CalendarPage() {
           <ListView
             cursor={cursor}
             events={events}
+            eventsByDay={eventsByDay}
             googleEventsForDay={googleEventsForDay}
             onAddTask={(day) => handleOpenAddTask(day)}
             onTaskClick={(id) => setSelectedTaskId(id)}
@@ -1210,6 +1211,7 @@ function DayView({
 function ListView({
   cursor,
   events,
+  eventsByDay,
   googleEventsForDay,
   onAddTask,
   onTaskClick,
@@ -1217,6 +1219,7 @@ function ListView({
 }: {
   cursor: Date;
   events: CalendarEvent[];
+  eventsByDay: Map<string, CalendarEvent[]>;
   googleEventsForDay: (d: Date) => GoogleCalendarEvent[];
   onAddTask: (day: Date) => void;
   onTaskClick: (taskId: string) => void;
@@ -1232,7 +1235,7 @@ function ListView({
   const futureDays = Array.from({ length: 14 }, (_, i) => addDays(windowStart, i));
   const grouped = futureDays.map((day) => ({
     day,
-    events: events.filter((e) => isSameDay(e.date, day)),
+    events: eventsByDay.get(localDayKey(day)) ?? [],
     google: googleEventsForDay(day),
   }));
 

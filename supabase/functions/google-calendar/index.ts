@@ -597,7 +597,9 @@ serve(withCors(async (req) => {
 
           for (const calendarId of calendarIds) {
             let pageToken: string | undefined;
-            for (let page = 0; page < 8; page++) {
+            // A busy calendar can run past eight pages of 250. Keep going until
+            // Google stops, with a ceiling so a bad token cannot loop forever.
+            for (let page = 0; page < 40; page++) {
               const qs = new URLSearchParams({
                 timeMin: new Date(minMs).toISOString(),
                 timeMax: new Date(maxMs).toISOString(),

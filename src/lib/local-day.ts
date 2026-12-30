@@ -20,20 +20,28 @@ export function localDayBounds(ms: number): { start: number; end: number } {
 }
 
 /**
- * Same wall-clock time on the next local calendar day.
+ * Same wall-clock time on a later local calendar day.
  * Adding 24 hours is wrong on a daylight-saving change.
  */
-export function nextLocalDaySameClock(ms: number): number {
+export function addLocalDaysSameClock(ms: number, days: number): number {
   const date = new Date(ms);
   return new Date(
     date.getFullYear(),
     date.getMonth(),
-    date.getDate() + 1,
+    date.getDate() + days,
     date.getHours(),
     date.getMinutes(),
     date.getSeconds(),
     date.getMilliseconds()
   ).getTime();
+}
+
+/**
+ * Same wall-clock time on the next local calendar day.
+ * Adding 24 hours is wrong on a daylight-saving change.
+ */
+export function nextLocalDaySameClock(ms: number): number {
+  return addLocalDaysSameClock(ms, 1);
 }
 
 /** If `endedAt` is before `startedAt`, treat the end as the next local day. */

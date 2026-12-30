@@ -33,6 +33,15 @@
 - Saving a classified timer as a draft keeps it classified, including after the task was deleted, and a reload no longer turns that timer back into an unclassified draft.
 - Dashboard completed tasks are the ones finished today, even when they were due on another day.
 - Retrying a manual time log after the hours failed to save reuses the task already created for that log.
+- Confirming or stopping a paused timer keeps the pause as the end time, including after a long break.
+- A legacy timer confirmed long after a pause still has its end pulled back to the logged duration.
+- Saving a timer as a draft waits until an idle gap is resolved.
+- Discarding a timer during idle recovery clears the idle prompt instead of leaving the rest of the app locked.
+- Finish stays unavailable until an idle gap is resolved, and a Finish link opened during that gap still finishes after the answer.
+- A shared report expires on the same local clock time after the chosen number of days, including across a daylight-saving change.
+- Google Calendar keeps reading events past the first eight pages.
+- Marking a project completed stamps the completion day, so it archives the next day like a finished task.
+- Reloading Game Mode keeps XP and gold from an award that synced, even when a later retry is still waiting.
 
 ## [1.1.13] - 2026-12-23
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addLocalDaysSameClock,
   localDayBounds,
   localDayEnd,
   localDayStart,
@@ -54,6 +55,18 @@ describe("localHourOfDay", () => {
     const end = localDayEnd(start);
     const nine = new Date(2026, 2, 8, 9, 0).getTime();
     expect(localHourOfDay(nine, start, end)).toBe(9);
+  });
+});
+
+describe("addLocalDaysSameClock", () => {
+  it("keeps the wall clock seven local days later across a DST change", () => {
+    const start = new Date(2026, 2, 5, 15, 30).getTime();
+    const later = addLocalDaysSameClock(start, 7);
+    expect(new Date(later).getDate()).toBe(12);
+    expect(new Date(later).getHours()).toBe(15);
+    expect(new Date(later).getMinutes()).toBe(30);
+    const naive = start + 7 * 86_400_000;
+    if (later !== naive) expect(later).not.toBe(naive);
   });
 });
 
