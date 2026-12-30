@@ -25,6 +25,7 @@ import { setAnalog, setStill, useAnalog, useStill } from "@/lib/use-analog";
 import { toLocalDateString } from "@/lib/billed";
 import { accountDisplayName } from "@/lib/format";
 import { useApp } from "@/lib/store-supabase";
+import { preferencesSavedBeforeLocalReset } from "@/lib/local-cache-reset";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -493,7 +494,22 @@ function SettingsContent() {
     }
   };
 
-  const handleResetCache = () => {
+  const handleResetCache = async () => {
+    // The persisted store holds preferences. Wiping it before they reach the
+    // server drops a setting changed in the last moment, and the reload then
+    // restores the older server copy.
+    const saved = await preferencesSavedBeforeLocalReset(
+      () => useApp.getState().flushPreferences(),
+      () => useApp.getState().preferencesDirty
+    );
+    if (!saved) {
+      notify({
+        title: "Could not clear the cache",
+        description: "Could not save settings. Try again.",
+        tone: "warning",
+      });
+      return;
+    }
     // Through the persist API: it also drops a store write still waiting to
     // be flushed, which would otherwise put the cache straight back.
     useApp.persist.clearStorage();
@@ -1016,7 +1032,7 @@ function SettingsContent() {
                     <SettingsGroup footer="Downloads projects, sessions, tasks, clients, and settings as JSON. Keep the file private. It includes billing details.">
                       <ActionRow label="Export backup" onClick={handleExportData} />
                     </SettingsGroup>
-                    <SettingsGroup footer="Clears offline data stored in this browser. Tasks, clients, and projects on the server stay. The workspace reloads and syncs again.">
+                    <SettingsGroup footer="Saves settings first, then clears offline data stored in this browser. Tasks, clients, and projects on the server stay. The workspace reloads and syncs again.">
                       <ActionRow tone="danger" label="Clear local cache" onClick={handleResetCache} />
                     </SettingsGroup>
                   </div>
