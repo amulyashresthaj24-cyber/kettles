@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ProjectOptionLabel } from "@/components/ProjectMark";
 import { useNotification } from "@/components/ui/notification";
-import { localDateInputValue, rangeFromDateClocks } from "@/lib/local-day";
+import { defaultTimeLogAnchor, localDateInputValue, rangeFromDateClocks } from "@/lib/local-day";
 import { projectIdForNewTimeLog } from "@/lib/projects-list";
 import { useApp } from "@/lib/store-supabase";
 import type { TimeLogRow } from "@/lib/report/data";
@@ -22,6 +22,9 @@ interface AddTimeLogDialogProps {
   defaultClientId?: string | null;
   /** Prefill the times of a new log. Keep the object stable while the dialog is open. */
   range?: { start: number; end: number } | null;
+  /** Report period. A new log defaults onto a day inside it. */
+  periodStart?: number | null;
+  periodEnd?: number | null;
   /** When set, dialog edits this log instead of creating. */
   editing?: TimeLogRow | null;
 }
@@ -67,6 +70,8 @@ export function AddTimeLogDialog({
   defaultProjectId,
   defaultClientId,
   range = null,
+  periodStart = null,
+  periodEnd = null,
   editing = null,
 }: AddTimeLogDialogProps) {
   const projects = useApp((s) => s.projects);
@@ -147,15 +152,34 @@ export function AddTimeLogDialog({
     setTaskMode("new");
     setTaskId("");
     setTaskTitle("");
-    setDate(range ? dateInputFromTs(range.start) : todayDateInput());
-    setEndDate(range ? dateInputFromTs(range.end) : todayDateInput());
-    setFrom(range ? timeInputFromTs(range.start) : minutesAgoTimeInput(60));
-    setTo(range ? timeInputFromTs(range.end) : nowTimeInput());
+    if (range) {
+      setDate(dateInputFromTs(range.start));
+      setEndDate(dateInputFromTs(range.end));
+      setFrom(timeInputFromTs(range.start));
+      setTo(timeInputFromTs(range.end));
+    } else if (periodStart != null && periodEnd != null) {
+      const anchor = defaultTimeLogAnchor(periodStart, periodEnd);
+      const day = dateInputFromTs(anchor);
+      setDate(day);
+      setEndDate(day);
+      if (localDateInputValue(anchor) === todayDateInput()) {
+        setFrom(minutesAgoTimeInput(60));
+        setTo(nowTimeInput());
+      } else {
+        setFrom("09:00");
+        setTo("10:00");
+      }
+    } else {
+      setDate(todayDateInput());
+      setEndDate(todayDateInput());
+      setFrom(minutesAgoTimeInput(60));
+      setTo(nowTimeInput());
+    }
     setDescription("");
     setError(null);
     const proj = list.find((p) => p.id === pref);
     setBillable(proj?.billable ?? false);
-  }, [open, defaultProjectId, defaultClientId, projects, editing, tasks, range]);
+  }, [open, defaultProjectId, defaultClientId, projects, editing, tasks, range, periodStart, periodEnd]);
 
   const handleProjectChange = (id: string) => {
     setProjectId(id);

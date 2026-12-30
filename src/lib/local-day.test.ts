@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addLocalDaysSameClock,
+  defaultTimeLogAnchor,
   localDayBounds,
   localDayEnd,
   localDayStart,
@@ -98,5 +99,25 @@ describe("rangeFromDateClocks", () => {
       startedAt: new Date(2026, 11, 15, 9, 0).getTime(),
       endedAt: new Date(2026, 11, 16, 10, 30).getTime(),
     });
+  });
+});
+
+describe("defaultTimeLogAnchor", () => {
+  const start = new Date(2026, 10, 1).getTime();
+  const end = new Date(2026, 10, 30, 23, 59, 59, 999).getTime();
+
+  it("keeps today when today is inside the report period", () => {
+    const now = new Date(2026, 10, 15, 14, 0).getTime();
+    expect(defaultTimeLogAnchor(start, end, now)).toBe(now);
+  });
+
+  it("uses the last day of a past period", () => {
+    const now = new Date(2026, 11, 2, 9, 0).getTime();
+    expect(defaultTimeLogAnchor(start, end, now)).toBe(end);
+  });
+
+  it("uses the first day of a future period", () => {
+    const now = new Date(2026, 9, 20, 9, 0).getTime();
+    expect(defaultTimeLogAnchor(start, end, now)).toBe(start);
   });
 });

@@ -55,6 +55,7 @@
 - Saving a time log or adjusting a finish that ended the next day after the start clock no longer collapses those hours onto the start day.
 - A timesheet row or Excel export names the end day when a session finished on a later day.
 - Timesheet day groups and export dates follow the day a session ended, matching the report day totals.
+- Adding a time log from a past or future report period starts the new entry on a day inside that period.
 - Saving a report time log without changing the description keeps each original note.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.

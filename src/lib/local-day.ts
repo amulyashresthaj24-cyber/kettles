@@ -85,6 +85,17 @@ export function rangeFromDateClocks(
 }
 
 /**
+ * Day a new time log should land on for the report period being viewed.
+ * Today stays today when it falls in the period. A past period uses its last
+ * day, and a future period uses its first day, so the new log appears there.
+ */
+export function defaultTimeLogAnchor(periodStart: number, periodEnd: number, now = Date.now()): number {
+  if (now >= periodStart && now <= periodEnd) return now;
+  if (now > periodEnd) return periodEnd;
+  return periodStart;
+}
+
+/**
  * Clock hour on the local day, 0 at midnight and 24 at the next midnight.
  * Uses the wall clock so a spring-forward morning stays on the hour the user sees.
  */

@@ -890,6 +890,8 @@ export default function ReportPage() {
         }}
         defaultProjectId={filters.projectId}
         defaultClientId={filters.clientId}
+        periodStart={range.start.getTime()}
+        periodEnd={range.end.getTime()}
         editing={editingLog}
       />
     </PageLayout>
