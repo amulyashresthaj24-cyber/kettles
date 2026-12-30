@@ -298,6 +298,12 @@ export default function TimerPage() {
     // Idle recovery owns the timer until the gap is answered. Keep finish=1
     // so resolving the gap still opens the review the user asked for.
     if (session.pendingIdleRecovery?.status === "pending") return;
+    // The Finish button already refuses to close over an unsaved note. A
+    // Finish link used to skip that check and drop the typed text.
+    if (noteInput.trim()) {
+      warnUnsavedNote();
+      return;
+    }
     processedFinishParam.current = true;
     void finishSession().then(() => {
       // A refused finish used to put finish=1 back in play and retry forever.
@@ -543,13 +549,16 @@ export default function TimerPage() {
     return true;
   };
 
+  const warnUnsavedNote = () => {
+    if (!noteInput.trim()) return false;
+    setNoteWarning("You have an unsaved note. Save it or it will be discarded.");
+    if (!focusRailNote()) setShowNotes(true);
+    return true;
+  };
+
   const handleFinish = () => {
     if (session?.pendingIdleRecovery?.status === "pending") return;
-    if (noteInput.trim()) {
-      setNoteWarning("You have an unsaved note. Save it or it will be discarded.");
-      if (!focusRailNote()) setShowNotes(true);
-      return;
-    }
+    if (warnUnsavedNote()) return;
     finishReturnPaused.current = session?.state === "paused";
     finishSession();
   };
@@ -683,6 +692,7 @@ export default function TimerPage() {
     // A deleted task leaves a classified timer with no row. Those hours still
     // have to be loggable; only an unclassified draft needs a task first.
     if (!canLogClassifiedTimer(session, isDraft)) return;
+    if (noteInput.trim() && !(await submitNote())) return;
     await bankAndSummarize({
       seconds,
       task: activeTask,
@@ -706,6 +716,7 @@ export default function TimerPage() {
     celebrate = true,
   }: { completed?: boolean; celebrate?: boolean } = {}) => {
     if (draftConfirming.current) return;
+    if (noteInput.trim() && !(await submitNote())) return;
     const errors: string[] = [];
     if (!draftTaskTitle.trim()) errors.push("Add a task name before this counts in your work log.");
     if (draftBillable === null) errors.push("Choose billable or non-billable.");
@@ -976,7 +987,7 @@ export default function TimerPage() {
                 <div className="flex flex-wrap gap-sm">
                   <Button size="sm" variant="secondary" className="border-border" onClick={() => setIdleVisible(false)}>Yes, keep tracking</Button>
                   <Button size="sm" variant="secondary" className="border-border" onClick={openAdjust}>I stopped earlier</Button>
-                  <Button size="sm" variant="ghost" onClick={() => { void saveSessionAsDraft().then((saved) => { if (saved) setSavedDraft(true); }); }}>Save as draft</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { if (warnUnsavedNote()) return; void saveSessionAsDraft().then((saved) => { if (saved) setSavedDraft(true); }); }}>Save as draft</Button>
                 </div>
               </Panel>
             )}
@@ -1131,6 +1142,7 @@ export default function TimerPage() {
                 : handleKnownLog({ completed: false, celebrate: true })
             }
             onSaveDraft={async () => {
+              if (warnUnsavedNote()) return;
               if (await saveSessionAsDraft()) setSavedDraft(true);
             }}
             onDiscard={handleDiscardActive}

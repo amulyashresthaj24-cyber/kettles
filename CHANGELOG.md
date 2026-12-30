@@ -17,6 +17,8 @@
 - A later Finish link on the same timer page still opens review.
 - Going back from a paused timer's review stays paused, including after a reload.
 - The name saved in onboarding shows in Settings, the sidebar, the dashboard, and invoice drafts.
+- Reloading onboarding keeps the name saved on the first step instead of writing the old sign-in name back.
+- A Finish link, draft save, or log no longer drops a note that was typed and not saved.
 - Creating or updating a share link returns 400 for invalid JSON instead of 500.
 - Opening the desktop app sends an unfinished account to onboarding instead of the dashboard.
 - Reviewing an agent draft from the pet opens the timer so the hours can be named.

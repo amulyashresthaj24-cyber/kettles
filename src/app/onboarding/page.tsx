@@ -7,6 +7,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
 import { getSyncEngine } from "@/lib/sync-engine";
 import { getSupabaseClient } from "@/lib/supabase";
+import { onboardingDisplayName } from "@/lib/post-auth";
 import {
   CaretRight,
   CaretLeft,
@@ -111,6 +112,14 @@ export default function OnboardingPage() {
       }
     }
     setProfileChecked(true);
+    setData((current) => ({
+      ...current,
+      fullName: onboardingDisplayName(
+        current.fullName,
+        profile?.fullName,
+        user.user_metadata?.name
+      ),
+    }));
   };
 
   // Check if onboarding is already completed
