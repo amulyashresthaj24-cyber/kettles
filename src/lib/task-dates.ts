@@ -18,6 +18,11 @@ export function normalizeDueDay(value: unknown): string | null {
   return toLocalDateString(new Date(ms));
 }
 
+/** Due dates are calendar days. Noon is only a placement anchor, not a clock time. */
+export function taskHasDueDay(task: Pick<Task, "dateRange">): boolean {
+  return normalizeDueDay(task.dateRange) != null;
+}
+
 export function taskDateTimestamp(task: Task): number {
   const day = normalizeDueDay(task.dateRange);
   if (day) {
