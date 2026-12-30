@@ -257,7 +257,7 @@ function timesheetSheet(rows: EnrichedSession[], timeZone?: string): SheetSpec {
     rows: [
       ["Date", "From", "To", "Hours", "Task", "Description"],
       ...logs.map((l) => [
-        formatExportDate(l.startedAt, timeZone),
+        formatExportDate(l.endedAt, timeZone),
         fmtTime24(l.startedAt, timeZone),
         fmtExportEnd(l.startedAt, l.endedAt, timeZone, fmtTime24),
         hours(l.seconds),
@@ -276,7 +276,7 @@ function sessionsSheet(rows: EnrichedSession[], timeZone?: string): SheetSpec {
     rows: [
       ["Date", "Start", "End", "Task", "Project", "Client", "Tags", "Duration", "Hours (decimal)", "Billable", "Billed", "Earnings (USD)"],
       ...logs.map((l) => [
-        formatExportDate(l.startedAt, timeZone),
+        formatExportDate(l.endedAt, timeZone),
         fmtTime12(l.startedAt, timeZone),
         fmtExportEnd(l.startedAt, l.endedAt, timeZone, fmtTime12),
         l.taskTitle,

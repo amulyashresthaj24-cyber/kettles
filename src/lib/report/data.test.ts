@@ -381,6 +381,33 @@ describe("report helpers", () => {
     expect(day?.seconds).toBe(2 * HOUR);
   });
 
+  it("sorts the time log by the day the session ended", () => {
+    const rows = selectSessions(
+      {
+        sessions: [
+          session({
+            id: "morning",
+            startedAt: atLocal(2026, 9, 10, 9),
+            endedAt: atLocal(2026, 9, 10, 11),
+            durationSeconds: 2 * HOUR,
+          }),
+          session({
+            id: "overnight",
+            startedAt: atLocal(2026, 9, 9, 22),
+            endedAt: atLocal(2026, 9, 10, 12),
+            durationSeconds: 14 * HOUR,
+          }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    expect(buildTimeLog(rows, "date_asc").map((row) => row.id)).toEqual(["morning", "overnight"]);
+    expect(buildTimeLog(rows, "date_desc").map((row) => row.id)).toEqual(["overnight", "morning"]);
+  });
+
   it("sorts the time log by duration", () => {
     const rows = selectSessions(
       {

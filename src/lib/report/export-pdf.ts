@@ -204,7 +204,7 @@ function sessionsTable(
     headStyles: { ...TABLE_STYLES.headStyles, fontSize: 8 },
     head: [["Date", "Task", "Project", "Duration", "Billable", "Billed", "Earnings"]],
     body: logs.map((l) => [
-      new Date(l.startedAt).toLocaleDateString("en-US", {
+      new Date(l.endedAt).toLocaleDateString("en-US", {
         month: "short",
         day: "numeric",
         year: "numeric",

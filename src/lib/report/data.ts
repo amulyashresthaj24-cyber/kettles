@@ -740,9 +740,11 @@ export function buildTimeLog(rows: EnrichedSession[], sort: TimeLogSort): TimeLo
       .join("; "),
   }));
 
-  if (sort === "date_asc") return logs.sort((a, b) => a.startedAt - b.startedAt);
+  // Date order follows endedAt so a session that crossed midnight stays with
+  // the day the report already counts those hours on.
+  if (sort === "date_asc") return logs.sort((a, b) => a.endedAt - b.endedAt || a.startedAt - b.startedAt);
   if (sort === "dur_desc") return logs.sort((a, b) => b.seconds - a.seconds);
-  return logs.sort((a, b) => b.startedAt - a.startedAt);
+  return logs.sort((a, b) => b.endedAt - a.endedAt || b.startedAt - a.startedAt);
 }
 
 // ─── One-call bundle ─────────────────────────────────────────────────────────

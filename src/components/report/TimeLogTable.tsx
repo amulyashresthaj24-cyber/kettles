@@ -50,7 +50,7 @@ export function TimeLogTable({
   const daySeconds = new Map<string, number>();
   if (groupByDay) {
     for (const log of logs) {
-      const key = calendarDayKey(log.startedAt, timeZone);
+      const key = calendarDayKey(log.endedAt, timeZone);
       daySeconds.set(key, (daySeconds.get(key) ?? 0) + log.seconds);
     }
   }
@@ -61,7 +61,7 @@ export function TimeLogTable({
     <>
     <div className="flex flex-col md:hidden">
       {logs.map((log) => {
-        const dayKey = calendarDayKey(log.startedAt, timeZone);
+        const dayKey = calendarDayKey(log.endedAt, timeZone);
         const showDayHeader = groupByDay && dayKey !== lastDay;
         lastDay = dayKey;
         return (
@@ -71,7 +71,7 @@ export function TimeLogTable({
                 className="flex items-center justify-between px-4 py-2"
                 style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--canvas)" }}
               >
-                <span className="text-[12px] font-semibold text-text-secondary">{fmtDate(log.startedAt, timeZone)}</span>
+                <span className="text-[12px] font-semibold text-text-secondary">{fmtDate(log.endedAt, timeZone)}</span>
                 <span className="text-[12px] tabular-nums text-text-muted">{formatDuration(daySeconds.get(dayKey) ?? 0)}</span>
               </div>
             )}
@@ -133,7 +133,7 @@ export function TimeLogTable({
       </div>
 
       {logs.map((log) => {
-        const dayKey = calendarDayKey(log.startedAt, timeZone);
+        const dayKey = calendarDayKey(log.endedAt, timeZone);
         const showDayHeader = groupByDay && dayKey !== lastDay;
         lastDay = dayKey;
         return (
@@ -144,7 +144,7 @@ export function TimeLogTable({
                 style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--canvas)" }}
               >
                 <span className="text-[12px] font-semibold text-text-secondary">
-                  {fmtDate(log.startedAt, timeZone)}
+                  {fmtDate(log.endedAt, timeZone)}
                 </span>
                 <span className="text-[12px] tabular-nums text-text-muted">
                   {formatDuration(daySeconds.get(dayKey) ?? 0)}
