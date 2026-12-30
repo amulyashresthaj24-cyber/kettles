@@ -258,7 +258,10 @@ export function resolveSessionId(id: string): string {
 }
 
 /** Persist a session patch in the session lane, under the server id if one is known. */
-type SessionWritePatch = Omit<Partial<Session>, "endedAt"> & { endedAt?: number | null };
+type SessionWritePatch = Omit<Partial<Session>, "endedAt" | "frozenAt"> & {
+  endedAt?: number | null;
+  frozenAt?: number | null;
+};
 
 export async function persistSessionPatch(id: string, patch: SessionWritePatch) {
   const stamped = { ...patch, updatedAt: patch.updatedAt ?? Date.now() };

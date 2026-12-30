@@ -79,6 +79,8 @@ vi.mock("./sync-engine", () => ({
       new Set(queued.filter((q) => q.entity === entity && q.action === "delete").map((q) => q.entityId)),
     getStatus: () => ({ pending: 0, deadLetters: 0, syncing: false }),
     subscribe: () => () => {},
+    subscribeIdRemaps: () => () => {},
+    subscribeSyncSuccess: () => () => {},
     flush: async () => {},
   }),
 }));
@@ -2278,6 +2280,7 @@ describe("paused timers keep the pause as their end", () => {
 
     expect(stopped?.durationSeconds).toBe(30 * 60);
     expect(stopped?.endedAt).toBe(frozenAt);
+    expect(stopped?.frozenAt).toBeUndefined();
   });
 });
 
@@ -2287,7 +2290,7 @@ describe("idle recovery stays in charge of discard and drafts", () => {
     await settleWrites("sessions");
     await useApp.getState().pauseSessionForIdle(300);
 
-    await useApp.getState().saveSessionAsDraft();
+    expect(await useApp.getState().saveSessionAsDraft()).toBe(false);
 
     expect(active().state).toBe("paused");
     expect(active().pendingIdleRecovery?.status).toBe("pending");

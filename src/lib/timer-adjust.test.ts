@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { durationBetweenClockTimes, timeOnDay } from "./timer-adjust";
+import { durationBetweenClockTimes, timeOnDay, workedSecondsBetweenClockTimes } from "./timer-adjust";
 
 describe("durationBetweenClockTimes", () => {
   const day = new Date(2026, 11, 15, 18, 0, 0).getTime();
@@ -24,5 +24,31 @@ describe("durationBetweenClockTimes", () => {
   it("anchors the clock to the session start day, not today", () => {
     const startDay = new Date(2026, 11, 14, 22, 0, 0).getTime();
     expect(timeOnDay(startDay, "22:15")).toBe(new Date(2026, 11, 14, 22, 15, 0).getTime());
+  });
+});
+
+describe("workedSecondsBetweenClockTimes", () => {
+  it("subtracts the paused gap from the adjusted wall clock", () => {
+    const startedAt = new Date(2026, 11, 15, 9, 0, 0).getTime();
+    const frozenAt = new Date(2026, 11, 15, 9, 40, 0).getTime();
+    // 20 minutes of work inside a 40-minute wall span.
+    expect(
+      workedSecondsBetweenClockTimes(
+        { startedAt, durationSeconds: 20 * 60, frozenAt },
+        "09:00",
+        "09:40"
+      )
+    ).toBe(20 * 60);
+  });
+
+  it("keeps the wall clock when the timer never paused", () => {
+    const startedAt = new Date(2026, 11, 15, 9, 0, 0).getTime();
+    expect(
+      workedSecondsBetweenClockTimes(
+        { startedAt, durationSeconds: 90 * 60, frozenAt: startedAt + 90 * 60 * 1000 },
+        "09:00",
+        "10:30"
+      )
+    ).toBe(90 * 60);
   });
 });

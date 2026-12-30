@@ -19,3 +19,18 @@ export function durationBetweenClockTimes(dayMs: number, start: string, end: str
   const endedAt = rollOvernightEnd(startedAt, timeOnDay(dayMs, end));
   return Math.max(0, Math.round((endedAt - startedAt) / 1000));
 }
+
+/**
+ * Worked seconds inside an adjusted clock span.
+ * A paused timer's wall clock includes the break; the logged duration does not.
+ */
+export function workedSecondsBetweenClockTimes(
+  session: { startedAt: number; durationSeconds: number; frozenAt?: number | null },
+  start: string,
+  end: string
+): number {
+  const wall = durationBetweenClockTimes(session.startedAt, start, end);
+  const closedAt = session.frozenAt ?? session.startedAt + session.durationSeconds * 1000;
+  const paused = Math.max(0, Math.round((closedAt - session.startedAt) / 1000) - session.durationSeconds);
+  return Math.max(0, wall - paused);
+}

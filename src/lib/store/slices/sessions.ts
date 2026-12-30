@@ -613,19 +613,19 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     // Prefer freeze/pause time. Legacy rows confirmed long after a pause still
     // get their end pulled back; version 2 rows keep the pause itself.
     const endedAt = closedEndedAt(normalized, durationSeconds);
-    const patch: Partial<Session> = {
-      state: "confirmed",
+    const patch = {
+      state: "confirmed" as const,
       paused: true,
       endedAt,
       durationSeconds,
       isDraft: false,
-      frozenAt: undefined,
+      frozenAt: null,
       updatedAt: Date.now(),
-      unacked: true,
+      unacked: true as const,
     };
 
     // Banked on screen at once; the write follows in the session lane.
-    const updated: Session = { ...normalized, ...patch };
+    const updated: Session = { ...normalized, ...patch, frozenAt: undefined };
     set({
       sessions: get().sessions.map((s) => (s.id === id ? updated : s)),
       activeSessionId: null,
@@ -665,6 +665,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         paused: true,
         isDraft: false,
         notes: normalized.notes,
+        frozenAt: undefined,
       });
       delete banked.unacked;
       const targetId = resolveSessionId(id);
@@ -695,11 +696,11 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
   saveSessionAsDraft: async () => {
     const id = get().activeSessionId;
-    if (!id) return;
+    if (!id) return false;
     const session = get().sessions.find((s) => s.id === id);
-    if (!session) return;
+    if (!session) return false;
     const normalized = normalizeSession(session);
-    if (idleBlocksTimer(normalized)) return;
+    if (idleBlocksTimer(normalized)) return false;
     const patch: Partial<Session> = {
       state: "draft",
       // A timer that already has a task, or that stayed classified after the
@@ -710,7 +711,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       frozenAt: normalized.frozenAt ?? Date.now(),
       updatedAt: Date.now(),
     };
-    await applySessionPatch(id, patch, "Failed to save session as draft", set, get, {
+    return applySessionPatch(id, patch, "Failed to save session as draft", set, get, {
       clearActive: true,
     });
   },
@@ -827,20 +828,21 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (idleBlocksTimer(normalized)) return null;
     const final = elapsedFor(normalized);
 
-    const patch: Partial<Session> = {
+    const patch = {
       durationSeconds: final,
       endedAt: closedEndedAt(normalized, final),
       paused: true,
-      state: "confirmed",
+      state: "confirmed" as const,
       isDraft: false,
+      frozenAt: null,
       updatedAt: Date.now(),
-      unacked: true,
+      unacked: true as const,
     };
 
     // Local-only and offline rows still have to be closed locally, or the row
     // stays "running" with no endedAt and gets re-adopted as active on reload.
     // Closed on screen now; the write follows in the session lane.
-    const updated = normalizeSession({ ...normalized, ...patch });
+    const updated = normalizeSession({ ...normalized, ...patch, frozenAt: undefined });
     set({
       sessions: get().sessions.map((s) => (s.id === id ? updated : s)),
       activeSessionId: null,
@@ -868,7 +870,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         }
         return updated;
       }
-      const stopped = normalizeSession({ ...remote });
+      const stopped = normalizeSession({ ...remote, frozenAt: undefined });
       delete stopped.unacked;
       const targetId = resolveSessionId(id);
       set({

@@ -44,7 +44,7 @@ import { SessionAiNotes } from "@/components/SessionAiNotes";
 import type { Project, Session, Task } from "@/lib/types";
 import { describeSessionSites } from "@/lib/browser-activity";
 import { localDayBounds } from "@/lib/local-day";
-import { durationBetweenClockTimes } from "@/lib/timer-adjust";
+import { durationBetweenClockTimes, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
 import { SessionBrowserSites } from "@/components/SessionBrowserSites";
@@ -675,7 +675,9 @@ export default function TimerPage() {
   };
 
   const saveAdjust = async () => {
-    const computed = durationBetweenClockTimes(session?.startedAt ?? Date.now(), adjustStart, adjustEnd);
+    const computed = session
+      ? workedSecondsBetweenClockTimes(session, adjustStart, adjustEnd)
+      : durationBetweenClockTimes(Date.now(), adjustStart, adjustEnd);
     await handleKnownLog({ seconds: Number(adjustDuration) > 0 ? Number(adjustDuration) * 60 : computed, celebrate: false });
     setAdjustEditing(false);
   };
@@ -724,8 +726,8 @@ export default function TimerPage() {
   const adjustForm = (
     <div className={panelClass({ padding: "lg", className: "flex w-full flex-col gap-lg border-border" })}>
       <div className="grid grid-cols-2 gap-md sm:grid-cols-3">
-        <LabelInput label="Started" type="time" value={adjustStart} onChange={(v) => { setAdjustStart(v); setAdjustDuration(String(Math.round(durationBetweenClockTimes(session?.startedAt ?? Date.now(), v, adjustEnd) / 60))); }} />
-        <LabelInput label="Ended" type="time" value={adjustEnd} onChange={(v) => { setAdjustEnd(v); setAdjustDuration(String(Math.round(durationBetweenClockTimes(session?.startedAt ?? Date.now(), adjustStart, v) / 60))); }} />
+        <LabelInput label="Started" type="time" value={adjustStart} onChange={(v) => { setAdjustStart(v); setAdjustDuration(String(Math.round((session ? workedSecondsBetweenClockTimes(session, v, adjustEnd) : durationBetweenClockTimes(Date.now(), v, adjustEnd)) / 60))); }} />
+        <LabelInput label="Ended" type="time" value={adjustEnd} onChange={(v) => { setAdjustEnd(v); setAdjustDuration(String(Math.round((session ? workedSecondsBetweenClockTimes(session, adjustStart, v) : durationBetweenClockTimes(Date.now(), adjustStart, v)) / 60))); }} />
         <LabelInput label="Minutes" type="number" value={adjustDuration} onChange={setAdjustDuration} />
       </div>
       <div className="flex justify-end gap-sm">
@@ -881,7 +883,7 @@ export default function TimerPage() {
                 <div className="flex flex-wrap gap-sm">
                   <Button size="sm" variant="secondary" className="border-border" onClick={() => setIdleVisible(false)}>Yes, keep tracking</Button>
                   <Button size="sm" variant="secondary" className="border-border" onClick={openAdjust}>I stopped earlier</Button>
-                  <Button size="sm" variant="ghost" onClick={() => { saveSessionAsDraft(); setSavedDraft(true); }}>Save as draft</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { void saveSessionAsDraft().then((saved) => { if (saved) setSavedDraft(true); }); }}>Save as draft</Button>
                 </div>
               </Panel>
             )}
@@ -1036,8 +1038,7 @@ export default function TimerPage() {
                 : handleKnownLog({ completed: false, celebrate: true })
             }
             onSaveDraft={async () => {
-              await saveSessionAsDraft();
-              setSavedDraft(true);
+              if (await saveSessionAsDraft()) setSavedDraft(true);
             }}
             onDiscard={handleDiscardActive}
             onContinue={() => { void handleBackToTimer(); }}
