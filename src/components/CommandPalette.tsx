@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/icon";
 import type { MenuEntry, MenuPage } from "@/components/ui/menu";
 import { rankBySearch } from "@/lib/command-search";
+import { indexById } from "@/lib/collections";
 import { NAV_FOOTER_ITEMS, navGroups } from "@/lib/nav-items";
 import { GO_TO_KEYS } from "@/lib/shortcuts";
 import { useApp } from "@/lib/store-supabase";
@@ -191,6 +192,7 @@ function Palette({
     );
 
     const live = tasks.filter((t) => !t.archived && !t.deletedAt);
+    const projectById = indexById(projects);
     const openFirst = [...live].sort(
       (a, b) =>
         Number(a.status === "done") - Number(b.status === "done") ||
@@ -202,7 +204,7 @@ function Palette({
         group: "Tasks",
         label: task.title || "Untitled task",
         icon: <StatusIcon status={task.status} size={15} />,
-        detail: projects.find((p) => p.id === task.projectId)?.name,
+        detail: task.projectId ? projectById.get(task.projectId)?.name : undefined,
         onSelect: () => useTaskUi.getState().openDetail(task.id),
       });
     }

@@ -28,6 +28,8 @@ import {
   reopenEndedTimers,
   clearRunningFrozenAt,
   repairClassifiedTimers,
+  reconcileOpenTimers,
+  isOpenTimer,
   isClassifiedSession,
   needsDraftClassify,
   isRemoteId,
@@ -442,5 +444,26 @@ describe("reconcileSessionTasks", () => {
   it("honours a pending create for a remote id", () => {
     const tasks = reconcileSessionTasks([], [session({ taskId: DELETED_TASK })], () => true);
     expect(tasks).toHaveLength(1);
+  });
+});
+
+describe("reconcileOpenTimers", () => {
+  it("keeps the preferred open timer and pauses the other running one", () => {
+    const older = session({ id: "older", startedAt: NOW - 60_000, state: "running", paused: false });
+    const newer = session({ id: "newer", startedAt: NOW, state: "running", paused: false });
+    const result = reconcileOpenTimers([older, newer], "older", NOW);
+    expect(result.activeSessionId).toBe("older");
+    expect(result.sessions.find((row) => row.id === "newer")).toMatchObject({
+      state: "paused",
+      paused: true,
+      frozenAt: NOW,
+    });
+    expect(isOpenTimer(result.sessions.find((row) => row.id === "older")!)).toBe(true);
+  });
+
+  it("picks the newest start when this device has no preferred timer", () => {
+    const older = session({ id: "older", startedAt: NOW - 60_000, state: "paused", paused: true });
+    const newer = session({ id: "newer", startedAt: NOW, state: "running", paused: false });
+    expect(reconcileOpenTimers([older, newer], null, NOW).activeSessionId).toBe("newer");
   });
 });

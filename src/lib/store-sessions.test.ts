@@ -404,6 +404,28 @@ describe("session timeline", () => {
 // ─── Offline ─────────────────────────────────────────────────────────────────
 
 describe("offline session lifecycle", () => {
+  it("refuses a second timer when another open session is already in the ledger", async () => {
+    useApp.setState({
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: false,
+          startedAt: Date.now() - 30_000,
+          durationSeconds: 30,
+          paused: true,
+          state: "paused",
+          notes: [],
+        },
+      ],
+      activeSessionId: null,
+    });
+
+    await expect(useApp.getState().startSession(TASK_ID)).resolves.toBeNull();
+    expect(useApp.getState().sessions).toHaveLength(1);
+  });
+
   it("starts a running timer while offline and queues the create", async () => {
     online = false;
     const session = await useApp.getState().startSession(TASK_ID);

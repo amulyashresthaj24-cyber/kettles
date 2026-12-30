@@ -125,8 +125,15 @@ export function weekDays(sessions: Session[], weekStart: number): WeekDay[] {
   const days = starts.slice(0, 7).map((start) => ({ start, billable: 0, internal: 0 }));
   for (const session of sessions) {
     if (!session.endedAt || (session.state ?? "confirmed") !== "confirmed") continue;
-    const day = days.find((_, i) => session.endedAt! >= starts[i] && session.endedAt! < starts[i + 1]);
-    if (day) day[session.billable ? "billable" : "internal"] += elapsedSecondsFor(session, session.endedAt);
+    const endedAt = session.endedAt;
+    let index = -1;
+    for (let i = 0; i < 7; i++) {
+      if (endedAt >= starts[i] && endedAt < starts[i + 1]) {
+        index = i;
+        break;
+      }
+    }
+    if (index >= 0) days[index][session.billable ? "billable" : "internal"] += elapsedSecondsFor(session, endedAt);
   }
   return days;
 }

@@ -114,6 +114,7 @@ export function useTaskActions() {
 
       /** A timer already running is shown, never replaced. */
       startTimer: async (id: string) => {
+        if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
         const { activeSessionId, startSession } = useApp.getState();
         const task = find([id])[0];
         if (!task) return;

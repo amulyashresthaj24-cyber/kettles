@@ -488,6 +488,14 @@ export default function CalendarPage() {
             </a>
           </p>
         )}
+        {GOOGLE_CALENDAR_ENABLED && googleCalendarError === "failed" && (
+          <p className="text-[12px] shrink-0 pt-2" style={{ color: "var(--text-muted)" }}>
+            Couldn&apos;t refresh Google Calendar.{" "}
+            <a href="/settings" className="underline underline-offset-2 hover:opacity-80" style={{ color: "var(--accent)" }}>
+              Open settings
+            </a>
+          </p>
+        )}
         {view === "week" && (
           <WeekView
             cursor={cursor}

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Play, Pause, ArrowUpRight, CheckCircle } from "@/components/ui/icon";
+import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
 import { formatHMS } from "@/lib/format";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
@@ -11,19 +12,21 @@ import { ProjectMark } from "./ProjectMark";
 
 export function ActiveSessionBanner() {
   const router = useRouter();
-  const activeSessionId = useApp((s) => s.activeSessionId);
-  const session = useApp((s) =>
-    activeSessionId ? s.sessions.find((x) => x.id === activeSessionId) : undefined
+  const { session, task, project, pause, resume, idlePending } = useApp(
+    useShallow((s) => {
+      const session = s.activeSessionId
+        ? s.sessions.find((x) => x.id === s.activeSessionId)
+        : undefined;
+      return {
+        session,
+        task: session ? s.tasks.find((t) => t.id === session.taskId) : undefined,
+        project: session ? s.projects.find((p) => p.id === session.projectId) : undefined,
+        pause: s.pauseSession,
+        resume: s.resumeSession,
+        idlePending: !!s.pendingIdleRecoverySessionId,
+      };
+    })
   );
-  const task = useApp((s) =>
-    session ? s.tasks.find((t) => t.id === session.taskId) : undefined
-  );
-  const project = useApp((s) =>
-    session ? s.projects.find((p) => p.id === session.projectId) : undefined
-  );
-  const pause = useApp((s) => s.pauseSession);
-  const resume = useApp((s) => s.resumeSession);
-  const idlePending = useApp((s) => !!s.pendingIdleRecoverySessionId);
 
   const now = useNow(1000, session?.state === "running");
 

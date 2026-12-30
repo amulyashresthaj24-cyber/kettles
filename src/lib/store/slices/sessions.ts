@@ -7,7 +7,7 @@ import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdl
 import { parseBilledThrough, shouldAdvanceBilledThrough } from "../../billed";
 import { TIMELINE_VERSION, durationAtIdleStart, hasTruthfulTimeline, idleStartedAt } from "../../session-timeline";
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
-import { elapsedFor, isClassifiedSession, isRemoteId, normalizeSession } from "../model";
+import { elapsedFor, isClassifiedSession, isOpenTimer, isRemoteId, normalizeSession } from "../model";
 import type { GetState, SetState, State } from "../types";
 import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
 import { getSyncEngine } from "../../sync-engine";
@@ -168,7 +168,7 @@ async function deleteSessionRecord(
 
 export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice => ({
   startSession: async (taskId, billable, estimateMinutes) => {
-    if (get().activeSessionId) return null;
+    if (get().activeSessionId || get().sessions.some(isOpenTimer)) return null;
     const task = get().tasks.find((t) => t.id === taskId);
     if (!task) return null;
     
@@ -218,14 +218,20 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     // Auto-update task status to doing if it was todo. Its failure is reported
     // by setTaskStatus and must not undo a timer that is already running.
     if (task.status === "todo") {
-      await get().setTaskStatus(taskId, "doing").catch(() => undefined);
+      try {
+        await get().setTaskStatus(taskId, "doing");
+      } catch {
+        // A refused status write rolls the task back to todo while the timer
+        // keeps running. One retry covers a transient refusal; the timer stays.
+        await get().setTaskStatus(taskId, "doing").catch(() => undefined);
+      }
     }
 
     return get().sessions.find((s) => s.id === resolveSessionId(local.id)) ?? local;
   },
 
   startDraftSession: async (projectId = "", billable = false, estimateMinutes) => {
-    if (get().activeSessionId) return null;
+    if (get().activeSessionId || get().sessions.some(isOpenTimer)) return null;
     const session: Session = {
       id: uid(),
       taskId: "",

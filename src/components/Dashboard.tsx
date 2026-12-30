@@ -97,7 +97,8 @@ export default function Dashboard() {
   const [appSpans, setAppSpans] = useState<AppUsageSpan[]>([]);
 
   const handleFocusTask = async (task: Task) => {
-    if (activeSessionId) {
+    if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
+    if (useApp.getState().activeSessionId) {
       router.push("/timer");
       return;
     }
@@ -206,20 +207,22 @@ export default function Dashboard() {
     };
   }, [desktopAvailable, todayStart, todayEnd]);
 
-  const todaySessions = useMemo(
-    () => sessions.filter((s) => s.endedAt && (s.state ?? "confirmed") === "confirmed" && s.endedAt >= todayStart && s.endedAt < todayEnd),
-    [sessions, todayStart, todayEnd]
-  );
-
-  const todayDraftSessions = useMemo(
-    () => sessions.filter((s) => s.state === "draft" && sessionReferenceTime(s) >= todayStart && sessionReferenceTime(s) < todayEnd),
-    [sessions, todayStart, todayEnd]
-  );
-
-  const weekSessions = useMemo(
-    () => sessions.filter((s) => s.endedAt && (s.state ?? "confirmed") === "confirmed" && s.endedAt >= weekStart && s.endedAt < weekEnd),
-    [sessions, weekStart, weekEnd]
-  );
+  const { todaySessions, todayDraftSessions, weekSessions } = useMemo(() => {
+    const today: typeof sessions = [];
+    const drafts: typeof sessions = [];
+    const week: typeof sessions = [];
+    for (const session of sessions) {
+      if (session.endedAt && (session.state ?? "confirmed") === "confirmed") {
+        if (session.endedAt >= todayStart && session.endedAt < todayEnd) today.push(session);
+        if (session.endedAt >= weekStart && session.endedAt < weekEnd) week.push(session);
+      }
+      if (session.state === "draft") {
+        const at = sessionReferenceTime(session);
+        if (at >= todayStart && at < todayEnd) drafts.push(session);
+      }
+    }
+    return { todaySessions: today, todayDraftSessions: drafts, weekSessions: week };
+  }, [sessions, todayStart, todayEnd, weekStart, weekEnd]);
 
   const todayTracked = useMemo(
     () => todaySessions.reduce((a, s) => a + s.durationSeconds, 0),

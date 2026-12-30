@@ -138,6 +138,7 @@ function SettingsContent() {
 
   const user = useApp((s) => s.user);
   const setUser = useApp((s) => s.setUser);
+  const saveProfile = useApp((s) => s.saveProfile);
   const preferences = useApp((s) => s.preferences);
   const setPreferences = useApp((s) => s.setPreferences);
   const clients = useApp((s) => s.clients);
@@ -225,6 +226,9 @@ function SettingsContent() {
     }
     setProfileLoading(true);
     try {
+      // Profile first: Game Mode reads fullName, and a failed profile write
+      // must leave the form dirty so Save stays available.
+      await saveProfile({ fullName: displayName.trim() });
       const supabase = getSupabaseClient();
       const { error } = await supabase.auth.updateUser({
         data: { name: displayName.trim() },

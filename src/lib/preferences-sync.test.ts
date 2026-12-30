@@ -327,6 +327,16 @@ describe("preference-sync (Wave 1.2)", () => {
       expect(payload.preferencesUpdatedAt).toBe(5_000);
     });
 
+    it("leaves profileLoaded false when the read fails", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      profileGet.mockRejectedValue(new Error("network down"));
+
+      await expect(useApp.getState().loadProfile()).resolves.toBeNull();
+      expect(useApp.getState().profileLoaded).toBe(false);
+      expect(useApp.getState().profile).toBeNull();
+      errSpy.mockRestore();
+    });
+
     it("does not overwrite local when timestamps are equal", async () => {
       resetPreferenceState({
         preferences: {

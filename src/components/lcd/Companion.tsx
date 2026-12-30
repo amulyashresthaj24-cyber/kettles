@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { CheckCircle, Pause, Play } from "@/components/ui/icon";
 import { formatHMS } from "@/lib/format";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
+import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
 import { resolvePetMascot, setCatTucked, useCatTucked } from "@/lib/use-analog";
 import { useNow } from "@/lib/use-now";
@@ -18,8 +19,15 @@ import { Cat, Digits } from "./parts";
 export function Companion() {
   const pathname = usePathname();
   const clockOnPage = pathname === "/timer" || pathname === "/dashboard";
-  const session = useApp((s) => (s.activeSessionId ? s.sessions.find((x) => x.id === s.activeSessionId) : undefined));
-  const title = useApp((s) => (session ? s.tasks.find((t) => t.id === session.taskId)?.title : undefined));
+  const { session, title } = useApp(
+    useShallow((s) => {
+      const session = s.activeSessionId ? s.sessions.find((x) => x.id === s.activeSessionId) : undefined;
+      return {
+        session,
+        title: session ? s.tasks.find((t) => t.id === session.taskId)?.title : undefined,
+      };
+    })
+  );
   const sessionLabel = session?.isDraft || session?.state === "draft" ? "Draft session" : (title ?? "Untitled task");
   const hasCat = useApp((s) => resolvePetMascot(true, s.preferences) === "cat");
   const pause = useApp((s) => s.pauseSession);

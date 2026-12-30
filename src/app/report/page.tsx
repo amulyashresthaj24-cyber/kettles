@@ -25,7 +25,7 @@ import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
 import { getMonthRange, getWeekRange, getYearRange, rangeDayCount } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
-import { buildReportData, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
+import { buildReportData, buildTimeLog, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
 import type { ReportFilterState } from "@/components/report/ReportFilterBar";
 import { ReportFilterBar } from "@/components/report/ReportFilterBar";
@@ -170,9 +170,13 @@ export default function ReportPage() {
     [range, filters.projectId, filters.clientId, filters.tag, filters.billable, filters.billed]
   );
 
+  const reportCore = useMemo(
+    () => buildReportData(source, reportFilters),
+    [source, reportFilters]
+  );
   const data = useMemo(
-    () => buildReportData(source, reportFilters, timeLogSort),
-    [source, reportFilters, timeLogSort]
+    () => ({ ...reportCore, timeLog: buildTimeLog(reportCore.rows, timeLogSort) }),
+    [reportCore, timeLogSort]
   );
 
   const olderUnbilled = useMemo(

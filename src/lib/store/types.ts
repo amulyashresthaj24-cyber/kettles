@@ -213,7 +213,7 @@ export interface State {
   loadGoogleEvents: (startMs: number, endMs: number) => Promise<void>;
   /** Returns the OAuth URL; the caller performs the redirect. */
   connectGoogleCalendar: () => Promise<string>;
-  completeGoogleCalendarConnect: (code: string, state: string) => Promise<void>;
+  completeGoogleCalendarConnect: (code: string, state: string) => Promise<boolean>;
   setGoogleCalendars: (ids: string[]) => Promise<void>;
   disconnectGoogleCalendar: () => Promise<void>;
 

@@ -3,7 +3,7 @@
 import { api } from "../../supabase";
 import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
-import { clearRunningFrozenAt, freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
+import { clearRunningFrozenAt, freezeStaleRunning, isRemoteId, normalizeSession, reconcileOpenTimers, reconcileSessionTasks, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
 import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, orphanStartCollides, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
@@ -238,21 +238,23 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       const repaired = repairClassifiedTimers(
         clearRunningFrozenAt(reopenEndedTimers(repairStaleResumedAt(merged)))
       );
-      const mergedSessions = freezeStaleRunning(repaired);
-      set({ sessions: mergedSessions, ...sessionSyncMarks(remote) });
+      const frozenSessions = freezeStaleRunning(repaired);
+      const reconciled = reconcileOpenTimers(frozenSessions, get().activeSessionId);
+      set({ sessions: reconciled.sessions, ...sessionSyncMarks(remote) });
       await persistReopenedTimers(merged, repaired);
       await persistClearedFrozenAt(merged, repaired);
       await persistClassifiedTimers(merged, repaired);
-      await persistFrozenSessions(repaired, mergedSessions);
+      await persistFrozenSessions(repaired, reconciled.sessions);
       await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
       await replayUnackedSessions(get);
 
-      // Check for active session (not ended)
-      const activeSession = get().sessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state));
+      const recovered = reconcileOpenTimers(get().sessions, reconciled.activeSessionId);
       set({
-        activeSessionId: activeSession?.id ?? null,
-        pendingIdleRecoverySessionId: pendingIdleId(get().sessions),
+        sessions: recovered.sessions,
+        activeSessionId: recovered.activeSessionId,
+        pendingIdleRecoverySessionId: pendingIdleId(recovered.sessions),
       });
+      await persistFrozenSessions(reconciled.sessions, recovered.sessions);
     } catch (error) {
       console.error('Failed to load sessions:', error);
     }
@@ -297,7 +299,9 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       const repairedSessions = repairClassifiedTimers(
         clearRunningFrozenAt(reopenEndedTimers(repairStaleResumedAt(mergedSessions)))
       );
-      const sessions = freezeStaleRunning(repairedSessions);
+      const frozenSessions = freezeStaleRunning(repairedSessions);
+      const reconciled = reconcileOpenTimers(frozenSessions, get().activeSessionId);
+      const sessions = reconciled.sessions;
 
       const tasks = reconcileSessionTasks(
         withTaskDisplayFallbacks(mergeRemoteRows("tasks", tasksResult.tasks || [], get().tasks)),
@@ -320,7 +324,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         projects: remoteProjectsFiltered,
         tasks,
         sessions,
-        activeSessionId: sessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state))?.id ?? null,
+        activeSessionId: reconciled.activeSessionId,
         pendingIdleRecoverySessionId: pendingIdleId(sessions),
         initialLoadComplete: true,
         initialLoadError: null,
@@ -332,11 +336,13 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       await persistFrozenSessions(repairedSessions, sessions);
       await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
       await replayUnackedSessions(get);
-      const recoveredActive = get().sessions.find((s: Session) => !s.endedAt && ["running", "paused", "finishing"].includes(normalizeSession(s).state));
+      const recovered = reconcileOpenTimers(get().sessions, get().activeSessionId);
       set({
-        activeSessionId: recoveredActive?.id ?? null,
-        pendingIdleRecoverySessionId: pendingIdleId(get().sessions),
+        sessions: recovered.sessions,
+        activeSessionId: recovered.activeSessionId,
+        pendingIdleRecoverySessionId: pendingIdleId(recovered.sessions),
       });
+      await persistFrozenSessions(sessions, recovered.sessions);
 
       // Housekeeping. It used to hold the loading state open while it wrote
       // every archived row, one request each.

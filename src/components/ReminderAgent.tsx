@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useApp } from "@/lib/store-supabase";
 import { isDesktop } from "@/lib/desktop";
 import { petSignal } from "@/lib/pet";
+import { remindersDueBetween } from "@/lib/reminders";
 import { useNotification } from "@/components/ui/notification";
 
 /**
@@ -18,49 +19,52 @@ import { useNotification } from "@/components/ui/notification";
  */
 export function ReminderAgent() {
   const { notify } = useNotification();
-  const lastFiredMinuteRef = useRef<string>("");
+  const lastCheckedAtRef = useRef<number>(Date.now());
 
   useEffect(() => {
+    const fire = (text: string) => {
+      if (isDesktop()) {
+        petSignal({
+          event: "hover",
+          quote: text,
+          quoteKind: "reminder",
+          notify: { title: "Reminder", body: text },
+        });
+      } else {
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          new Notification("Reminder", { body: text });
+        }
+        notify({ title: "Reminder", description: text, tone: "info" });
+      }
+    };
+
     const check = () => {
+      const now = Date.now();
+      const from = lastCheckedAtRef.current;
+      lastCheckedAtRef.current = now;
+
       const prefs = useApp.getState().preferences;
       if (!prefs?.petCustomRemindersEnabled) return;
       const reminders = prefs.petCustomReminders;
       if (!reminders || reminders.length === 0) return;
 
-      const nowDate = new Date();
-      const currentMinute = `${String(nowDate.getHours()).padStart(2, "0")}:${String(nowDate.getMinutes()).padStart(2, "0")}`;
-      if (currentMinute === lastFiredMinuteRef.current) return;
-
-      const today = nowDate.getDay();
-      const due = reminders.filter(
-        (r) =>
-          r.active &&
-          r.time === currentMinute &&
-          (!r.days || r.days.length === 0 || r.days.includes(today))
-      );
-      if (due.length === 0) return;
-      lastFiredMinuteRef.current = currentMinute;
-
-      for (const rem of due) {
-        if (isDesktop()) {
-          petSignal({
-            event: "hover",
-            quote: rem.text,
-            quoteKind: "reminder",
-            notify: { title: "Reminder", body: rem.text },
-          });
-        } else {
-          if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-            new Notification("Reminder", { body: rem.text });
-          }
-          notify({ title: "Reminder", description: rem.text, tone: "info" });
-        }
+      for (const rem of remindersDueBetween(reminders, from, now)) {
+        fire(rem.text);
       }
     };
 
     check();
     const intervalId = window.setInterval(check, 5000);
-    return () => window.clearInterval(intervalId);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", check);
+    };
   }, [notify]);
 
   return null;

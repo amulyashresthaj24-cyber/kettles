@@ -53,7 +53,11 @@ export default function GoogleCalendarCallbackPage() {
 
     void (async () => {
       try {
-        await completeConnect(code, state);
+        const connected = await completeConnect(code, state);
+        if (!connected) {
+          setError("Could not finish connecting Google Calendar. Try again from Settings.");
+          return;
+        }
         // replace(), not push(): the authorization code is in this URL and
         // should not sit in history where a back-navigation replays it.
         router.replace("/settings?googleCalendar=connected");

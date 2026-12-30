@@ -20,7 +20,7 @@ import { createDeferredStorage } from "./persist-storage";
 import { getSyncEngine } from "./sync-engine";
 import { onConnectionChange } from "./desktop";
 import { DEFAULT_PREFERENCES } from "./store/defaults";
-import { freezeStaleRunning, normalizeSession, remapStoreIds, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt } from "./store/model";
+import { freezeStaleRunning, normalizeSession, reconcileOpenTimers, remapStoreIds, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt } from "./store/model";
 import type { PersistedState, State } from "./store/types";
 import { createCalendarSlice } from "./store/slices/calendar";
 import { createCharacterSlice } from "./store/slices/character";
@@ -117,11 +117,9 @@ persist((set, get) => ({
   onRehydrateStorage: () => (state) => {
     if (!state) return;
     const sessions = freezeStaleRunning(repairClassifiedTimers(reopenEndedTimers(repairStaleResumedAt(state.sessions))));
-    state.sessions = sessions;
-    const active = sessions.find((s) => s.id === state.activeSessionId);
-    if (!active || normalizeSession(active).state === "confirmed") {
-      state.activeSessionId = null;
-    }
+    const reconciled = reconcileOpenTimers(sessions, state.activeSessionId);
+    state.sessions = reconciled.sessions;
+    state.activeSessionId = reconciled.activeSessionId;
     // Derived rather than persisted: an unresolved gap must survive a restart.
     state.pendingIdleRecoverySessionId =
       sessions.find((s) => s.pendingIdleRecovery?.status === "pending")?.id ?? null;

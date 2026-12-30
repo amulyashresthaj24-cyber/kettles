@@ -109,6 +109,53 @@ export function repairClassifiedTimers(sessions: Session[]): Session[] {
   });
 }
 
+/** A timer that is still on the clock: running, paused, or waiting for review. */
+export function isOpenTimer(session: Session): boolean {
+  if (session.endedAt) return false;
+  const state = normalizeSession(session).state;
+  return state === "running" || state === "paused" || state === "finishing";
+}
+
+/**
+ * Keep one open timer. A second device, or a start that raced the first load,
+ * used to leave another running row with no `endedAt`. Prefer the timer this
+ * device already had open; otherwise keep the newest start. Extra running
+ * timers are paused so they stop accruing.
+ */
+export function reconcileOpenTimers(
+  sessions: Session[],
+  preferredId?: string | null,
+  now = Date.now()
+): { sessions: Session[]; activeSessionId: string | null } {
+  const open = sessions.filter(isOpenTimer);
+  if (open.length === 0) return { sessions, activeSessionId: null };
+
+  const preferred = preferredId ? open.find((session) => session.id === preferredId) : undefined;
+  const keep =
+    preferred ??
+    open.slice().sort((a, b) => b.startedAt - a.startedAt || b.id.localeCompare(a.id))[0];
+
+  if (open.length === 1) return { sessions, activeSessionId: keep.id };
+
+  return {
+    activeSessionId: keep.id,
+    sessions: sessions.map((session) => {
+      if (session.id === keep.id || !isOpenTimer(session)) return session;
+      const normalized = normalizeSession(session);
+      if (normalized.state !== "running") {
+        return { ...session, paused: true, state: normalized.state === "finishing" ? "finishing" : "paused" };
+      }
+      return {
+        ...session,
+        state: "paused" as const,
+        paused: true,
+        durationSeconds: elapsedFor(normalized),
+        frozenAt: now,
+      };
+    }),
+  };
+}
+
 export function freezeStaleRunning(sessions: Session[]): Session[] {
   const now = Date.now();
   return sessions.map((s) => {

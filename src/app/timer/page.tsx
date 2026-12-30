@@ -407,13 +407,15 @@ export default function TimerPage() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
+  const projectById = useMemo(() => indexById(projects), [projects]);
+
   const openTasks = useMemo(() => {
     const query = taskQuery.trim().toLowerCase();
     return tasks
       .filter((t) => t.status !== "done" && !t.archived && !t.deletedAt)
       .filter((t) => {
         if (!query) return true;
-        const projectName = projects.find((p) => p.id === t.projectId)?.name ?? "";
+        const projectName = (t.projectId ? projectById.get(t.projectId)?.name : undefined) ?? "";
         return t.title.toLowerCase().includes(query) || projectName.toLowerCase().includes(query);
       })
       .sort((a, b) => {
@@ -421,7 +423,7 @@ export default function TimerPage() {
         if (doing !== 0) return doing;
         return URGENCY_ORDER[a.urgency] - URGENCY_ORDER[b.urgency];
       });
-  }, [tasks, projects, taskQuery]);
+  }, [tasks, projectById, taskQuery]);
 
   // start*Session resolve to null on failure. Clicking "Start Focus" on a
   // network blip used to do nothing at all, with no explanation.
@@ -434,6 +436,7 @@ export default function TimerPage() {
 
   const handleStartDraft = async () => {
     audioReady.current = true;
+    if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
     const est = Number(estimateMin) > 0 ? Number(estimateMin) : undefined;
     if (!(await startDraftSession(projectId, billable, est))) warnStartFailed();
   };
@@ -455,6 +458,7 @@ export default function TimerPage() {
   };
 
   const handleQuickStart = async (t: Task) => {
+    if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
     const alreadySelected = taskId === t.id;
     handleSelectTask(t);
     audioReady.current = true;

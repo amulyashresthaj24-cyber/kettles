@@ -82,6 +82,15 @@
 - The owner's share list pages past the first 1,000 links.
 - Finished tasks no longer sit under Overdue when the task list is grouped by due date.
 - The report project filter hides a project archived by status alone.
+- A failed Google Calendar connect no longer lands on Settings as if the link succeeded.
+- A failed Google Calendar refresh clears the stale overlay and says the refresh failed.
+- Onboarding waits for a successful profile read, so a failed check cannot create a second project and task.
+- Saving a display name in Settings also updates the profile name Game Mode reads.
+- Sign-in sends a first-time account to onboarding, including Google sign-in.
+- Opening onboarding on an account that already has work no longer creates another starter project and task.
+- Starting a timer waits for the workspace load, and a second open timer is paused instead of left running unseen.
+- A reminder whose minute passed while the window was hidden still fires when the window comes back.
+- Starting a timer retries moving a to-do task to doing if the first status write is refused.
 
 ### Changed
 
@@ -90,6 +99,9 @@
 - The calendar groups Google events by day once instead of scanning the overlay for every cell.
 - Budget alerts group sessions by project once instead of scanning every hour for every budgeted project.
 - The report overview is the only tab that scans unbilled hours from before the period.
+- Changing the report time-log sort no longer rebuilds the rest of the report.
+- The dashboard classifies today, drafts, and the week in one pass over sessions.
+- Timer search, the command palette, and drafts look up projects and tasks by id.
 
 ## [1.1.13] - 2026-12-23
 

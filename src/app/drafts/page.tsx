@@ -12,6 +12,7 @@ import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { useApp } from "@/lib/store-supabase";
 import { formatDate, formatDuration } from "@/lib/format";
+import { indexById } from "@/lib/collections";
 import { draftExpiresAt, draftReferenceTime } from "@/lib/draft-sessions";
 import type { Session } from "@/lib/types";
 
@@ -37,6 +38,8 @@ function DraftsContent() {
         .sort((a, b) => draftReferenceTime(b) - draftReferenceTime(a)),
     [sessions]
   );
+  const taskById = useMemo(() => indexById(tasks), [tasks]);
+  const projectById = useMemo(() => indexById(projects), [projects]);
 
   if (!initialLoadComplete) {
     return (
@@ -82,8 +85,8 @@ function DraftsContent() {
             style={{ background: "var(--surface)", border: "1px solid var(--border-subtle)" }}
           >
             {drafts.map((draft, index) => {
-              const task = tasks.find((item) => item.id === draft.taskId);
-              const project = projects.find((item) => item.id === draft.projectId);
+              const task = taskById.get(draft.taskId);
+              const project = projectById.get(draft.projectId);
               const expires = draftExpiresAt(draft);
               return (
                 <div key={draft.id}>
