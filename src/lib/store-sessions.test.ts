@@ -1268,7 +1268,7 @@ describe("reopened drafts stay timers", () => {
     };
     useApp.setState({ sessions: [draft], activeSessionId: null });
 
-    useApp.getState().reviewDraftSession(draft.id);
+    await useApp.getState().reviewDraftSession(draft.id);
     expect(useApp.getState().sessions[0]?.endedAt).toBeUndefined();
 
     await useApp.getState().resumeFromFinishing();
@@ -1304,7 +1304,7 @@ describe("reopened drafts stay timers", () => {
     };
     useApp.setState({ sessions: [...useApp.getState().sessions, draft], error: null });
 
-    expect(useApp.getState().reviewDraftSession(draft.id)).toBe(false);
+    expect(await useApp.getState().reviewDraftSession(draft.id)).toBe(false);
 
     expect(useApp.getState().activeSessionId).toBe(running.id);
     expect(useApp.getState().sessions.find((session) => session.id === running.id)?.state).toBe("running");
@@ -1392,7 +1392,7 @@ describe("reopened drafts stay timers", () => {
     expect(draft?.state).toBe("draft");
     expect(draft?.taskId).toBe(TASK_ID);
 
-    useApp.getState().reviewDraftSession(draft!.id);
+    expect(await useApp.getState().reviewDraftSession(draft!.id)).toBe(true);
     const reviewed = useApp.getState().sessions[0];
     expect(reviewed?.state).toBe("finishing");
     expect(reviewed?.isDraft).toBe(false);
@@ -1416,7 +1416,7 @@ describe("reopened drafts stay timers", () => {
     const draft = useApp.getState().sessions[0];
     expect(draft?.taskId).toBe(TASK_ID);
 
-    useApp.getState().reviewDraftSession(draft!.id);
+    await useApp.getState().reviewDraftSession(draft!.id);
     await settleWrites("sessions");
     await useApp.getState().resumeFromFinishing();
     await settleWrites("sessions");
@@ -1482,10 +1482,33 @@ describe("reopened drafts stay timers", () => {
     expect(draft?.state).toBe("draft");
     expect(draft?.isDraft).toBe(false);
 
-    useApp.getState().reviewDraftSession(draft!.id);
+    await useApp.getState().reviewDraftSession(draft!.id);
     const reviewed = useApp.getState().sessions[0];
     expect(reviewed?.state).toBe("finishing");
     expect(reviewed?.isDraft).toBe(false);
+  });
+
+  it("puts a draft back when the server refuses the review", async () => {
+    const draft: Session = {
+      id: REMOTE_ID,
+      taskId: "",
+      projectId: PROJECT_ID,
+      billable: false,
+      startedAt: Date.now() - 60_000,
+      endedAt: Date.now(),
+      durationSeconds: 60,
+      paused: true,
+      state: "draft",
+      isDraft: true,
+      notes: [],
+    };
+    useApp.setState({ sessions: [draft], activeSessionId: null, error: null });
+    apiRefusesSessionUpdates = true;
+
+    expect(await useApp.getState().reviewDraftSession(draft.id)).toBe(false);
+    expect(useApp.getState().activeSessionId).toBeNull();
+    expect(useApp.getState().sessions[0]?.state).toBe("draft");
+    expect(useApp.getState().error).toContain("refused");
   });
 });
 
@@ -1600,7 +1623,7 @@ describe("refused writes roll back", () => {
     await settleWrites("sessions");
     await useApp.getState().saveSessionAsDraft();
     const draft = useApp.getState().sessions[0];
-    useApp.getState().reviewDraftSession(draft.id);
+    await useApp.getState().reviewDraftSession(draft.id);
     await settleWrites("sessions");
     apiRefusesUpdates = true;
     expect(await useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false)).toBe(false);

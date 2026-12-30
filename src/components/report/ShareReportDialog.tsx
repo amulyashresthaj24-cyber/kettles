@@ -506,8 +506,12 @@ export function ShareReportDialog({
                                 allowExport: !share.options.allowExport,
                               },
                             });
-                          } catch {
-                            /* ignore */
+                          } catch (err) {
+                            notify({
+                              title: "Could not update share",
+                              description: err instanceof Error ? err.message : "",
+                              tone: "error",
+                            });
                           }
                         }}
                       >

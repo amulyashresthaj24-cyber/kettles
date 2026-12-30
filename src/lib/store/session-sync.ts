@@ -46,6 +46,19 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
     const local = localSessionsMap.get(remote.id);
     const pending = pendingUpdates.get(remote.id);
     if (pending) {
+      const pendingIdle =
+        (pending as Partial<Session>).pendingIdleRecovery ?? local?.pendingIdleRecovery;
+      // A queued idle pause can still be waiting when another device has
+      // already resolved that same gap. Overlaying the queued pending row
+      // would reopen a prompt the user already answered.
+      const remoteIdleResolved =
+        pendingIdle?.status === "pending" &&
+        !!remote.pendingIdleRecovery &&
+        remote.pendingIdleRecovery.status !== "pending" &&
+        remote.pendingIdleRecovery.id === pendingIdle.id;
+      if (remoteIdleResolved) {
+        return applyPendingParentDeletes(remote, local);
+      }
       return applyPendingParentDeletes(
         normalizeSession({ ...remote, ...(pending as Partial<Session>) }),
         local

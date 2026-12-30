@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Archive, Clock } from "@/components/ui/icon";
 import { AuthGuard } from "@/components/AuthGuard";
@@ -25,6 +25,7 @@ function DraftsContent() {
   const reviewDraftSession = useApp((s) => s.reviewDraftSession);
   const deleteDraftSession = useApp((s) => s.deleteDraftSession);
   const pruneExpiredDrafts = useApp((s) => s.pruneExpiredDrafts);
+  const reviewing = useRef(false);
 
   useEffect(() => {
     if (initialLoadComplete) void pruneExpiredDrafts();
@@ -49,9 +50,15 @@ function DraftsContent() {
     );
   }
 
-  const review = (draft: Session) => {
-    if (!reviewDraftSession(draft.id)) return;
-    router.push("/timer");
+  const review = async (draft: Session) => {
+    if (reviewing.current) return;
+    reviewing.current = true;
+    try {
+      if (!(await reviewDraftSession(draft.id))) return;
+      router.push("/timer");
+    } finally {
+      reviewing.current = false;
+    }
   };
 
   return (

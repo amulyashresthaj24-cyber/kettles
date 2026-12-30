@@ -773,9 +773,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     });
   },
 
-  reviewDraftSession: (id) => {
+  reviewDraftSession: async (id) => {
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return false;
+    if (normalizeSession(session).state !== "draft") return false;
     // Opening a draft while another timer is open used to leave that timer
     // running in the background, still counting, with no clock on screen.
     if (get().sessions.some((row) => row.id !== id && isOpenTimer(row))) {
@@ -794,12 +795,11 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       endedAt: null,
     };
     set({ activeSessionId: id });
-    void applySessionPatch(id, patch, "Failed to review draft", set, get).then((saved) => {
-      if (!saved && get().activeSessionId === id && wasActive !== id) {
-        set({ activeSessionId: wasActive });
-      }
-    });
-    return true;
+    const saved = await applySessionPatch(id, patch, "Failed to review draft", set, get);
+    if (!saved && get().activeSessionId === id && wasActive !== id) {
+      set({ activeSessionId: wasActive });
+    }
+    return saved;
   },
 
   discardSession: async () => {

@@ -47,6 +47,7 @@ import { localDayBounds } from "@/lib/local-day";
 import { durationBetweenClockTimes, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
+import { isOpenTimer } from "@/lib/store/model";
 import { SessionBrowserSites } from "@/components/SessionBrowserSites";
 import { useNow } from "@/lib/use-now";
 import { indexById } from "@/lib/collections";
@@ -269,12 +270,8 @@ export default function TimerPage() {
       if (session.pendingIdleRecovery?.status === "pending") return;
       processedFinishParam.current = true;
       void finishSession().then(() => {
-        const live = useApp.getState();
-        const current = live.sessions.find((row) => row.id === live.activeSessionId);
-        if (current?.state !== "finishing") {
-          processedFinishParam.current = false;
-          return;
-        }
+        // A refused finish used to put finish=1 back in play and retry forever.
+        // Idle recovery still keeps the flag, because that path returns above.
         const url = new URL(window.location.href);
         url.searchParams.delete("finish");
         window.history.replaceState({}, "", url.pathname + url.search);
@@ -304,7 +301,10 @@ export default function TimerPage() {
     () => sessions.filter((item) => item.state === "draft"),
     [sessions]
   );
-  const openTaskCount = tasks.filter((t) => t.status !== "done" && !t.archived && !t.deletedAt).length;
+  const openTaskCount = useMemo(
+    () => tasks.filter((t) => t.status !== "done" && !t.archived && !t.deletedAt).length,
+    [tasks]
+  );
   // Same rule as the dashboard's "Today Tracked": confirmed entries that ended today.
   const today = dayBoundsFor(Date.now());
   const todaySeconds = useMemo(
@@ -427,12 +427,22 @@ export default function TimerPage() {
 
   // start*Session resolve to null on failure. Clicking "Start Focus" on a
   // network blip used to do nothing at all, with no explanation.
-  const warnStartFailed = () =>
+  const warnStartFailed = () => {
+    const state = useApp.getState();
+    if (state.activeSessionId || state.sessions.some(isOpenTimer)) {
+      notify({
+        title: "A timer is already open",
+        description: "Finish or discard it before starting another.",
+        tone: "error",
+      });
+      return;
+    }
     notify({
       title: "Couldn't start the timer",
       description: "Nothing was recorded. Check your connection and try again.",
       tone: "error",
     });
+  };
 
   const handleStartDraft = async () => {
     audioReady.current = true;
@@ -539,50 +549,6 @@ export default function TimerPage() {
 
     if (!celebrate) {
       router.push("/timer");
-    } else {
-      const state = useApp.getState();
-      const banked = state.sessions.find((item) => item.id === sessionIdAtConfirm && item.state === "confirmed");
-      if (banked) {
-        // The task is marked done only once the entry is accepted, but the
-        // summary already counts it as done.
-        const tasksForLabel = completed
-          ? state.tasks.map((item) => (item.id === task.id ? { ...item, status: "done" as const } : item))
-          : state.tasks;
-        const taskSessions = state.sessions.filter(
-          (item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed"
-        );
-        setLoggedSession({
-          seconds: banked.durationSeconds,
-          taskId: task.id,
-          taskTitle: task.title,
-          projectName: project?.name,
-          clientName: client?.name,
-          totalLoggedSeconds: taskSessions.reduce((total, item) => total + item.durationSeconds, 0),
-          notesCount: notesCountSnapshot,
-          sessionCount: taskSessions.length,
-          projectProgressLabel: projectProgressLabel(task.projectId, tasksForLabel),
-          reflection: buildSessionReflection({
-            logged: banked,
-            sessions: state.sessions,
-            task,
-            project,
-            notesCount: notesCountSnapshot,
-            includeCleanDraftReflection,
-          }),
-          isCompleted: completed,
-        });
-        if (wantSites && session) {
-          const startedAt = session.startedAt;
-          void getAppUsageSummary(startedAt, Date.now()).then((spans) => {
-            if (siteSummaryGen.current !== siteGen) return;
-            const line = describeSessionSites(
-              spans.filter((span) => span.sessionId === sessionIdAtConfirm)
-            )?.line;
-            if (!line) return;
-            setLoggedSession((prev) => (prev && !prev.reflection ? { ...prev, reflection: line } : prev));
-          });
-        }
-      }
     }
 
     const logged = await confirming;
@@ -590,6 +556,48 @@ export default function TimerPage() {
       siteSummaryGen.current += 1;
       setLoggedSession(null);
       return;
+    }
+    if (celebrate) {
+      const state = useApp.getState();
+      // The task is marked done only once the entry is accepted, but the
+      // summary already counts it as done.
+      const tasksForLabel = completed
+        ? state.tasks.map((item) => (item.id === task.id ? { ...item, status: "done" as const } : item))
+        : state.tasks;
+      const taskSessions = state.sessions.filter(
+        (item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed"
+      );
+      setLoggedSession({
+        seconds: logged.durationSeconds,
+        taskId: task.id,
+        taskTitle: task.title,
+        projectName: project?.name,
+        clientName: client?.name,
+        totalLoggedSeconds: taskSessions.reduce((total, item) => total + item.durationSeconds, 0),
+        notesCount: notesCountSnapshot,
+        sessionCount: taskSessions.length,
+        projectProgressLabel: projectProgressLabel(task.projectId, tasksForLabel),
+        reflection: buildSessionReflection({
+          logged,
+          sessions: state.sessions,
+          task,
+          project,
+          notesCount: notesCountSnapshot,
+          includeCleanDraftReflection,
+        }),
+        isCompleted: completed,
+      });
+      if (wantSites && session) {
+        const startedAt = session.startedAt;
+        void getAppUsageSummary(startedAt, Date.now()).then((spans) => {
+          if (siteSummaryGen.current !== siteGen) return;
+          const line = describeSessionSites(
+            spans.filter((span) => span.sessionId === sessionIdAtConfirm)
+          )?.line;
+          if (!line) return;
+          setLoggedSession((prev) => (prev && !prev.reflection ? { ...prev, reflection: line } : prev));
+        });
+      }
     }
     if (completed) {
       // setTaskStatus reports its own failure; the entry is banked either way.

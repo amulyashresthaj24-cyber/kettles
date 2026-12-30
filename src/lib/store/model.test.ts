@@ -312,6 +312,48 @@ describe("mergeSessionLists", () => {
     expect(merged[0].durationSeconds).toBe(42);
   });
 
+  it("lets a resolved idle recovery replace a stale queued pending gap", () => {
+    const remote = session({
+      state: "running",
+      paused: false,
+      updatedAt: NOW + 5_000,
+      pendingIdleRecovery: {
+        id: "idle-1",
+        detectedAt: NOW,
+        idleStartedAt: NOW - 60_000,
+        idleSeconds: 60,
+        status: "trimmed",
+      },
+    });
+    pendingUpdates.set(REMOTE, {
+      state: "paused",
+      paused: true,
+      pendingIdleRecovery: {
+        id: "idle-1",
+        detectedAt: NOW,
+        idleStartedAt: NOW - 60_000,
+        idleSeconds: 60,
+        status: "pending",
+      },
+    });
+    const merged = mergeSessionLists([remote], [
+      session({
+        state: "paused",
+        paused: true,
+        pendingIdleRecovery: {
+          id: "idle-1",
+          detectedAt: NOW,
+          idleStartedAt: NOW - 60_000,
+          idleSeconds: 60,
+          status: "pending",
+        },
+      }),
+    ]);
+    pendingUpdates.clear();
+    expect(merged[0].pendingIdleRecovery?.status).toBe("trimmed");
+    expect(merged[0].state).toBe("running");
+  });
+
   it("keeps sessions that exist only on this device", () => {
     const local = session({ id: "k3j4h5g6f7d8s9a0", startedAt: NOW - 5000, durationSeconds: 7 });
     expect(mergeSessionLists([], [local]).map((s) => s.id)).toEqual([local.id]);

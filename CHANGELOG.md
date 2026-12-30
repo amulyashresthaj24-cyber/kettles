@@ -11,6 +11,12 @@
 - Editing a time log puts the task name and project back if the hours themselves fail to save.
 - A refused daily archive puts the finished work back and says so, instead of failing only in the console.
 - Reviewing a draft waits until the open timer is finished or discarded, so that timer cannot keep counting off screen.
+- Reviewing a draft waits until the hours are stored, so a refused save does not open an empty timer.
+- A Finish link no longer retries forever after the server refuses to finish the timer.
+- Confirming a timer shows the logged summary only after the hours are stored.
+- Starting a timer while another one is already open says so, instead of blaming the connection.
+- Turning share export on or off reports a failed save.
+- A queued idle pause no longer reopens a gap another device already resolved.
 - A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
 - Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
 - Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.
@@ -123,6 +129,8 @@
 - The dashboard classifies today, drafts, and the week in one pass over sessions.
 - Timer search, the command palette, and drafts look up projects and tasks by id.
 - Game Mode awards no longer scan every task and session to compute momentum.
+- Task actions look up selected rows by id instead of scanning the list for each one.
+- The timer counts open tasks once per task-list change.
 
 ## [1.1.13] - 2026-12-23
 

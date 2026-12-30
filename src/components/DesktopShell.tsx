@@ -707,7 +707,7 @@ export function DesktopShell() {
                   s.isDraft &&
                   (!runId || s.agentSegments?.some((g) => g.runId === runId))
               );
-            if (draft && state.reviewDraftSession(draft.id)) {
+            if (draft && (await state.reviewDraftSession(draft.id))) {
               await invoke("exit_mini_mode");
             }
             break;

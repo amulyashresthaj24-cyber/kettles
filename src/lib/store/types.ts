@@ -118,7 +118,7 @@ export interface State {
   resumeFromFinishing: () => Promise<void>;
   confirmSession: (adjustedSeconds?: number) => Promise<Session | null>;
   saveSessionAsDraft: () => Promise<boolean>;
-  reviewDraftSession: (id: string) => boolean;
+  reviewDraftSession: (id: string) => Promise<boolean>;
   discardSession: () => Promise<void>;
   /** Delete a banked draft without making it the active session. */
   deleteDraftSession: (id: string) => Promise<void>;

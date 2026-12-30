@@ -7,6 +7,7 @@ import { useApp } from "@/lib/store-supabase";
 import { useTaskArchive } from "@/lib/use-task-archive";
 import { PRIORITY_LABELS, STATUS_LABELS } from "@/lib/task-view";
 import type { Task, TaskStatus, Urgency } from "@/lib/types";
+import { indexById } from "@/lib/collections";
 
 const count = (n: number) => `${n} task${n === 1 ? "" : "s"}`;
 
@@ -22,8 +23,8 @@ export function useTaskActions() {
 
   return useMemo(() => {
     const find = (ids: string[]): Task[] => {
-      const { tasks } = useApp.getState();
-      return ids.flatMap((id) => tasks.find((t) => t.id === id) ?? []);
+      const byId = indexById(useApp.getState().tasks);
+      return ids.flatMap((id) => byId.get(id) ?? []);
     };
 
     /** The store rolls a refused write back. This says how many were refused. */
