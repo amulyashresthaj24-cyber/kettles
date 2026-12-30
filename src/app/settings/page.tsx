@@ -24,7 +24,10 @@ import { Digits } from "@/components/lcd/parts";
 import { setAnalog, setStill, useAnalog, useStill } from "@/lib/use-analog";
 import { toLocalDateString } from "@/lib/billed";
 import { accountDisplayName } from "@/lib/format";
+import { findClientByNormalizedName } from "@/lib/clients";
+import { parseRateInput } from "@/lib/rates";
 import { useApp } from "@/lib/store-supabase";
+import { preferencesSavedBeforeLocalReset } from "@/lib/local-cache-reset";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -356,12 +359,30 @@ function SettingsContent() {
   const handleSaveClient = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!clientName.trim()) return;
+    const parsedRate = parseRateInput(String(clientHourlyRate));
+    if (!parsedRate.ok) {
+      notify({
+        title: "Validation error",
+        description: parsedRate.error,
+        tone: "warning",
+      });
+      return;
+    }
+    const duplicate = findClientByNormalizedName(clients, clientName);
+    if (duplicate && duplicate.id !== editingClient?.id) {
+      notify({
+        title: "Client already exists",
+        description: `A client named "${duplicate.name}" is already saved.`,
+        tone: "warning",
+      });
+      return;
+    }
     setClientFormLoading(true);
     try {
       if (editingClient) {
         await updateClient(editingClient.id, {
           name: clientName.trim(),
-          hourlyRate: Number(clientHourlyRate),
+          hourlyRate: parsedRate.value ?? 0,
           company: clientCompany.trim() || null,
           email: clientEmail.trim() || null,
           phone: clientPhone.trim() || null,
@@ -375,7 +396,7 @@ function SettingsContent() {
       } else {
         await addClient({
           name: clientName.trim(),
-          hourlyRate: Number(clientHourlyRate),
+          hourlyRate: parsedRate.value ?? 0,
           company: clientCompany.trim() || undefined,
           email: clientEmail.trim() || undefined,
           phone: clientPhone.trim() || undefined,
@@ -493,7 +514,22 @@ function SettingsContent() {
     }
   };
 
-  const handleResetCache = () => {
+  const handleResetCache = async () => {
+    // The persisted store holds preferences. Wiping it before they reach the
+    // server drops a setting changed in the last moment, and the reload then
+    // restores the older server copy.
+    const saved = await preferencesSavedBeforeLocalReset(
+      () => useApp.getState().flushPreferences(),
+      () => useApp.getState().preferencesDirty
+    );
+    if (!saved) {
+      notify({
+        title: "Could not clear the cache",
+        description: "Could not save settings. Try again.",
+        tone: "warning",
+      });
+      return;
+    }
     // Through the persist API: it also drops a store write still waiting to
     // be flushed, which would otherwise put the cache straight back.
     useApp.persist.clearStorage();
@@ -853,14 +889,6 @@ function SettingsContent() {
                         </SelectRow>
                       </div>
                     </SettingsGroup>
-                    <SettingsGroup footer="Starts a break as soon as focus ends.">
-                      <SwitchRow
-                        id="autoBreakEnabled"
-                        label="Auto-start breaks"
-                        checked={!!preferences?.autoBreakEnabled}
-                        onChange={(value) => setPreferences({ autoBreakEnabled: value })}
-                      />
-                    </SettingsGroup>
                     <SettingsGroup footer="When on, finished AI runs are saved as notes on the session. Idle pause still waits while a hooked agent is working.">
                       <SwitchRow
                         id="agentTrackingEnabled"
@@ -1024,7 +1052,7 @@ function SettingsContent() {
                     <SettingsGroup footer="Downloads projects, sessions, tasks, clients, and settings as JSON. Keep the file private. It includes billing details.">
                       <ActionRow label="Export backup" onClick={handleExportData} />
                     </SettingsGroup>
-                    <SettingsGroup footer="Clears offline data stored in this browser. Tasks, clients, and projects on the server stay. The workspace reloads and syncs again.">
+                    <SettingsGroup footer="Saves settings first, then clears offline data stored in this browser. Tasks, clients, and projects on the server stay. The workspace reloads and syncs again.">
                       <ActionRow tone="danger" label="Clear local cache" onClick={handleResetCache} />
                     </SettingsGroup>
                   </div>

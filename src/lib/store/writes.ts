@@ -43,14 +43,15 @@ export function clearSessionUnacked(id: string, updatedAt?: number) {
       if (updatedAt != null && session.updatedAt !== updatedAt) return session;
       const next = { ...session };
       delete next.unacked;
+      delete next.deletedNoteIds;
       return next;
     }),
   });
 }
 
 function withoutLocalSessionFields(payload: Record<string, unknown>) {
-  if (!("unacked" in payload)) return payload;
-  const { unacked: _unacked, ...rest } = payload;
+  if (!("unacked" in payload) && !("deletedNoteIds" in payload)) return payload;
+  const { unacked: _unacked, deletedNoteIds: _deletedNoteIds, ...rest } = payload;
   return rest;
 }
 
@@ -160,8 +161,8 @@ export function handleSessionApiError(
  *   yet. The sync engine merges the patch into the create, or cancels both on
  *   delete. Sending it directly would hit the server with a local id it has
  *   never seen ("Invalid task ID"). Returns `null`.
- * - **Skip.** A local row with no queued create (a draft) exists only on this
- *   device. Returns `null`.
+ * - **Skip.** A local row with no queued create exists only on this device
+ *   until its create is sent. Returns `null`.
  *
  * Callers apply their own local state change when this returns `null`. That
  * cannot race the id remap: a remap waits on a network response, and the

@@ -84,7 +84,26 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
     // server. A leftover `endedAt` on a still-live server row is different:
     // that drift is repaired after the merge.
     if (isLiveTimerState(local) && !isLiveTimerState(remote)) {
-      return applyPendingParentDeletes(remote, local);
+      const closed = applyPendingParentDeletes(remote, local);
+      // The companion close wins the clock, but a note saved here may not
+      // have reached the server yet. Dropping it would lose text the user
+      // already saved. Keep those notes, and any note only the server has.
+      if (!local.unacked) return closed;
+      const localNotes = local.notes ?? [];
+      const localIds = new Set(localNotes.map((note) => note.id));
+      const deletedIds = new Set(local.deletedNoteIds ?? []);
+      // A note missing locally is either deleted here or added on the server.
+      // Only the tombstone tells those apart, so a deleted note stays gone.
+      const remoteOnly = (closed.notes ?? []).filter(
+        (note) => !localIds.has(note.id) && !deletedIds.has(note.id)
+      );
+      return normalizeSession({
+        ...closed,
+        notes: [...localNotes, ...remoteOnly],
+        unacked: true,
+        updatedAt: local.updatedAt ?? closed.updatedAt,
+        deletedNoteIds: local.deletedNoteIds,
+      });
     }
 
     // A queued idle pause can land, then another device can resolve the gap

@@ -44,9 +44,12 @@ import { SessionAiNotes } from "@/components/SessionAiNotes";
 import type { Project, Session, Task } from "@/lib/types";
 import { describeSessionSites } from "@/lib/browser-activity";
 import { localDayBounds } from "@/lib/local-day";
-import { durationBetweenClockTimes, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
+import { adjustedLogSeconds, boundsFromClockTimes, durationBetweenClockTimes, finishWindowLabel, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
+import { noteInputAfterFinish, readSessionNoteDraft, writeSessionNoteDraft } from "@/lib/session-note-draft";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
+import { isExpiredDraft } from "@/lib/draft-sessions";
+import { billableForProject, isProjectArchived, projectsForNewWork } from "@/lib/projects-list";
 import { isOpenTimer, normalizeSession } from "@/lib/store/model";
 import { canLogClassifiedTimer, classifiedTimerTaskTitle } from "@/lib/timer-finish";
 import { SessionBrowserSites } from "@/components/SessionBrowserSites";
@@ -347,7 +350,7 @@ export default function TimerPage() {
   }, [session, isFinishing, isDraft]);
   const noteCount = session?.notes?.length ?? 0;
   const draftSessions = useMemo(
-    () => sessions.filter((item) => normalizeSession(item).state === "draft"),
+    () => sessions.filter((item) => normalizeSession(item).state === "draft" && !isExpiredDraft(item, Date.now())),
     [sessions]
   );
   const openTaskCount = useMemo(
@@ -385,13 +388,38 @@ export default function TimerPage() {
 
   // "Still working?" after an hour of running. Scheduled for the moment the
   // hour is up rather than checked on every tick.
+  const noteStartedAt = useRef<number | null>(null);
   useEffect(() => {
+    const startedAt = session?.startedAt ?? null;
+    // The server replaces the local session id while the clock is already
+    // running. Resetting on that id change wiped a note typed during the start.
+    if (noteStartedAt.current === startedAt) return;
+    const previousStartedAt = noteStartedAt.current;
+    noteStartedAt.current = startedAt;
     idleWarningShown.current = false;
     setIdleVisible(false);
-    setNoteInput("");
     setNoteWarning("");
     setShowQuickNote(false);
-  }, [session?.id]);
+    if (previousStartedAt === null && startedAt !== null) {
+      setNoteInput(readSessionNoteDraft());
+      return;
+    }
+    setNoteInput("");
+    writeSessionNoteDraft("");
+  }, [session?.startedAt]);
+
+  // The pet can finish this timer while the page stays mounted. Finish saves
+  // the typed note; leaving it in the field would log the same note again.
+  useEffect(() => {
+    const next = noteInputAfterFinish(
+      noteInput,
+      readSessionNoteDraft(),
+      session?.state === "finishing"
+    );
+    if (next === noteInput) return;
+    setNoteInput(next);
+    setNoteWarning("");
+  }, [session?.state, noteInput]);
 
   useEffect(() => {
     if (!session || session.state !== "running" || idleWarningShown.current) return;
@@ -466,6 +494,10 @@ export default function TimerPage() {
     return tasks
       .filter((t) => t.status !== "done" && !t.archived && !t.deletedAt)
       .filter((t) => {
+        const project = t.projectId ? projectById.get(t.projectId) : undefined;
+        return !project || !isProjectArchived(project);
+      })
+      .filter((t) => {
         if (!query) return true;
         const projectName = (t.projectId ? projectById.get(t.projectId)?.name : undefined) ?? "";
         return t.title.toLowerCase().includes(query) || projectName.toLowerCase().includes(query);
@@ -497,6 +529,15 @@ export default function TimerPage() {
       });
       return;
     }
+    if (state.error) {
+      notify({
+        title: "Couldn't start the timer",
+        description: state.error,
+        tone: "error",
+      });
+      state.clearError();
+      return;
+    }
     notify({
       title: "Couldn't start the timer",
       description: "Nothing was recorded. Check your connection and try again.",
@@ -515,7 +556,7 @@ export default function TimerPage() {
     setDraftSetup(false);
     setTaskId(t.id);
     setProjectId(t.projectId ?? "");
-    setBillable(false);
+    setBillable(billableForProject(projects, t.projectId));
     if (t.estimateMinutes) setEstimateMin(String(t.estimateMinutes));
   };
 
@@ -535,7 +576,12 @@ export default function TimerPage() {
     const chosen = alreadySelected
       ? (Number(estimateMin) > 0 ? Number(estimateMin) : 0)
       : t.estimateMinutes;
-    if (!(await startSession(t.id, alreadySelected ? billable : false, chosen))) warnStartFailed();
+    // loadAll can fill projects after this click. Read them again so a billable
+    // project is not started as internal just because the list was still empty.
+    const startBillable = alreadySelected
+      ? billable
+      : billableForProject(useApp.getState().projects, t.projectId);
+    if (!(await startSession(t.id, startBillable, chosen))) warnStartFailed();
   };
 
   const submitNote = async () => {
@@ -544,6 +590,7 @@ export default function TimerPage() {
     const saved = await addSessionNote(text);
     if (!saved) return false;
     setNoteInput("");
+    writeSessionNoteDraft("");
     setNoteWarning("");
     setShowQuickNote(false);
     return true;
@@ -595,6 +642,7 @@ export default function TimerPage() {
    */
   const bankAndSummarize = async ({
     seconds,
+    bounds,
     task,
     project,
     client,
@@ -603,6 +651,7 @@ export default function TimerPage() {
     includeCleanDraftReflection = false,
   }: {
     seconds: number;
+    bounds?: { startedAt: number; endedAt: number };
     task?: Task;
     project?: Project;
     client?: { name: string };
@@ -612,7 +661,7 @@ export default function TimerPage() {
   }) => {
     const notesCountSnapshot = session?.notes?.length ?? 0;
     const sessionIdAtConfirm = session?.id;
-    const confirming = confirmSession(seconds);
+    const confirming = confirmSession(seconds, bounds);
     const siteGen = ++siteSummaryGen.current;
     const wantSites =
       celebrate &&
@@ -630,7 +679,7 @@ export default function TimerPage() {
     if (!logged) {
       siteSummaryGen.current += 1;
       setLoggedSession(null);
-      return;
+      return false;
     }
     // Mark the task done only after the hours are banked. A refused status
     // write must not leave the summary saying the task is completed.
@@ -682,19 +731,27 @@ export default function TimerPage() {
         });
       }
     }
+    return true;
   };
 
   const handleKnownLog = async ({
     seconds = liveElapsed(),
+    bounds,
     completed = false,
     celebrate = true,
-  }: { seconds?: number; completed?: boolean; celebrate?: boolean } = {}) => {
+  }: {
+    seconds?: number;
+    bounds?: { startedAt: number; endedAt: number };
+    completed?: boolean;
+    celebrate?: boolean;
+  } = {}) => {
     // A deleted task leaves a classified timer with no row. Those hours still
     // have to be loggable; only an unclassified draft needs a task first.
-    if (!canLogClassifiedTimer(session, isDraft)) return;
-    if (noteInput.trim() && !(await submitNote())) return;
-    await bankAndSummarize({
+    if (!canLogClassifiedTimer(session, isDraft)) return false;
+    if (noteInput.trim() && !(await submitNote())) return false;
+    return bankAndSummarize({
       seconds,
+      bounds,
       task: activeTask,
       project: activeProject,
       client: activeClient,
@@ -775,11 +832,34 @@ export default function TimerPage() {
   };
 
   const saveAdjust = async () => {
-    const computed = session
-      ? workedSecondsBetweenClockTimes(session, adjustStart, adjustEnd)
-      : durationBetweenClockTimes(Date.now(), adjustStart, adjustEnd);
-    await handleKnownLog({ seconds: Number(adjustDuration) > 0 ? Number(adjustDuration) * 60 : computed, celebrate: false });
-    setAdjustEditing(false);
+    if (!session) return;
+    const bounds = boundsFromClockTimes(
+      session.startedAt,
+      adjustStart,
+      adjustEnd,
+      session.frozenAt ?? Date.now()
+    );
+    if (!bounds) {
+      notify({
+        title: "Check Started and Ended",
+        description: "Ended has to be after Started.",
+        tone: "error",
+      });
+      return;
+    }
+    const computed = workedSecondsBetweenClockTimes(session, adjustStart, adjustEnd);
+    const wallSeconds = Math.round((bounds.endedAt - bounds.startedAt) / 1000);
+    const seconds = adjustedLogSeconds(adjustDuration, computed, wallSeconds);
+    if (seconds == null) {
+      notify({
+        title: "Minutes are longer than Started to Ended",
+        description: "Shorten the minutes, or widen the clock window.",
+        tone: "error",
+      });
+      return;
+    }
+    const logged = await handleKnownLog({ seconds, bounds, celebrate: false });
+    if (logged) setAdjustEditing(false);
   };
 
   if (loggedSession) {
@@ -813,9 +893,12 @@ export default function TimerPage() {
   }
 
   const setupProps = {
-    projects,
+    projects: projectsForNewWork(projects, projectId),
     projectId,
-    onProjectChange: setProjectId,
+    onProjectChange: (value: string) => {
+      setProjectId(value);
+      setBillable(billableForProject(projects, value));
+    },
     onCreateProject: () => setProjectModalOpen(true),
     estimateMin,
     onEstimate: setEstimateMin,
@@ -847,7 +930,7 @@ export default function TimerPage() {
       isPaused={isPaused}
       isFinishing={isFinishing}
       billable={!!session.billable}
-      projects={projects}
+      projects={projectsForNewWork(projects, session.projectId)}
       tasks={tasks}
       onClassify={async (taskId, projectId, billable) => {
         await classifyDraftSession(taskId, projectId, billable);
@@ -1043,7 +1126,7 @@ export default function TimerPage() {
                 notes={session.notes ?? []}
                 noteInput={noteInput}
                 noteWarning={noteWarning}
-                onChangeNote={(v) => { setNoteInput(v); setNoteWarning(""); }}
+                onChangeNote={(v) => { setNoteInput(v); writeSessionNoteDraft(v); setNoteWarning(""); }}
                 onSubmit={() => { void submitNote(); }}
                 onEdit={updateSessionNote}
                 onDelete={deleteSessionNote}
@@ -1057,7 +1140,7 @@ export default function TimerPage() {
               className="fixed bottom-[calc(8.5rem+env(safe-area-inset-bottom))] left-3 right-3 z-popover flex animate-dropdown-in gap-sm rounded-lg border border-border-subtle bg-surface-raised p-sm shadow-elevation-2 md:bottom-20 md:left-auto md:right-6 md:w-[280px]"
               onSubmit={(e) => { e.preventDefault(); void submitNote(); }}
             >
-              <Input autoFocus placeholder="Add note..." value={noteInput} onChange={(e) => setNoteInput(e.target.value)} />
+              <Input autoFocus placeholder="Add note..." value={noteInput} onChange={(e) => { setNoteInput(e.target.value); writeSessionNoteDraft(e.target.value); }} />
               <Button size="sm" variant="primary" className="h-9">Save</Button>
             </form>
           )}
@@ -1084,7 +1167,7 @@ export default function TimerPage() {
             notes={session.notes ?? []}
             noteInput={noteInput}
             noteWarning={noteWarning}
-            onChangeNote={(v) => { setNoteInput(v); setNoteWarning(""); }}
+            onChangeNote={(v) => { setNoteInput(v); writeSessionNoteDraft(v); setNoteWarning(""); }}
             onClose={() => setShowNotes(false)}
             onSubmit={() => { void submitNote(); }}
             onEdit={updateSessionNote}
@@ -1114,7 +1197,7 @@ export default function TimerPage() {
             task={activeTask}
             project={activeProject}
             billable={session.billable}
-            projects={projects}
+            projects={projectsForNewWork(projects, draftProjectId || session.projectId)}
             totalLoggedSeconds={loggedOnTaskSeconds + elapsed}
             sessionCount={loggedOnTask.length + 1}
             projectProgressLabel={projectProgressLabel(activeTask?.projectId, tasks) ?? ""}
@@ -1298,7 +1381,11 @@ function SessionHeader({ task, project, clientName, isDraft, isPaused, isFinishi
             size="sm"
           >
             <option value="">Task</option>
-            {tasks.filter((t) => t.status !== "done" && !t.archived && !t.deletedAt).map((t) => (
+            {tasks.filter((t) => {
+              if (t.status === "done" || t.archived || t.deletedAt) return false;
+              if (!t.projectId) return true;
+              return projects.some((project) => project.id === t.projectId);
+            }).map((t) => (
               <option key={t.id} value={t.id}>{t.title}</option>
             ))}
           </Select>
@@ -1390,7 +1477,7 @@ function FinishOverlay(props: {
   onDeleteNote: (id: string) => Promise<boolean> | void;
   onFinished: () => void;
   onContinueLater: () => void;
-  onSaveDraft: () => void;
+  onSaveDraft: () => void | Promise<void>;
   onDiscard: (e?: React.MouseEvent) => void;
   onContinue: () => void;
   onAdjust: () => void;
@@ -1403,7 +1490,10 @@ function FinishOverlay(props: {
     const text = finishNote.trim();
     if (!text) return true;
     const saved = await props.onAddNote(text);
-    if (saved) setFinishNote("");
+    if (saved) {
+      setFinishNote("");
+      writeSessionNoteDraft("");
+    }
     return saved;
   };
 
@@ -1414,6 +1504,19 @@ function FinishOverlay(props: {
       if (!(await flushFinishNote())) return;
       if (completed) props.onFinished();
       else props.onContinueLater();
+    } finally {
+      logging.current = false;
+    }
+  };
+
+  // Log time already saves a note typed in this sheet. Save as draft and
+  // Back to timer used to leave that field behind, so the text disappeared.
+  const leaveReview = async (next: () => void | Promise<void>) => {
+    if (logging.current) return;
+    logging.current = true;
+    try {
+      if (!(await flushFinishNote())) return;
+      await next();
     } finally {
       logging.current = false;
     }
@@ -1456,7 +1559,10 @@ function FinishOverlay(props: {
             <span className={cn(ui.statValue, "shrink-0 text-[22px]")}>{formatHMS(props.elapsed)}</span>
           </div>
           <dl className="flex flex-col divide-y divide-border-subtle border-t border-border-subtle px-lg">
-            <DetailRow label="Today" value={`${formatWallTime(props.sessionStartedAt)} – ${formatWallTime(props.sessionEndedAt)}`} />
+            <DetailRow
+              label={finishWindowLabel(props.sessionStartedAt, props.sessionEndedAt, Date.now())}
+              value={`${formatWallTime(props.sessionStartedAt)} – ${formatWallTime(props.sessionEndedAt)}`}
+            />
             <DetailRow label="Task total" value={`${formatDuration(props.totalLoggedSeconds)} in ${props.sessionCount} ${props.sessionCount === 1 ? "session" : "sessions"}`} />
             {props.projectProgressLabel && <DetailRow label="Project" value={props.projectProgressLabel} />}
           </dl>
@@ -1504,9 +1610,9 @@ function FinishOverlay(props: {
             )}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-xs">
-            <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={props.onContinue}>Back to timer</Button>
+            <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={() => { void leaveReview(props.onContinue); }}>Back to timer</Button>
             {props.isDraft ? (
-              <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={props.onSaveDraft}>Save as draft</Button>
+              <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={() => { void leaveReview(props.onSaveDraft); }}>Save as draft</Button>
             ) : (
               <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={props.onAdjust}>Adjust time</Button>
             )}
@@ -1544,7 +1650,12 @@ function FinishOverlay(props: {
             placeholder="Add a note"
             aria-label="Add a note"
             value={finishNote}
-            onChange={(e) => setFinishNote(e.target.value)}
+            onChange={(e) => {
+              setFinishNote(e.target.value);
+              // The pet can confirm this review without the sheet. Keep the
+              // typed text where confirm and save-as-draft already look.
+              writeSessionNoteDraft(e.target.value);
+            }}
             className="h-11 min-w-0 flex-1 text-[13px] md:h-9"
             onKeyDown={(e) => {
               if (e.key === "Enter") {

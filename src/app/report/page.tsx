@@ -25,7 +25,7 @@ import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
 import { getMonthRange, getWeekRange, getYearRange, parseReportCursor, parseReportYear, rangeDayCount, reportOffsetIsUsable } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
-import { buildReportData, buildTimeLog, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
+import { buildReportData, buildTimeLog, canonicalReportTag, pruneMissingReportFilters, summarizeOlderUnbilled, uniqueReportTags, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
 import type { ReportFilterState } from "@/components/report/ReportFilterBar";
 import { ReportFilterBar } from "@/components/report/ReportFilterBar";
@@ -49,6 +49,7 @@ import {
   type AppUsageSpan,
 } from "@/lib/app-usage";
 import { getPublicShareOrigin } from "@/lib/supabase";
+import { getInternalReportOrigin } from "@/lib/site-url";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 
 const TimeSeriesChart = dynamic(
@@ -235,9 +236,36 @@ export default function ReportPage() {
   }, [appSpans, data.rows, liveSessionId]);
 
   const tagOptions = useMemo(
-    () => Array.from(new Set(tasks.flatMap((t) => t.tags ?? []))).sort(),
-    [tasks]
+    () =>
+      uniqueReportTags([
+        ...tasks.flatMap((t) => t.tags ?? []),
+        ...sessions.flatMap((session) => session.selectedTags ?? []),
+      ]).sort(),
+    [tasks, sessions]
   );
+
+  // A link can carry Design while the menu kept design. Show the menu spelling.
+  // After the workspace loads, drop a project, client, or tag that no longer exists.
+  useEffect(() => {
+    if (!filters.tag) return;
+    const canonical = canonicalReportTag(tagOptions, filters.tag);
+    if (canonical && canonical !== filters.tag) {
+      setFilters((current) => ({ ...current, tag: canonical }));
+    }
+  }, [filters.tag, tagOptions]);
+
+  useEffect(() => {
+    if (!initialLoadComplete) return;
+    const next = pruneMissingReportFilters(filters, projects, clients, tagOptions);
+    if (
+      next.projectId === filters.projectId &&
+      next.clientId === filters.clientId &&
+      next.tag === filters.tag
+    ) {
+      return;
+    }
+    setFilters((current) => ({ ...current, ...next }));
+  }, [initialLoadComplete, projects, clients, tagOptions, filters]);
 
   const totals = data.totals;
 
@@ -304,7 +332,11 @@ export default function ReportPage() {
     if (filters.tag) params.set("tag", filters.tag);
     if (filters.billable !== "all") params.set("billable", filters.billable);
     if (filters.billed !== "all") params.set("billed", filters.billed);
-    return `${getPublicShareOrigin()}/report?${params.toString()}`;
+    const origin = getInternalReportOrigin(
+      typeof window !== "undefined" ? window.location.origin : null,
+      getPublicShareOrigin()
+    );
+    return `${origin}/report?${params.toString()}`;
   };
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -454,7 +486,7 @@ export default function ReportPage() {
                 icon={<CheckCircle size={14} className="text-success" />}
                 label="Tasks Completed"
                 value={totals.tasksCompleted > 0 ? String(totals.tasksCompleted) : "–"}
-                sub="worked on in this period"
+                sub="done, with time in this period"
               />
               {/* Only shown once an agent has actually run — an always-present
                   "0h" card is noise for anyone not working with AI. */}
@@ -857,6 +889,9 @@ export default function ReportPage() {
           setEditingLog(null);
         }}
         defaultProjectId={filters.projectId}
+        defaultClientId={filters.clientId}
+        periodStart={range.start.getTime()}
+        periodEnd={range.end.getTime()}
         editing={editingLog}
       />
     </PageLayout>

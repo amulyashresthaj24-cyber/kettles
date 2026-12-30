@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ProjectOptionLabel } from "@/components/ProjectMark";
 import { useNotification } from "@/components/ui/notification";
-import { rollOvernightEnd } from "@/lib/local-day";
+import { defaultTimeLogAnchor, lastHourInputs, localDateInputValue, rangeFromDateClocks } from "@/lib/local-day";
+import { projectIdForNewTimeLog } from "@/lib/projects-list";
 import { useApp } from "@/lib/store-supabase";
 import type { TimeLogRow } from "@/lib/report/data";
 import { cn } from "@/lib/utils";
@@ -17,8 +18,13 @@ interface AddTimeLogDialogProps {
   onClose: () => void;
   /** Prefill project when a project filter is active. */
   defaultProjectId?: string | null;
+  /** When only a client filter is active, keep the new log on that client. */
+  defaultClientId?: string | null;
   /** Prefill the times of a new log. Keep the object stable while the dialog is open. */
   range?: { start: number; end: number } | null;
+  /** Report period. A new log defaults onto a day inside it. */
+  periodStart?: number | null;
+  periodEnd?: number | null;
   /** When set, dialog edits this log instead of creating. */
   editing?: TimeLogRow | null;
 }
@@ -28,23 +34,11 @@ function pad2(n: number) {
 }
 
 function todayDateInput() {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-}
-
-function nowTimeInput() {
-  const d = new Date();
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-}
-
-function minutesAgoTimeInput(mins: number) {
-  const d = new Date(Date.now() - mins * 60_000);
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return localDateInputValue(Date.now());
 }
 
 function dateInputFromTs(ts: number) {
-  const d = new Date(ts);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return localDateInputValue(ts);
 }
 
 function timeInputFromTs(ts: number) {
@@ -52,28 +46,22 @@ function timeInputFromTs(ts: number) {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** Combine local date (YYYY-MM-DD) + time (HH:mm) → epoch ms. */
-function combineLocal(dateStr: string, timeStr: string): number {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const [hh, mm] = timeStr.split(":").map(Number);
-  return new Date(y, (m ?? 1) - 1, d ?? 1, hh ?? 0, mm ?? 0, 0, 0).getTime();
-}
-
 /**
- * Build start/end from a single date field. If end time is earlier than start
- * (overnight), roll the end into the next calendar day.
+ * Build start/end from the date fields. The same date still rolls an earlier
+ * end clock onto the next day. A later end date keeps a multi-day session.
  */
-export function resolveEntryRange(dateStr: string, from: string, to: string) {
-  const startedAt = combineLocal(dateStr, from);
-  const endedAt = rollOvernightEnd(startedAt, combineLocal(dateStr, to));
-  return { startedAt, endedAt };
+export function resolveEntryRange(dateStr: string, from: string, to: string, endDateStr = dateStr) {
+  return rangeFromDateClocks(dateStr, from, endDateStr, to);
 }
 
 export function AddTimeLogDialog({
   open,
   onClose,
   defaultProjectId,
+  defaultClientId,
   range = null,
+  periodStart = null,
+  periodEnd = null,
   editing = null,
 }: AddTimeLogDialogProps) {
   const projects = useApp((s) => s.projects);
@@ -93,8 +81,9 @@ export function AddTimeLogDialog({
   const [taskId, setTaskId] = useState("");
   const [taskTitle, setTaskTitle] = useState("");
   const [date, setDate] = useState(todayDateInput);
-  const [from, setFrom] = useState(() => minutesAgoTimeInput(60));
-  const [to, setTo] = useState(nowTimeInput);
+  const [endDate, setEndDate] = useState(todayDateInput);
+  const [from, setFrom] = useState(() => lastHourInputs().from);
+  const [to, setTo] = useState(() => lastHourInputs().to);
   const [description, setDescription] = useState("");
   const [billable, setBillable] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -139,6 +128,7 @@ export function AddTimeLogDialog({
       const rawTitle = hasTask ? linkedTask!.title : editing.taskTitle;
       setTaskTitle(rawTitle && rawTitle !== "Unknown task" ? rawTitle : "");
       setDate(dateInputFromTs(editing.startedAt));
+      setEndDate(dateInputFromTs(editing.endedAt));
       setFrom(timeInputFromTs(editing.startedAt));
       setTo(timeInputFromTs(editing.endedAt));
       setDescription(editing.description || "");
@@ -147,24 +137,43 @@ export function AddTimeLogDialog({
       return;
     }
 
-    const pref =
-      defaultProjectId === "_none"
-        ? ""
-        : (defaultProjectId && list.some((p) => p.id === defaultProjectId)
-          ? defaultProjectId
-          : list[0]?.id) ?? "";
+    const pref = projectIdForNewTimeLog(projects, defaultProjectId, defaultClientId);
     setProjectId(pref);
     setTaskMode("new");
     setTaskId("");
     setTaskTitle("");
-    setDate(range ? dateInputFromTs(range.start) : todayDateInput());
-    setFrom(range ? timeInputFromTs(range.start) : minutesAgoTimeInput(60));
-    setTo(range ? timeInputFromTs(range.end) : nowTimeInput());
+    if (range) {
+      setDate(dateInputFromTs(range.start));
+      setEndDate(dateInputFromTs(range.end));
+      setFrom(timeInputFromTs(range.start));
+      setTo(timeInputFromTs(range.end));
+    } else if (periodStart != null && periodEnd != null) {
+      const anchor = defaultTimeLogAnchor(periodStart, periodEnd);
+      const day = dateInputFromTs(anchor);
+      setDate(day);
+      setEndDate(day);
+      if (localDateInputValue(anchor) === todayDateInput()) {
+        const hour = lastHourInputs();
+        setDate(hour.date);
+        setEndDate(hour.endDate);
+        setFrom(hour.from);
+        setTo(hour.to);
+      } else {
+        setFrom("09:00");
+        setTo("10:00");
+      }
+    } else {
+      const hour = lastHourInputs();
+      setDate(hour.date);
+      setEndDate(hour.endDate);
+      setFrom(hour.from);
+      setTo(hour.to);
+    }
     setDescription("");
     setError(null);
     const proj = list.find((p) => p.id === pref);
     setBillable(proj?.billable ?? false);
-  }, [open, defaultProjectId, projects, editing, tasks, range]);
+  }, [open, defaultProjectId, defaultClientId, projects, editing, tasks, range, periodStart, periodEnd]);
 
   const handleProjectChange = (id: string) => {
     setProjectId(id);
@@ -201,11 +210,18 @@ export function AddTimeLogDialog({
     }
   };
 
-  const { startedAt, endedAt } = resolveEntryRange(date, from, to);
-  const durationMin =
-    endedAt > startedAt ? Math.round((endedAt - startedAt) / 60_000) : 0;
-  const hoursDecimal =
-    endedAt > startedAt ? Math.round(((endedAt - startedAt) / 3_600_000) * 100) / 100 : 0;
+  const { startedAt, endedAt } = resolveEntryRange(date, from, to, endDate);
+  const clocksUnchanged =
+    !!editing &&
+    Math.floor(startedAt / 60_000) === Math.floor(editing.startedAt / 60_000) &&
+    Math.floor(endedAt / 60_000) === Math.floor(editing.endedAt / 60_000);
+  const loggedSeconds = clocksUnchanged
+    ? editing!.seconds
+    : endedAt > startedAt
+      ? Math.round((endedAt - startedAt) / 1000)
+      : 0;
+  const durationMin = loggedSeconds > 0 ? Math.round(loggedSeconds / 60) : 0;
+  const hoursDecimal = loggedSeconds > 0 ? Math.round((loggedSeconds / 3600) * 100) / 100 : 0;
 
   const handleSave = async () => {
     setError(null);
@@ -348,9 +364,12 @@ export function AddTimeLogDialog({
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Date">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Start date">
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+          <Field label="End date">
+            <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
           </Field>
           <Field label="From">
             <Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} />

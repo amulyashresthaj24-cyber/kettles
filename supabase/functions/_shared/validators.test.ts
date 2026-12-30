@@ -51,6 +51,7 @@ describe("sanitizeData", () => {
       task_id: "t",
       createdAt: 1,
       unacked: true,
+      deletedNoteIds: ["n2"],
       title: "Keep me",
     });
     expect(clean).toEqual({ title: "Keep me" });

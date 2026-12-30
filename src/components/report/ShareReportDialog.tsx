@@ -81,6 +81,7 @@ export function ShareReportDialog({
   const { notify } = useNotification();
   const reportShares = useApp((s) => s.reportShares);
   const reportSharesLoaded = useApp((s) => s.reportSharesLoaded);
+  const reportSharesLoadFailed = useApp((s) => s.reportSharesLoadFailed);
   const loadReportShares = useApp((s) => s.loadReportShares);
   const createReportShare = useApp((s) => s.createReportShare);
   const updateReportShare = useApp((s) => s.updateReportShare);
@@ -417,7 +418,10 @@ export function ShareReportDialog({
             {!reportSharesLoaded && (
               <p className="text-[13px] text-text-muted">Loading shares…</p>
             )}
-            {reportSharesLoaded && reportShares.length === 0 && (
+            {reportSharesLoaded && reportSharesLoadFailed && reportShares.length === 0 && (
+              <p className="text-[13px] text-text-muted">Could not load share links.</p>
+            )}
+            {reportSharesLoaded && !reportSharesLoadFailed && reportShares.length === 0 && (
               <p className="text-[13px] text-text-muted">No share links yet.</p>
             )}
             {reportShares.map((share) => {

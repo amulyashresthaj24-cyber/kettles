@@ -4,8 +4,8 @@
 import type { jsPDF } from "jspdf";
 import { formatCurrency, formatDuration } from "@/lib/format";
 import { formatHourlyRate } from "@/lib/rates";
-import { formatRangeForFilename } from "@/lib/report-dates";
-import { BRAND_NAME, FILE_PREFIX } from "./constants";
+import { BRAND_NAME } from "./constants";
+import { reportExportFilename } from "./export-filename";
 import type { EnrichedSession, ProjectRollup, ReportData } from "./data";
 import { buildTimeLog, UNTAGGED } from "./data";
 import type { ExportScope } from "./export-excel";
@@ -45,6 +45,8 @@ function describeFilters(data: ReportData): string | null {
   }
   if (f.tag) parts.push(`Tag: ${f.tag}`);
   if (f.billable !== "all") parts.push(f.billable === "billable" ? "Billable only" : "Non-billable only");
+  if (f.billed === "billed") parts.push("Already billed");
+  if (f.billed === "unbilled") parts.push("Not yet billed");
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
@@ -202,7 +204,7 @@ function sessionsTable(
     headStyles: { ...TABLE_STYLES.headStyles, fontSize: 8 },
     head: [["Date", "Task", "Project", "Duration", "Billable", "Billed", "Earnings"]],
     body: logs.map((l) => [
-      new Date(l.startedAt).toLocaleDateString("en-US", {
+      new Date(l.endedAt).toLocaleDateString("en-US", {
         month: "short",
         day: "numeric",
         year: "numeric",
@@ -327,7 +329,20 @@ export async function exportPdf(
   }
 
   drawFooters(doc);
-  const filename = `${FILE_PREFIX}-${opts.scope}-${formatRangeForFilename(data.filters.range)}.pdf`;
+  const filename = reportExportFilename(
+    opts.scope,
+    data.filters.range,
+    data.filters,
+    {
+      project:
+        data.projects.find((project) => project.id === data.filters.projectId)?.name ??
+        data.filters.projectId,
+      client:
+        data.clients.find((client) => client.id === data.filters.clientId)?.name ??
+        data.filters.clientId,
+    },
+    "pdf"
+  );
   const blob = doc.output("blob");
   return saveLocalFile({
     filename,

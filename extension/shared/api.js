@@ -58,28 +58,71 @@ export async function updateSession(settings, sessionId, patch) {
   });
 }
 
-export async function loadKettlesSnapshot(settings) {
-  const [tasksResult, projectsResult, sessionsResult] = await Promise.all([
-    edgeFunction(settings, "tasks"),
-    edgeFunction(settings, "projects"),
-    edgeFunction(settings, "sessions")
-  ]);
+async function loadOptionalById(settings, collection, id) {
+  if (!id) return null;
+  try {
+    return await edgeFunction(settings, `${collection}/${id}`);
+  } catch (error) {
+    // A deleted or malformed id should not fail the reminder. The check can
+    // still name the session without that task or project.
+    if (error?.status === 404 || error?.status === 400) return null;
+    throw error;
+  }
+}
 
-  const tasks = tasksResult.tasks || [];
-  const projects = projectsResult.projects || [];
-  const sessions = sessionsResult.sessions || [];
-  const activeSession = sessions.find((session) => companionIsActiveSession(session));
-  const activeTask = activeSession ? tasks.find((task) => task.id === activeSession.taskId) : null;
-  const activeProject = activeSession ? projects.find((project) => project.id === activeSession.projectId) : null;
-
+function snapshotFromParts(tasks, projects, sessions) {
+  const activeSession = sessions.find((session) => companionIsActiveSession(session)) || null;
+  const activeTask = activeSession ? tasks.find((task) => task.id === activeSession.taskId) || null : null;
+  const activeProject = activeSession
+    ? projects.find((project) => project.id === activeSession.projectId) || null
+    : null;
   return {
     tasks,
     projects,
     sessions,
-    activeSession: activeSession || null,
-    activeTask: activeTask || null,
-    activeProject: activeProject || null
+    activeSession,
+    activeTask,
+    activeProject
   };
+}
+
+export async function loadKettlesSnapshot(settings) {
+  // The popup needs the task and project lists to start a timer and to list
+  // tags. It only needs the open timer, not every logged session.
+  const [tasksResult, projectsResult, sessionsResult] = await Promise.all([
+    edgeFunction(settings, "tasks"),
+    edgeFunction(settings, "projects"),
+    edgeFunction(settings, "sessions?active=true")
+  ]);
+
+  return snapshotFromParts(
+    tasksResult.tasks || [],
+    projectsResult.projects || [],
+    sessionsResult.sessions || []
+  );
+}
+
+export async function loadKettlesReminderSnapshot(settings) {
+  // A reminder check only needs the open timer, plus that timer's task and
+  // project. Downloading every task and project made each tick grow with the
+  // workspace.
+  const sessionsResult = await edgeFunction(settings, "sessions?active=true");
+  const sessions = sessionsResult.sessions || [];
+  const activeSession = sessions.find((session) => companionIsActiveSession(session)) || null;
+  if (!activeSession) {
+    return snapshotFromParts([], [], sessions);
+  }
+
+  const [activeTask, activeProject] = await Promise.all([
+    loadOptionalById(settings, "tasks", activeSession.taskId),
+    loadOptionalById(settings, "projects", activeSession.projectId)
+  ]);
+
+  return snapshotFromParts(
+    activeTask ? [activeTask] : [],
+    activeProject ? [activeProject] : [],
+    sessions
+  );
 }
 
 export function elapsedSeconds(session) {

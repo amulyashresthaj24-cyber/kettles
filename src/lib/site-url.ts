@@ -51,3 +51,16 @@ export function getSiteOrigin(): string {
 
   return DEFAULT_PUBLIC_SITE_URL;
 }
+
+/**
+ * A signed-in report link should open on the host the user is already using.
+ * Preview and production are both public, and the configured site URL may be
+ * the other one. Desktop and localhost fall back to the public site.
+ */
+export function getInternalReportOrigin(
+  currentOrigin: string | null | undefined,
+  fallback: string
+): string {
+  if (currentOrigin && isPublicWebOrigin(currentOrigin)) return normalizeOrigin(currentOrigin);
+  return fallback;
+}

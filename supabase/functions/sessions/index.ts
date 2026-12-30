@@ -14,7 +14,7 @@ import {
   mergeEntityData,
 } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
-import { SESSION_OPEN_OR } from '../_shared/session-end-window.ts';
+import { SESSION_OPEN_OR, sessionRowIsOpen, sessionUpdateOpensTimer } from '../_shared/session-end-window.ts';
 import { findByClientKey, isUniqueViolation, readClientKey } from '../_shared/client-key.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
@@ -267,12 +267,11 @@ serve(withCors(async (req) => {
         if (!endedAt) {
           const { data: openRows, error: openError } = await supabase
             .from('sessions')
-            .select('id')
+            .select('id, ended_at, data')
             .eq('user_id', user.id)
-            .or(SESSION_OPEN_OR)
-            .limit(1);
+            .or(SESSION_OPEN_OR);
           if (openError) throw openError;
-          if (openRows && openRows.length > 0) {
+          if ((openRows ?? []).some((row) => sessionRowIsOpen(row))) {
             return new Response(JSON.stringify({ error: 'A timer is already open' }), {
               status: 409,
               headers: jsonHeaders,
@@ -390,6 +389,29 @@ serve(withCors(async (req) => {
             headers: jsonHeaders,
           });
         }
+
+        // Reviewing a saved draft opens a timer even though that row never
+        // stored an end. Resume of an already-open row stays allowed.
+        if (
+          sessionUpdateOpensTimer(
+            { ended_at: currentData?.ended_at, data: currentData?.data },
+            nextState
+          )
+        ) {
+          const { data: openRows, error: openError } = await supabase
+            .from('sessions')
+            .select('id, ended_at, data')
+            .eq('user_id', user.id)
+            .or(SESSION_OPEN_OR)
+            .neq('id', id);
+          if (openError) throw openError;
+          if ((openRows ?? []).some((row) => sessionRowIsOpen(row))) {
+            return new Response(JSON.stringify({ error: 'A timer is already open' }), {
+              status: 409,
+              headers: jsonHeaders,
+            });
+          }
+        }
         
         const updateData: any = {
           data: mergedData,
@@ -428,24 +450,6 @@ serve(withCors(async (req) => {
                 status: 409,
                 headers: jsonHeaders,
               });
-            }
-            // Reopening a closed row beside another open timer used to leave
-            // two clocks running. Resume of an already-open row is unchanged.
-            if (currentData?.ended_at) {
-              const { data: openRows, error: openError } = await supabase
-                .from('sessions')
-                .select('id')
-                .eq('user_id', user.id)
-                .or(SESSION_OPEN_OR)
-                .neq('id', id)
-                .limit(1);
-              if (openError) throw openError;
-              if (openRows && openRows.length > 0) {
-                return new Response(JSON.stringify({ error: 'A timer is already open' }), {
-                  status: 409,
-                  headers: jsonHeaders,
-                });
-              }
             }
             updateData.ended_at = null;
           } else {

@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
+import { useNotification } from "@/components/ui/notification";
 import { cn } from "@/lib/utils";
 import { Modal } from "@/components/ui/modal";
 import { isNavItemActive } from "@/lib/nav";
@@ -61,6 +62,7 @@ export function MobileNav({
   const pathname = usePathname() ?? "";
   const gameMode = useApp((s) => !!s.preferences?.gameModeEnabled);
   const { user, signOut } = useAuth();
+  const { notify } = useNotification();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreGroups = mobileMoreGroups(gameMode);
   const moreItems = [...moreGroups.flatMap((group) => group.items), ...NAV_FOOTER_ITEMS];
@@ -184,7 +186,13 @@ export function MobileNav({
               type="button"
               onClick={() => {
                 setMoreOpen(false);
-                void signOut();
+                void signOut().catch((error) => {
+                  notify({
+                    title: "Could not sign out",
+                    description: error instanceof Error ? error.message : "Try again.",
+                    tone: "error",
+                  });
+                });
               }}
               className="flex min-h-11 items-center gap-3 rounded-control px-3 text-left text-[15px] font-medium text-error hover:bg-error/10"
             >

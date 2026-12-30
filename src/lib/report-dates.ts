@@ -183,6 +183,25 @@ export function calendarDayLabel(ms: number, timeZone?: string): string {
   });
 }
 
+/**
+ * Clock range for a timesheet row. A session that ended on a later day names
+ * that day, or a later end clock looks like a short same-day window.
+ */
+export function formatClockRange(startedAt: number, endedAt: number, timeZone?: string): string {
+  const clock = (ms: number) =>
+    new Date(ms).toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      ...(timeZone ? { timeZone } : {}),
+    });
+  const start = clock(startedAt);
+  const end = clock(endedAt);
+  if (calendarDayKey(startedAt, timeZone) === calendarDayKey(endedAt, timeZone)) {
+    return `${start} – ${end}`;
+  }
+  return `${start} – ${calendarDayLabel(endedAt, timeZone)}, ${end}`;
+}
+
 /** Inclusive calendar days in the range. A zone counts the owner's days, not the viewer's. */
 export function rangeDayCount(range: DateRange, timeZone?: string): number {
   if (!timeZone) return eachDayOf(range).length;

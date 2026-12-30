@@ -77,7 +77,7 @@ function InvoicesContent() {
 
   const copyDraft = async (draft: InvoiceDraft) => {
     if (!ready) return;
-    const body = formatInvoiceText(draft, { fromName, preparedOn: new Date() });
+    const body = formatInvoiceText(draft, { fromName, preparedOn });
     try {
       await navigator.clipboard.writeText(body);
       notify({
@@ -312,7 +312,7 @@ function InvoicesContent() {
                             onClick={(event) => {
                               const body = formatInvoiceText(selected, {
                                 fromName,
-                                preparedOn: new Date(),
+                                preparedOn,
                               });
                               const href = invoiceMailto(selected, body);
                               if (href) event.currentTarget.href = href;

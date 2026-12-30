@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_PUBLIC_SITE_URL,
+  getInternalReportOrigin,
   getSiteOrigin,
   isPublicWebOrigin,
   normalizeOrigin,
@@ -52,5 +53,19 @@ describe("getSiteOrigin", () => {
     delete process.env.VERCEL_URL;
     delete process.env.NEXT_PUBLIC_APP_URL;
     expect(getSiteOrigin()).toBe(DEFAULT_PUBLIC_SITE_URL);
+  });
+});
+
+describe("getInternalReportOrigin", () => {
+  it("keeps a signed-in report link on the public host the user is already using", () => {
+    expect(
+      getInternalReportOrigin("https://kettles-git-preview.vercel.app", "https://www.kettles.works")
+    ).toBe("https://kettles-git-preview.vercel.app");
+  });
+
+  it("falls back to the public site from the desktop app", () => {
+    expect(getInternalReportOrigin("https://tauri.localhost", "https://www.kettles.works")).toBe(
+      "https://www.kettles.works"
+    );
   });
 });

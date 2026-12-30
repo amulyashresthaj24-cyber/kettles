@@ -153,6 +153,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Push a preference edit still inside its debounce window while the token
     // is valid. Sign-out resets preferences, so it would otherwise be lost.
     await useApp.getState().flushPreferences();
+    // Sign-out clears local preferences. A failed flush would otherwise drop
+    // the edit with no retry left on this device.
+    if (useApp.getState().preferencesDirty) {
+      throw new Error("Could not save settings. Try signing out again.");
+    }
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
   };

@@ -3,13 +3,17 @@ import {
   bucketByDay,
   buildReportData,
   buildTimeLog,
+  canonicalReportTag,
   computeTotals,
+  pruneMissingReportFilters,
   isReportableSession,
+  reportTagsInclude,
   rollupByClient,
   rollupByProject,
   rollupByTag,
   selectSessions,
   summarizeOlderUnbilled,
+  uniqueReportTags,
 } from "./data";
 import type { Client, Project, Session, Task } from "@/lib/types";
 
@@ -293,6 +297,57 @@ describe("report helpers", () => {
     expect(isReportableSession(session({ state: undefined, isDraft: true }))).toBe(false);
   });
 
+  it("keeps companion tags on a session whose task has none", () => {
+    const rows = selectSessions(
+      {
+        sessions: [session({ id: "companion", selectedTags: ["design"] })],
+        projects: [project()],
+        tasks: [task({ tags: [] })],
+        clients: [client()],
+      },
+      { ...baseFilters, tag: "design" }
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].tags).toEqual(["design"]);
+  });
+
+  it("keeps hours when the companion tag and the task tag differ only by case", () => {
+    const rows = selectSessions(
+      {
+        sessions: [session({ id: "companion", selectedTags: ["design"] })],
+        projects: [project()],
+        tasks: [task({ tags: ["Design"] })],
+        clients: [client()],
+      },
+      { ...baseFilters, tag: "design" }
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].tags).toEqual(["Design"]);
+    expect(reportTagsInclude(rows[0].tags, "DESIGN")).toBe(true);
+    expect(uniqueReportTags(["Design", "design", " ops "])).toEqual(["Design", "ops"]);
+    expect(canonicalReportTag(["design"], "Design")).toBe("design");
+  });
+
+  it("rolls Design and design into one tag bucket", () => {
+    const rows = selectSessions(
+      {
+        sessions: [
+          session({ id: "upper", taskId: "t1" }),
+          session({ id: "lower", taskId: "t2", billable: false }),
+        ],
+        projects: [project()],
+        tasks: [task({ id: "t1", tags: ["Design"] }), task({ id: "t2", tags: ["design"] })],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    const rollup = rollupByTag(rows);
+    expect(rollup).toHaveLength(1);
+    expect(rollup[0].tag).toBe("Design");
+    expect(rollup[0].seconds).toBe(4 * HOUR);
+    expect(rollup[0].sessionCount).toBe(2);
+  });
+
   it("puts untagged time in its own tag bucket", () => {
     const rows = selectSessions(
       {
@@ -324,6 +379,33 @@ describe("report helpers", () => {
     const buckets = bucketByDay(rows, september);
     const day = buckets.find((bucket) => bucket.seconds > 0);
     expect(day?.seconds).toBe(2 * HOUR);
+  });
+
+  it("sorts the time log by the day the session ended", () => {
+    const rows = selectSessions(
+      {
+        sessions: [
+          session({
+            id: "morning",
+            startedAt: atLocal(2026, 9, 10, 9),
+            endedAt: atLocal(2026, 9, 10, 11),
+            durationSeconds: 2 * HOUR,
+          }),
+          session({
+            id: "overnight",
+            startedAt: atLocal(2026, 9, 9, 22),
+            endedAt: atLocal(2026, 9, 10, 12),
+            durationSeconds: 14 * HOUR,
+          }),
+        ],
+        projects: [project()],
+        tasks: [task()],
+        clients: [client()],
+      },
+      baseFilters
+    );
+    expect(buildTimeLog(rows, "date_asc").map((row) => row.id)).toEqual(["morning", "overnight"]);
+    expect(buildTimeLog(rows, "date_desc").map((row) => row.id)).toEqual(["overnight", "morning"]);
   });
 
   it("sorts the time log by duration", () => {
@@ -383,5 +465,29 @@ describe("report helpers", () => {
     expect(data.series.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["Dec 20"]);
     expect(data.weekday.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["Sun"]);
     expect(data.hourOfDay.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["10pm"]);
+  });
+});
+
+describe("pruneMissingReportFilters", () => {
+  it("clears a project, client, or tag that is no longer in the workspace", () => {
+    expect(
+      pruneMissingReportFilters(
+        { projectId: "gone", clientId: "gone", tag: "gone" },
+        [{ id: "p1" }],
+        [{ id: "c1" }],
+        ["design"]
+      )
+    ).toEqual({ projectId: null, clientId: null, tag: null });
+  });
+
+  it("keeps a live filter and rewrites a tag to the menu spelling", () => {
+    expect(
+      pruneMissingReportFilters(
+        { projectId: "p1", clientId: "c1", tag: "Design" },
+        [{ id: "p1" }],
+        [{ id: "c1" }],
+        ["design"]
+      )
+    ).toEqual({ projectId: "p1", clientId: "c1", tag: "design" });
   });
 });

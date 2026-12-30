@@ -13,7 +13,7 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { useApp } from "@/lib/store-supabase";
 import { formatDate, formatDuration } from "@/lib/format";
 import { indexById } from "@/lib/collections";
-import { draftExpiresAt, draftReferenceTime } from "@/lib/draft-sessions";
+import { draftExpiresAt, draftReferenceTime, isExpiredDraft } from "@/lib/draft-sessions";
 import { normalizeSession } from "@/lib/store/model";
 import type { Session } from "@/lib/types";
 
@@ -35,7 +35,7 @@ function DraftsContent() {
   const drafts = useMemo(
     () =>
       sessions
-        .filter((session) => normalizeSession(session).state === "draft")
+        .filter((session) => normalizeSession(session).state === "draft" && !isExpiredDraft(session, Date.now()))
         .slice()
         .sort((a, b) => draftReferenceTime(b) - draftReferenceTime(a)),
     [sessions]

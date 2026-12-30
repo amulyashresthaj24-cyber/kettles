@@ -8,6 +8,10 @@ import {
   groupProjectRowsByClient,
   isProjectArchived,
   projectIdForQuickTask,
+  projectsForNewWork,
+  projectIdForNewTask,
+  projectIdForNewTimeLog,
+  billableForProject,
 } from "./projects-list";
 import type { Client, Project, Session } from "./types";
 
@@ -190,6 +194,54 @@ describe("groupProjectRowsByClient", () => {
   });
 });
 
+describe("projectsForNewWork", () => {
+  it("hides archived projects unless that project is already selected", () => {
+    const projects = [
+      project({ id: "live", name: "Live" }),
+      project({ id: "archived", name: "Old", archived: true, status: "archived" }),
+    ];
+    expect(projectsForNewWork(projects).map((row) => row.id)).toEqual(["live"]);
+    expect(projectsForNewWork(projects, "archived").map((row) => row.id)).toEqual(["live", "archived"]);
+  });
+});
+
+describe("projectIdForNewTask", () => {
+  it("drops an archived or missing project so a new task does not land there", () => {
+    const projects = [
+      project({ id: "live", name: "Live" }),
+      project({ id: "archived", name: "Old", archived: true, status: "archived" }),
+    ];
+    expect(projectIdForNewTask(projects, "live")).toBe("live");
+    expect(projectIdForNewTask(projects, "archived")).toBe("");
+    expect(projectIdForNewTask(projects, "gone")).toBe("gone");
+    expect(projectIdForNewTask(projects, null)).toBe("");
+  });
+});
+
+describe("projectIdForNewTimeLog", () => {
+  it("does not move a new log onto another project when the filter is archived", () => {
+    const projects = [
+      project({ id: "live", name: "Live" }),
+      project({ id: "archived", name: "Old", archived: true, status: "archived" }),
+    ];
+    expect(projectIdForNewTimeLog(projects, "live")).toBe("live");
+    expect(projectIdForNewTimeLog(projects, "archived")).toBe("");
+    expect(projectIdForNewTimeLog(projects, "_none")).toBe("");
+    expect(projectIdForNewTimeLog(projects, null)).toBe("live");
+  });
+
+  it("keeps a new log on the filtered client", () => {
+    const projects = [
+      project({ id: "other", name: "Other", clientId: "client-b" }),
+      project({ id: "mine", name: "Mine", clientId: "client-a" }),
+      project({ id: "archived", name: "Old", clientId: "client-a", archived: true, status: "archived" }),
+    ];
+    expect(projectIdForNewTimeLog(projects, null, "client-a")).toBe("mine");
+    expect(projectIdForNewTimeLog(projects, null, "client-missing")).toBe("");
+    expect(projectIdForNewTimeLog(projects, "mine", "client-a")).toBe("mine");
+  });
+});
+
 describe("projectIdForQuickTask", () => {
   it("prefers the selected live project and skips archived ones", () => {
     const projects = [
@@ -200,6 +252,21 @@ describe("projectIdForQuickTask", () => {
     expect(projectIdForQuickTask(projects, "other")).toBe("other");
     expect(projectIdForQuickTask(projects, "archived")).toBe("live");
     expect(projectIdForQuickTask(projects, null)).toBe("live");
-    expect(projectIdForQuickTask([project({ id: "gone", status: "archived" })], null)).toBe("unassigned");
+    expect(projectIdForQuickTask([project({ id: "gone", status: "archived" })], null)).toBe("");
+    expect(projectIdForQuickTask([], null)).toBe("");
+  });
+});
+
+describe("billableForProject", () => {
+  it("follows the project flag and treats a missing project as internal", () => {
+    const projects = [
+      project({ id: "billable", billable: true }),
+      project({ id: "internal", billable: false }),
+    ];
+    expect(billableForProject(projects, "billable")).toBe(true);
+    expect(billableForProject(projects, "internal")).toBe(false);
+    expect(billableForProject(projects, "gone")).toBe(false);
+    expect(billableForProject(projects, "")).toBe(false);
+    expect(billableForProject(projects, null)).toBe(false);
   });
 });

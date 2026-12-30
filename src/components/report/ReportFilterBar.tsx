@@ -6,7 +6,7 @@ import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 import { cn } from "@/lib/utils";
 import type { Client, Project } from "@/lib/types";
 import type { BillableFilter, BilledFilter } from "@/lib/report/data";
-import { isProjectArchived } from "@/lib/projects-list";
+import { projectsForNewWork } from "@/lib/projects-list";
 import { ProjectMark } from "@/components/ProjectMark";
 
 export type PeriodMode = "week" | "month" | "year";
@@ -64,7 +64,7 @@ export function ReportFilterBar({
     onChange({ cursors: { ...cursors, [periodMode]: cursors[periodMode] + 1 } });
 
   const hasFilters = projectId || clientId || tag || billable !== "all" || billed !== "all";
-  const activeProjects = projects.filter((p) => !isProjectArchived(p));
+  const activeProjects = projectsForNewWork(projects, projectId);
 
   return (
     <div className="flex flex-wrap items-center gap-3 py-3 border-b border-border-subtle">
@@ -136,6 +136,7 @@ export function ReportFilterBar({
         value={tag}
         options={tagOptions.map((t) => ({ value: t, label: t }))}
         allLabel="All tags"
+        ignoreCase
         onSelect={(v) => onChange({ tag: v })}
       />
 
@@ -190,6 +191,12 @@ interface FilterDropdownProps {
   onSelect: (value: string | null) => void;
   /** Custom label to show when a value is selected (defaults to option label). */
   selectedLabel?: string;
+  /** Tag names can differ only by case. Other filters stay exact. */
+  ignoreCase?: boolean;
+}
+
+function optionMatches(option: string, value: string, ignoreCase: boolean): boolean {
+  return ignoreCase ? option.toLowerCase() === value.toLowerCase() : option === value;
 }
 
 function FilterDropdown({
@@ -200,11 +207,12 @@ function FilterDropdown({
   allLabel,
   onSelect,
   selectedLabel,
+  ignoreCase = false,
 }: FilterDropdownProps) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
 
-  const selected = value != null ? options.find((o) => o.value === value) : undefined;
+  const selected = value != null ? options.find((o) => optionMatches(o.value, value, ignoreCase)) : undefined;
   const currentLabel = value != null ? selectedLabel ?? selected?.label ?? placeholder : placeholder;
 
   return (
@@ -246,10 +254,10 @@ function FilterDropdown({
           {options.map((opt) => (
             <button
               key={opt.value}
-              aria-pressed={value === opt.value}
+              aria-pressed={value != null && optionMatches(opt.value, value, ignoreCase)}
               className={cn(
                 "w-full text-left rounded-md px-2.5 py-1.5 text-[12px] hover:bg-surface-mid transition-colors flex items-center gap-2",
-                value === opt.value ? "text-accent font-medium" : "text-text-secondary"
+                value != null && optionMatches(opt.value, value, ignoreCase) ? "text-accent font-medium" : "text-text-secondary"
               )}
               onClick={() => {
                 onSelect(opt.value);

@@ -145,7 +145,15 @@ export default function Sidebar({
             label: "Sign out",
             icon: <SignOut size={14} aria-hidden />,
             separated: true,
-            onSelect: () => void signOut(),
+            onSelect: () => {
+              void signOut().catch((error) => {
+                notify({
+                  title: "Could not sign out",
+                  description: error instanceof Error ? error.message : "Try again.",
+                  tone: "error",
+                });
+              });
+            },
           },
         ]
       : []),

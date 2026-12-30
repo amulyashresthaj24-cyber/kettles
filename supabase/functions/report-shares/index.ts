@@ -13,6 +13,7 @@ import {
 } from '../_shared/validators.ts';
 import { currentPeriodKey } from '../_shared/current-period-key.ts';
 import { SESSION_ENDED_AT_MISSING, missingEndInWindow, sessionEndedInWindowOr } from '../_shared/session-end-window.ts';
+import { rowHasReportTag, stringTags } from '../_shared/report-tags.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
 
 // ─── Constants (keep in sync with src/lib/report/share-types.ts) ─────────────
@@ -663,16 +664,14 @@ async function buildPublicSource(
   );
 
   if (filters.tag) {
-    const tagged = new Set(
-      tasks
-        .filter((t) => {
-          const tags = getData(t).tags ?? t.tags ?? [];
-          return Array.isArray(tags) && tags.includes(filters.tag);
-        })
-        .map((t) => t.id)
-    );
-    sessions = sessions.filter((s) => s.task_id && tagged.has(s.task_id));
-    tasks = tasks.filter((t) => tagged.has(t.id));
+    const taskByIdForTag = new Map(tasks.map((t) => [t.id, t]));
+    sessions = sessions.filter((s) => {
+      const task = s.task_id ? taskByIdForTag.get(s.task_id) : undefined;
+      const taskTags = task ? (getData(task).tags ?? task.tags ?? []) : [];
+      return rowHasReportTag(taskTags, getData(s).selectedTags, filters.tag);
+    });
+    const keptTaskIds = new Set(sessions.map((s) => s.task_id).filter(Boolean));
+    tasks = tasks.filter((t) => keptTaskIds.has(t.id));
     const projectIds = new Set(sessions.map((s) => s.project_id).filter(Boolean));
     projects = projects.filter((p) => projectIds.has(p.id));
   }
@@ -713,6 +712,7 @@ async function buildPublicSource(
       endedAt: new Date(s.ended_at).getTime(),
       durationSeconds: s.duration_seconds ?? 0,
       state: 'confirmed' as const,
+      ...(stringTags(d.selectedTags).length ? { selectedTags: stringTags(d.selectedTags) } : {}),
       // Opt-in only. Without it the shared report shows no AI attribution at
       // all, rather than a misleading zero.
       ...(options.showAgentSplit && Array.isArray(d.agentSegments)

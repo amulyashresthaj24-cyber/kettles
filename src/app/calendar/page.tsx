@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
-import { taskDateTimestamp } from "@/lib/task-dates";
+import { taskDateTimestamp, taskHasDueDay } from "@/lib/task-dates";
 import { isOverdueBefore } from "@/lib/task-view";
 import { AddTaskModal } from "@/components/AddTaskModal";
 import { TaskDetailSidebar } from "@/components/TaskDetailSidebar";
@@ -592,6 +592,7 @@ export default function CalendarPage() {
         }}
         editingTask={editingTask}
         defaultDateRange={selectedDateRange}
+        defaultProjectId={filterProject !== "all" ? filterProject : undefined}
       />
     </div>
   );
@@ -1206,7 +1207,9 @@ function DayView({
               const ev = item;
               const isDone = ev.task.status === "done";
               const isActive = ev.task.id === activeTaskId;
-              const timeStr = ev.date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+              const timeStr = taskHasDueDay(ev.task)
+                ? null
+                : ev.date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
               return (
                 <div
                   key={ev.task.id}
@@ -1228,7 +1231,7 @@ function DayView({
                   >
                     {ev.task.title}
                   </div>
-                  {height > 32 && (
+                  {height > 32 && timeStr && (
                     <div className="text-[11px] mt-0.5 tabular-nums" style={{ color: ev.color, opacity: 0.75 }}>
                       {timeStr}
                     </div>
@@ -1541,7 +1544,9 @@ function UpcomingTaskRow({
 }) {
   const setTaskStatus = useApp((s) => s.setTaskStatus);
   const { notify } = useNotification();
-  const timeStr = ev.date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const timeStr = taskHasDueDay(ev.task)
+    ? null
+    : ev.date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const isDone = ev.task.status === "done";
   const isActive = ev.task.id === activeTaskId;
 
@@ -1585,7 +1590,7 @@ function UpcomingTaskRow({
         >
           {ev.task.title}
         </span>
-        {showTime && (
+        {showTime && timeStr && (
           <div className="flex items-center gap-1 mt-0.5">
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" style={{ color: "var(--text-muted)" }}>
               <rect x="1" y="2" width="10" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.2" />

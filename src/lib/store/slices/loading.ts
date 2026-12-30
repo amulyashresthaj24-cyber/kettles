@@ -3,18 +3,69 @@
 import { api } from "../../supabase";
 import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
-import { ackLocalSessionRepairs, freezeStaleRunning, isRemoteId, normalizeSession, reconcileOpenTimers, reconcileSessionTasks, repairCachedSessions, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
+import { ackLocalSessionRepairs, elapsedFor, freezeStaleRunning, isOpenTimer, isRemoteId, normalizeSession, reconcileOpenTimers, reconcileSessionTasks, repairCachedSessions, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
 import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, orphanStartCollides, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
 import type { GetState, SetState, State } from "../types";
-import { adoptServerSessionId, clearSessionAliases, handleSessionApiError, persistSessionPatch, queueMutation, serialWrite, settleWrites, writeEntity } from "../writes";
+import { adoptServerSessionId, clearSessionAliases, handleSessionApiError, persistSessionPatch, queueMutation, resolveSessionId, serialWrite, settleWrites, writeEntity } from "../writes";
 import { clearPendingManualTasks } from "./sessions";
 import { DEFAULT_PREFERENCES } from "../defaults";
 import { toLocalDateString } from "../../billed";
+import { uid } from "../../format";
+import { clearSessionNoteDraft, readSessionNoteDraft } from "../../session-note-draft";
 
 function pendingIdleId(sessions: Session[]): string | null {
   return sessions.find((session) => session.pendingIdleRecovery?.status === "pending")?.id ?? null;
+}
+
+/**
+ * The companion can confirm a timer the app still has open. The unsaved note
+ * lives only in the app, so a reload that accepts the remote close has to keep
+ * that note or the hours land with nothing the user typed.
+ */
+function withPendingNoteOnClosedTimer(
+  sessions: Session[],
+  previousActiveId: string | null,
+  pendingNote: string
+): { sessions: Session[]; notePatch: { id: string; notes: Session["notes"]; updatedAt: number } | null } {
+  if (!pendingNote || !previousActiveId) return { sessions, notePatch: null };
+  const closed = sessions.find(
+    (session) =>
+      session.id === previousActiveId || resolveSessionId(previousActiveId) === session.id
+  );
+  if (!closed) {
+    clearSessionNoteDraft();
+    return { sessions, notePatch: null };
+  }
+  if (isOpenTimer(closed)) return { sessions, notePatch: null };
+  if ((closed.notes ?? []).some((note) => note.text === pendingNote)) {
+    clearSessionNoteDraft();
+    return { sessions, notePatch: null };
+  }
+  const notes = [
+    ...(closed.notes ?? []),
+    { id: uid(), timestamp: elapsedFor(normalizeSession(closed)), text: pendingNote },
+  ];
+  const updatedAt = Date.now();
+  return {
+    sessions: sessions.map((session) =>
+      session.id === closed.id ? { ...session, notes, updatedAt, unacked: true as const } : session
+    ),
+    notePatch: { id: closed.id, notes, updatedAt },
+  };
+}
+
+async function persistPendingNoteOnClosedTimer(
+  notePatch: { id: string; notes: Session["notes"]; updatedAt: number } | null
+) {
+  if (!notePatch) return;
+  try {
+    await persistSessionPatch(notePatch.id, { notes: notePatch.notes, updatedAt: notePatch.updatedAt });
+    clearSessionNoteDraft();
+  } catch (error) {
+    console.warn("Could not save a timer note after the session closed elsewhere:", error);
+  }
 }
 
 /**
@@ -30,9 +81,14 @@ async function recoverOrphanLocalSessions(get: GetState, set: SetState, remoteSe
     if (isRemoteId(session.id) || pendingDeletes.has(session.id)) return false;
     if (engine.hasPending("sessions", session.id) || engine.hasPendingCreate("sessions", session.id)) return false;
     const normalized = normalizeSession(session);
-    // An open unclassified timer stays on this device until it is stopped.
-    // A banked draft that was already meant for the server is recovered.
-    return normalized.state === "draft" || !normalized.isDraft;
+    // Banked drafts, classified timers, and an open unclassified timer all
+    // have to reach the server. The companion cannot see a row that stayed
+    // on this device, and it would start a second clock beside it.
+    return (
+      normalized.state === "draft" ||
+      !normalized.isDraft ||
+      isOpenTimer(normalized)
+    );
   });
 
   for (const local of orphans) {
@@ -241,20 +297,28 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
             const remote = await fetchRemoteSessions(get());
             const deletedSessions = getSyncEngine().getPendingDeletes("sessions");
             const remoteSessionsFiltered = remote.sessions.filter((s) => !deletedSessions.has(s.id));
+            const previousActiveId = get().activeSessionId;
+            const pendingNote = readSessionNoteDraft().trim();
             const merged = dropDeletedElsewhere(
               mergeSessionLists(remoteSessionsFiltered, get().sessions.filter((s) => !deletedSessions.has(s.id))),
               remote,
-              get().activeSessionId
+              previousActiveId
             );
             const repaired = repairCachedSessions(merged);
             const frozenSessions = freezeStaleRunning(repaired);
-            const reconciled = reconcileOpenTimers(frozenSessions, get().activeSessionId);
+            const reconciled = reconcileOpenTimers(frozenSessions, previousActiveId);
+            const noted = withPendingNoteOnClosedTimer(
+              ackLocalSessionRepairs(merged, reconciled.sessions),
+              previousActiveId,
+              pendingNote
+            );
             set({
-              sessions: ackLocalSessionRepairs(merged, reconciled.sessions),
+              sessions: noted.sessions,
               activeSessionId: reconciled.activeSessionId,
-              pendingIdleRecoverySessionId: pendingIdleId(reconciled.sessions),
+              pendingIdleRecoverySessionId: pendingIdleId(noted.sessions),
               ...sessionSyncMarks(remote),
             });
+            await persistPendingNoteOnClosedTimer(noted.notePatch);
             await persistReopenedTimers(merged, repaired);
             await persistClearedFrozenAt(merged, repaired);
             await persistClassifiedTimers(merged, repaired);
@@ -269,6 +333,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
               pendingIdleRecoverySessionId: pendingIdleId(recovered.sessions),
             });
             await persistFrozenSessions(reconciled.sessions, recovered.sessions);
+            void get().pruneExpiredDrafts();
           } catch (error) {
             console.error('Failed to load sessions:', error);
           }
@@ -310,16 +375,23 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       const deletedSessions = syncEngine.getPendingDeletes("sessions");
 
       const remoteSessionsFiltered = remoteSessions.sessions.filter((s) => !deletedSessions.has(s.id));
+      const previousActiveId = get().activeSessionId;
+      const pendingNote = readSessionNoteDraft().trim();
 
       const mergedSessions = dropDeletedElsewhere(
         mergeSessionLists(remoteSessionsFiltered, get().sessions.filter((s) => !deletedSessions.has(s.id))),
         remoteSessions,
-        get().activeSessionId
+        previousActiveId
       );
       const repairedSessions = repairCachedSessions(mergedSessions);
       const frozenSessions = freezeStaleRunning(repairedSessions);
-      const reconciled = reconcileOpenTimers(frozenSessions, get().activeSessionId);
-      const sessions = ackLocalSessionRepairs(mergedSessions, reconciled.sessions);
+      const reconciled = reconcileOpenTimers(frozenSessions, previousActiveId);
+      const noted = withPendingNoteOnClosedTimer(
+        ackLocalSessionRepairs(mergedSessions, reconciled.sessions),
+        previousActiveId,
+        pendingNote
+      );
+      const sessions = noted.sessions;
 
       const tasks = reconcileSessionTasks(
         withTaskDisplayFallbacks(mergeRemoteRows("tasks", tasksResult.tasks || [], get().tasks)),
@@ -348,6 +420,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         initialLoadError: null,
         ...sessionSyncMarks(remoteSessions),
       });
+      await persistPendingNoteOnClosedTimer(noted.notePatch);
       await persistReopenedTimers(mergedSessions, repairedSessions);
       await persistClearedFrozenAt(mergedSessions, repairedSessions);
       await persistClassifiedTimers(mergedSessions, repairedSessions);
@@ -475,6 +548,9 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
     cancelPreferencesPush();
     clearSessionAliases();
     clearPendingManualTasks();
+    // The note draft is module state, not part of the store. Leaving it would
+    // prefill the next account's timer on this same tab.
+    clearSessionNoteDraft();
     set({
       clients: [],
       projects: [],
@@ -496,6 +572,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       sessionsFullSyncAt: undefined,
       reportShares: [],
       reportSharesLoaded: false,
+      reportSharesLoadFailed: false,
       profile: null,
       profileLoaded: false,
       // Preferences are per account. Keeping them let the next account on this

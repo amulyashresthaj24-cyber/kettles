@@ -52,6 +52,8 @@ export interface State {
   sessionsFullSyncAt?: number;
   reportShares: ReportShare[];
   reportSharesLoaded: boolean;
+  /** True when the last share-list read failed. An empty list is then not "no links". */
+  reportSharesLoadFailed: boolean;
   /** `user_profiles` row for the signed-in user. null = not loaded, or none yet. */
   profile: UserProfile | null;
   profileLoaded: boolean;
@@ -116,7 +118,10 @@ export interface State {
   resumeSession: () => Promise<void>;
   finishSession: () => Promise<void>;
   resumeFromFinishing: () => Promise<void>;
-  confirmSession: (adjustedSeconds?: number) => Promise<Session | null>;
+  confirmSession: (
+    adjustedSeconds?: number,
+    bounds?: { startedAt: number; endedAt: number }
+  ) => Promise<Session | null>;
   saveSessionAsDraft: () => Promise<boolean>;
   reviewDraftSession: (id: string) => Promise<boolean>;
   discardSession: () => Promise<void>;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTaskCompletedOnDay, isTaskOnDay, normalizeDueDay, taskDateTimestamp } from "./task-dates";
+import { isTaskCompletedOnDay, isTaskOnDay, normalizeDueDay, taskDateTimestamp, taskHasDueDay } from "./task-dates";
 import type { Task } from "./types";
 
 function task(partial: Partial<Task> = {}): Task {
@@ -12,6 +12,13 @@ function task(partial: Partial<Task> = {}): Task {
     ...partial,
   };
 }
+
+describe("taskHasDueDay", () => {
+  it("treats a due day as date-only, not a clock time", () => {
+    expect(taskHasDueDay({ dateRange: "2026-09-10" })).toBe(true);
+    expect(taskHasDueDay({ dateRange: undefined })).toBe(false);
+  });
+});
 
 describe("taskDateTimestamp", () => {
   it("prefers the due date at local noon", () => {

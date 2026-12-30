@@ -6,6 +6,9 @@ import { uid } from "../../format";
 import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdleRecoveryPatch } from "../../idle-recovery";
 import { parseBilledThrough, shouldAdvanceBilledThrough } from "../../billed";
 import { TIMELINE_VERSION, durationAtIdleStart, hasTruthfulTimeline, idleStartedAt } from "../../session-timeline";
+import { notesAfterStartShift } from "../../timer-adjust";
+import { clearSessionNoteDraft, readSessionNoteDraft } from "../../session-note-draft";
+import { isProjectArchived } from "../../projects-list";
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
 import { elapsedFor, isClassifiedSession, isOpenTimer, isRemoteId, normalizeSession, reconcileOpenTimers } from "../model";
 import type { GetState, SetState, State } from "../types";
@@ -18,8 +21,55 @@ function idleBlocksTimer(session: Session): boolean {
   return isResolvable(normalizeSession(session).pendingIdleRecovery);
 }
 
+function pendingSessionNote(): string {
+  return readSessionNoteDraft().trim();
+}
+
+/** Pet and tray closes never see the timer page's unsaved note field. */
+async function savePendingSessionNote(get: GetState): Promise<boolean> {
+  const text = pendingSessionNote();
+  if (!text) return true;
+  const saved = await get().addSessionNote(text);
+  if (saved) clearSessionNoteDraft();
+  return saved;
+}
+
+/** Companion drafts carry tags before they have a task. Put those tags on the task. */
+async function applyCompanionTags(
+  taskId: string,
+  session: Session,
+  get: GetState
+): Promise<void> {
+  const extra = (session.selectedTags ?? []).map((tag) => tag.trim()).filter(Boolean);
+  if (!taskId || extra.length === 0) return;
+  const task = get().tasks.find((row) => row.id === taskId);
+  if (!task) return;
+  const tags = [...(task.tags ?? [])];
+  let changed = false;
+  for (const tag of extra) {
+    if (tags.some((item) => item.toLowerCase() === tag.toLowerCase())) continue;
+    tags.push(tag);
+    changed = true;
+  }
+  if (!changed) return;
+  try {
+    await get().updateTask(taskId, { tags });
+  } catch {
+    // The hours are already classified. A refused tag write rolls the task
+    // back and surfaces through the store error.
+  }
+}
+
 function localOpenTimerBlocksStart(get: GetState): boolean {
   return isClosingSession() || !!get().activeSessionId || get().sessions.some(isOpenTimer);
+}
+
+function archivedProjectBlocksStart(projectId: string | null | undefined, get: GetState, set: SetState): boolean {
+  if (!projectId) return false;
+  const project = get().projects.find((row) => row.id === projectId);
+  if (!project || !isProjectArchived(project)) return false;
+  set({ error: "That project is archived." });
+  return true;
 }
 
 function dropLocalStart(localId: string, get: GetState, set: SetState) {
@@ -34,8 +84,8 @@ function dropLocalStart(localId: string, get: GetState, set: SetState) {
  * another device. The new clock is already on screen; if the server already
  * has one open, take the local start back down and keep the server timer.
  */
-async function adoptRemoteOpenTimers(get: GetState, set: SetState): Promise<void> {
-  if (!isOnline()) return;
+async function adoptRemoteOpenTimers(get: GetState, set: SetState): Promise<boolean> {
+  if (!isOnline()) return true;
   try {
     try {
       await getSyncEngine().flush();
@@ -45,7 +95,7 @@ async function adoptRemoteOpenTimers(get: GetState, set: SetState): Promise<void
     await settleWrites("sessions");
     const listed = await api.sessions.list({ active: true });
     const remoteOpen = (listed.sessions ?? []).map((session) => normalizeSession(session)).filter(isOpenTimer);
-    if (remoteOpen.length === 0) return;
+    if (remoteOpen.length === 0) return true;
     const byId = new Map(get().sessions.map((session) => [session.id, session]));
     for (const row of remoteOpen) {
       byId.set(row.id, normalizeSession({ ...byId.get(row.id), ...row }));
@@ -55,8 +105,10 @@ async function adoptRemoteOpenTimers(get: GetState, set: SetState): Promise<void
       sessions: reconciled.sessions,
       activeSessionId: reconciled.activeSessionId,
     });
+    return true;
   } catch {
-    // Review still has the local open-timer check, and the server refuses a reopen beside another open row.
+    // Online, but the open-timer check failed. Opening the draft could leave two clocks.
+    return false;
   }
 }
 
@@ -226,22 +278,39 @@ async function confirmSessionNow(
   session: Session,
   normalized: Session,
   adjustedSeconds: number | undefined,
+  bounds: { startedAt: number; endedAt: number } | undefined,
   set: SetState,
   get: GetState
 ) {
-  const durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
+  let durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
   // Prefer freeze/pause time. Legacy rows confirmed long after a pause still
   // get their end pulled back; version 2 rows keep the pause itself.
-  const endedAt = closedEndedAt(normalized, durationSeconds);
+  let startedAt = normalized.startedAt;
+  let endedAt = closedEndedAt(normalized, durationSeconds);
+  let notes = normalized.notes;
+  const adjusted =
+    bounds &&
+    Number.isFinite(bounds.startedAt) &&
+    Number.isFinite(bounds.endedAt) &&
+    bounds.endedAt > bounds.startedAt;
+  if (adjusted && bounds) {
+    startedAt = bounds.startedAt;
+    endedAt = bounds.endedAt;
+    notes = notesAfterStartShift(normalized.notes, normalized.startedAt, startedAt);
+    const wallSeconds = Math.max(0, Math.round((endedAt - startedAt) / 1000));
+    durationSeconds = Math.min(durationSeconds, wallSeconds);
+  }
   const patch = {
     state: "confirmed" as const,
     paused: true,
+    startedAt,
     endedAt,
     durationSeconds,
     isDraft: false,
     frozenAt: null,
     updatedAt: Date.now(),
     unacked: true as const,
+    ...(adjusted ? { notes } : {}),
   };
 
   // Banked on screen at once; the write follows in the session lane.
@@ -276,7 +345,10 @@ async function confirmSessionNow(
       state: "confirmed",
       paused: true,
       isDraft: false,
-      notes: normalized.notes,
+      startedAt: typeof remote.startedAt === "number" ? remote.startedAt : startedAt,
+      endedAt: typeof remote.endedAt === "number" ? remote.endedAt : endedAt,
+      durationSeconds: typeof remote.durationSeconds === "number" ? remote.durationSeconds : durationSeconds,
+      notes: Array.isArray(remote.notes) && remote.notes.length ? remote.notes : notes,
       frozenAt: undefined,
     });
     delete banked.unacked;
@@ -344,8 +416,9 @@ async function stopSessionNow(
       if (isRemoteId(target)) {
         return writeEntity<Session>("sessions", "update", target, patch as Record<string, unknown>);
       }
-      // Unclassified drafts stay on this device. A classified session whose
-      // task was deleted still has to be created on the server.
+      // An unclassified draft is not banked. A leftover local row that never
+      // reached the server stays here. A classified session whose task was
+      // deleted still has to be created on the server.
       if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
         return Promise.resolve(null);
       }
@@ -432,6 +505,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (localOpenTimerBlocksStart(get)) return null;
     const task = get().tasks.find((t) => t.id === taskId);
     if (!task) return null;
+    if (archivedProjectBlocksStart(task.projectId, get, set)) return null;
     
     const project = get().projects.find((p) => p.id === task.projectId);
 
@@ -459,6 +533,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       activeSessionId: local.id,
       error: null,
     });
+    clearSessionNoteDraft();
 
     if (await remoteOpenTimerBlocksStart(local.id, get, set)) return null;
 
@@ -508,26 +583,62 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
   startDraftSession: async (projectId = "", billable = false, estimateMinutes) => {
     if (localOpenTimerBlocksStart(get)) return null;
-    const session: Session = {
-      id: uid(),
+    if (archivedProjectBlocksStart(projectId, get, set)) return null;
+    // The companion and other devices only see server rows. A draft that stays
+    // on this device used to let the extension start a second open timer.
+    const payload = {
       taskId: "",
       projectId,
       billable,
       startedAt: Date.now(),
       durationSeconds: 0,
       paused: false,
-      state: "running",
+      state: "running" as const,
       isDraft: true,
-      notes: [],
-      estimateMinutes,
+      notes: [] as Session["notes"],
       timelineVersion: TIMELINE_VERSION,
     };
+    const local = {
+      ...normalizeSession({ ...payload, projectId: payload.projectId ?? "", id: uid() }),
+      estimateMinutes,
+    };
     set({
-      sessions: [...get().sessions, session],
-      activeSessionId: session.id,
+      sessions: [...get().sessions, local],
+      activeSessionId: local.id,
+      error: null,
     });
-    if (await remoteOpenTimerBlocksStart(session.id, get, set)) return null;
-    return get().sessions.find((row) => row.id === session.id) ?? session;
+    clearSessionNoteDraft();
+    if (await remoteOpenTimerBlocksStart(local.id, get, set)) return null;
+    const current = get().sessions.find((session) => session.id === local.id);
+    // Discard, confirm, or stop can land while the open-timer check is in flight.
+    if (!current) return null;
+    if (!isOpenTimer(current) || current.state === "finishing") {
+      return current;
+    }
+    let created: Session | null;
+    try {
+      created = await serialWrite("sessions", () =>
+        writeEntity<Session>("sessions", "create", local.id, {
+          ...payload,
+          startedAt: current.startedAt,
+          paused: current.paused,
+          state: current.state,
+          durationSeconds: current.durationSeconds,
+          frozenAt: current.frozenAt,
+          resumedAt: current.resumedAt,
+        })
+      );
+    } catch (error) {
+      // The server refused the timer outright. Take it back off the screen.
+      set({
+        sessions: get().sessions.filter((s) => s.id !== local.id),
+        activeSessionId: get().activeSessionId === local.id ? null : get().activeSessionId,
+        error: error instanceof Error ? error.message : "Failed to start session",
+      });
+      return null;
+    }
+    if (created) adoptServerSessionId(local.id, created, set, get);
+    return get().sessions.find((s) => s.id === resolveSessionId(local.id)) ?? local;
   },
 
   beginAgentRun: (run) => {
@@ -897,13 +1008,20 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const normalized = normalizeSession(session);
     if (normalized.state !== "running" && normalized.state !== "paused") return;
     if (idleBlocksTimer(normalized)) return;
+    // Stay synchronous when there is no typed note, so a confirm that starts
+    // in the same turn still sees the timer close.
+    if (pendingSessionNote() && !(await savePendingSessionNote(get))) return;
+    const currentId = get().activeSessionId;
+    const saved = currentId ? get().sessions.find((s) => s.id === currentId) : undefined;
+    if (!saved || (saved.id !== id && resolveSessionId(id) !== saved.id)) return;
+    const current = normalizeSession(saved);
     // If already paused, keep the pause timestamp — don't stretch endedAt to "now".
     const durationSeconds =
-      normalized.state === "paused" ? normalized.durationSeconds : elapsedFor(normalized);
+      current.state === "paused" ? current.durationSeconds : elapsedFor(current);
     const frozenAt =
-      normalized.state === "paused"
-        ? (normalized.frozenAt ??
-            Math.min(Date.now(), normalized.startedAt + durationSeconds * 1000))
+      current.state === "paused"
+        ? (current.frozenAt ??
+            Math.min(Date.now(), current.startedAt + durationSeconds * 1000))
         : Date.now();
     const patch: Partial<Session> = {
       state: "finishing",
@@ -912,10 +1030,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       durationSeconds,
       // Back from review used to live only in a page ref, so a reload resumed
       // a timer that had been paused before Finish.
-      finishFromPaused: normalized.state === "paused",
+      finishFromPaused: current.state === "paused",
     };
 
-    await applySessionPatch(id, patch, "Failed to finish session", set, get);
+    await applySessionPatch(saved.id, patch, "Failed to finish session", set, get);
   },
 
   resumeFromFinishing: async () => {
@@ -939,7 +1057,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     await applySessionPatch(id, patch, "Failed to resume session", set, get);
   },
 
-  confirmSession: async (adjustedSeconds) => {
+  confirmSession: async (adjustedSeconds, bounds) => {
     const classifying = waitForDraftClassify();
     if (classifying) await classifying;
     const id = get().activeSessionId;
@@ -953,9 +1071,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
       return null;
     }
+    if (pendingSessionNote() && !(await savePendingSessionNote(get))) return null;
+    const currentId = get().activeSessionId;
+    const saved = currentId ? get().sessions.find((s) => s.id === currentId) : undefined;
+    if (!saved || (saved.id !== id && resolveSessionId(id) !== saved.id)) return null;
     beginSessionClose();
     try {
-      return await confirmSessionNow(id, session, normalized, adjustedSeconds, set, get);
+      return await confirmSessionNow(saved.id, saved, normalizeSession(saved), adjustedSeconds, bounds, set, get);
     } finally {
       endSessionClose();
     }
@@ -970,6 +1092,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!session) return false;
     const normalized = normalizeSession(session);
     if (idleBlocksTimer(normalized)) return false;
+    if (pendingSessionNote() && !(await savePendingSessionNote(get))) return false;
+    const currentId = get().activeSessionId ?? id;
     const patch: Partial<Session> = {
       state: "draft",
       // A timer that already has a task, or that stayed classified after the
@@ -982,7 +1106,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     };
     beginSessionClose();
     try {
-      return await applySessionPatch(id, patch, "Failed to save session as draft", set, get, {
+      return await applySessionPatch(currentId, patch, "Failed to save session as draft", set, get, {
         clearActive: true,
       });
     } finally {
@@ -994,7 +1118,14 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return false;
     if (normalizeSession(session).state !== "draft") return false;
-    await adoptRemoteOpenTimers(get, set);
+    if (isExpiredDraft(session, Date.now())) {
+      set({ error: "That draft has expired." });
+      return false;
+    }
+    if (!(await adoptRemoteOpenTimers(get, set))) {
+      set({ error: "Couldn't check for another open timer." });
+      return false;
+    }
     // Opening a draft while another timer is open used to leave that timer
     // running in the background, still counting, with no clock on screen.
     if (isClosingSession() || get().sessions.some((row) => row.id !== id && isOpenTimer(row))) {
@@ -1026,6 +1157,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const id = get().activeSessionId;
     if (!id) return;
     await deleteSessionRecord(id, set, get, "Failed to discard session");
+    if (!get().activeSessionId) clearSessionNoteDraft();
   },
 
   deleteDraftSession: async (id) => {
@@ -1048,12 +1180,15 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       if (!id) return false;
       const session = get().sessions.find((s) => s.id === id);
       if (!session) return false;
+      // A draft already on this project can still be named after the project is archived.
+      if (projectId !== session.projectId && archivedProjectBlocksStart(projectId, get, set)) return false;
       const patch = { taskId, projectId, billable, isDraft: false, updatedAt: Date.now(), unacked: true as const };
       set({
         sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
       });
       try {
         await persistSessionPatch(id, patch);
+        await applyCompanionTags(taskId, session, get);
         return true;
       } catch (error) {
         rollbackSessionPatch(id, patch, session, set, get);
@@ -1114,7 +1249,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return false;
     const notes = (session.notes ?? []).filter((note) => note.id !== noteId);
-    const patch = { notes, updatedAt: Date.now(), unacked: true as const };
+    const deletedNoteIds = Array.from(new Set([...(session.deletedNoteIds ?? []), noteId]));
+    const patch = { notes, deletedNoteIds, updatedAt: Date.now(), unacked: true as const };
     set({ sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
     try {
       await persistSessionPatch(id, patch);
@@ -1140,9 +1276,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
       return null;
     }
+    if (pendingSessionNote() && !(await savePendingSessionNote(get))) return null;
+    const currentId = get().activeSessionId;
+    const saved = currentId ? get().sessions.find((s) => s.id === currentId) : undefined;
+    if (!saved || (saved.id !== id && resolveSessionId(id) !== saved.id)) return null;
     beginSessionClose();
     try {
-      return await stopSessionNow(id, session, normalized, set, get);
+      return await stopSessionNow(saved.id, saved, normalizeSession(saved), set, get);
     } finally {
       endSessionClose();
     }
@@ -1176,6 +1316,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const project = projectId ? get().projects.find((p) => p.id === projectId) : undefined;
     if (projectId && !project) {
       set({ error: "Project not found" });
+      return null;
+    }
+    if (project && isProjectArchived(project)) {
+      set({ error: "That project is archived." });
       return null;
     }
     if (!input.startedAt || !input.endedAt || input.endedAt <= input.startedAt) {
@@ -1305,8 +1449,14 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         const nextTitle = input.taskTitle?.trim();
         const taskPatch: { title?: string; projectId?: string | null } = {};
         if (nextTitle && nextTitle !== t.title) taskPatch.title = nextTitle;
-        // Keep task ↔ project consistent when the entry moves projects.
-        if ((t.projectId || "") !== projectId) taskPatch.projectId = projectId || null;
+        // Keep task ↔ project consistent when this is the task's only log.
+        // Moving the task while other hours stay on the old project splits the work.
+        const taskHasOtherHours = get().sessions.some(
+          (session) => session.id !== id && session.taskId === taskId
+        );
+        if (!taskHasOtherHours && (t.projectId || "") !== projectId) {
+          taskPatch.projectId = projectId || null;
+        }
         if (Object.keys(taskPatch).length > 0) {
           undoTask = { id: taskId, title: t.title, projectId: t.projectId ?? null };
           await get().updateTask(taskId, taskPatch);
@@ -1316,20 +1466,38 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         return null;
       }
 
-      const durationSeconds = Math.max(1, Math.round((input.endedAt - input.startedAt) / 1000));
+      // The edit dialog only has minute clocks. A paused timer can have a
+      // shorter worked duration than that wall span, and the original stamps
+      // can include seconds. Saving the same clocks must keep both.
+      const sameMinute = (left: number, right: number) => Math.floor(left / 60_000) === Math.floor(right / 60_000);
+      const clocksUnchanged =
+        typeof existing.endedAt === "number" &&
+        sameMinute(input.startedAt, existing.startedAt) &&
+        sameMinute(input.endedAt, existing.endedAt);
+      const startedAt = clocksUnchanged ? existing.startedAt : input.startedAt;
+      const endedAt = clocksUnchanged ? existing.endedAt! : input.endedAt;
+      const durationSeconds = clocksUnchanged
+        ? existing.durationSeconds
+        : Math.max(1, Math.round((endedAt - startedAt) / 1000));
+      // The report joins every note into one description. Saving that same
+      // text must keep the original notes, including their timestamps.
+      const joinedNotes = (existing.notes ?? [])
+        .map((note) => note.text?.trim())
+        .filter(Boolean)
+        .join("; ");
       const notes =
-        input.description !== undefined
-          ? input.description.trim()
+        input.description === undefined || input.description.trim() === joinedNotes
+          ? existing.notes ?? []
+          : input.description.trim()
             ? [{ id: uid(), timestamp: 0, text: input.description.trim() }]
-            : []
-          : existing.notes ?? [];
+            : [];
 
       const patch = {
         taskId,
         projectId,
         billable: input.billable ?? existing.billable,
-        startedAt: input.startedAt,
-        endedAt: input.endedAt,
+        startedAt,
+        endedAt,
         durationSeconds,
         paused: true,
         state: "confirmed" as const,

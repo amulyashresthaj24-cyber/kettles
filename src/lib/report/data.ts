@@ -46,6 +46,64 @@ export function isReportableSession(s: Session): boolean {
   return !!s.endedAt && s.isDraft !== true && (s.state ?? "confirmed") === "confirmed";
 }
 
+/** Companion tags and task tags can differ only by case. The filter treats those as one tag. */
+export function reportTagsInclude(tags: readonly string[], tag: string): boolean {
+  const needle = tag.trim().toLowerCase();
+  if (!needle) return false;
+  return tags.some((item) => item.trim().toLowerCase() === needle);
+}
+
+/** Pick the menu spelling for a tag filter, ignoring case. */
+export function canonicalReportTag(options: readonly string[], tag: string | null): string | null {
+  if (!tag) return null;
+  const needle = tag.trim().toLowerCase();
+  if (!needle) return null;
+  return options.find((option) => option.trim().toLowerCase() === needle) ?? tag;
+}
+
+/**
+ * Drop a project, client, or tag filter whose id is gone. A stale report link
+ * would otherwise hide every hour behind an unnamed chip.
+ */
+export function pruneMissingReportFilters(
+  filters: { projectId: string | null; clientId: string | null; tag: string | null },
+  projects: readonly { id: string }[],
+  clients: readonly { id: string }[],
+  tags: readonly string[]
+): { projectId: string | null; clientId: string | null; tag: string | null } {
+  const projectId =
+    filters.projectId && projects.some((project) => project.id === filters.projectId)
+      ? filters.projectId
+      : null;
+  const clientId =
+    filters.clientId && clients.some((client) => client.id === filters.clientId)
+      ? filters.clientId
+      : null;
+  const knownTag =
+    !!filters.tag &&
+    tags.some((option) => option.trim().toLowerCase() === filters.tag!.trim().toLowerCase());
+  return {
+    projectId,
+    clientId,
+    tag: knownTag ? canonicalReportTag(tags, filters.tag) : null,
+  };
+}
+
+/** First spelling wins, so a task tag keeps its casing when a session stored another. */
+export function uniqueReportTags(tags: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const tag of tags) {
+    const trimmed = tag.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(trimmed);
+  }
+  return unique;
+}
+
 /**
  * Align the wall-clock range with durationSeconds when they disagree.
  *
@@ -166,8 +224,12 @@ export function selectSessions(src: ReportSource, filters: ReportFilters): Enric
     if (filters.billed === "unbilled" && billed) continue;
 
     const task = s.taskId ? taskById.get(s.taskId) : undefined;
-    const tags = task?.tags ?? [];
-    if (filters.tag && !tags.includes(filters.tag)) continue;
+    const tags = [...(task?.tags ?? [])];
+    for (const tag of s.selectedTags ?? []) {
+      const trimmed = tag.trim();
+      if (trimmed && !tags.some((item) => item.toLowerCase() === trimmed.toLowerCase())) tags.push(trimmed);
+    }
+    if (filters.tag && !reportTagsInclude(tags, filters.tag)) continue;
 
     const seconds = s.durationSeconds;
     const bounds = hasTruthfulTimeline(s)
@@ -501,10 +563,11 @@ export interface TagRollup {
 export function rollupByTag(rows: EnrichedSession[]): TagRollup[] {
   const map = new Map<string, TagRollup>();
   const bump = (tag: string, r: EnrichedSession) => {
-    let entry = map.get(tag);
+    const key = tag === UNTAGGED ? UNTAGGED : tag.toLowerCase();
+    let entry = map.get(key);
     if (!entry) {
       entry = { tag, seconds: 0, billableSeconds: 0, earningsCents: 0, sessionCount: 0 };
-      map.set(tag, entry);
+      map.set(key, entry);
     }
     entry.seconds += r.seconds;
     if (r.billable) entry.billableSeconds += r.seconds;
@@ -677,9 +740,11 @@ export function buildTimeLog(rows: EnrichedSession[], sort: TimeLogSort): TimeLo
       .join("; "),
   }));
 
-  if (sort === "date_asc") return logs.sort((a, b) => a.startedAt - b.startedAt);
+  // Date order follows endedAt so a session that crossed midnight stays with
+  // the day the report already counts those hours on.
+  if (sort === "date_asc") return logs.sort((a, b) => a.endedAt - b.endedAt || a.startedAt - b.startedAt);
   if (sort === "dur_desc") return logs.sort((a, b) => b.seconds - a.seconds);
-  return logs.sort((a, b) => b.startedAt - a.startedAt);
+  return logs.sort((a, b) => b.endedAt - a.endedAt || b.startedAt - a.startedAt);
 }
 
 // ─── One-call bundle ─────────────────────────────────────────────────────────

@@ -6,7 +6,7 @@ Manifest V3 Chrome extension. Version 0.2.0, unpacked only — not on the Chrome
 
 A **remote control and awareness surface** for a Kettles account you are already signed into somewhere else. It borrows the browser session from an open Kettles tab and talks to the Kettles edge functions directly.
 
-It is deliberately not a second Kettles client. It has no local store, no offline queue, no sync engine, and no cache — every popup open refetches tasks, projects, and sessions. If the network is down, the popup shows an error rather than a stale workspace.
+It is deliberately not a second Kettles client. It has no local store, no offline queue, no sync engine, and no cache — every popup open refetches tasks, projects, and the open timer. If the network is down, the popup shows an error rather than a stale workspace.
 
 **Use the web app or the desktop app for real work.** The extension covers the case where you are working in the browser, away from Kettles, and want to see or nudge the timer without switching tabs.
 
@@ -66,7 +66,7 @@ These are current V1 boundaries, not bugs to be surprised by:
 - **No token refresh.** Only the access token is stored — not the refresh token. `connect.js` reads `expires_at` but nothing persists or checks it. When the token expires, requests start returning 401 and you get a "Kettles needs reconnecting" notification. Reconnecting from a signed-in tab is the only recovery.
 - **Token at rest.** `chrome.storage.local` is not encrypted. Anything with access to the Chrome profile can read the token until it expires. Treat this as you would a session cookie.
 - **Reminders drift.** Scheduling is local via `chrome.alarms`, clamped to a 5-minute minimum (default 25). Chrome throttles alarms for suspended service workers, so reminders are approximate, not scheduled events.
-- **Each reminder tick costs three requests.** `runReminderCheck` fetches tasks, projects, and sessions in full on every fire. There is no delta endpoint.
+- **Reminder ticks stay small.** `runReminderCheck` asks only for the open timer. When a timer is running, it then asks for that timer's task and project. It does not download the task list, the project list, or the rest of the session history. The popup still loads the full task and project lists, because starting a timer and listing tags need them.
 - **Dark only.** The popup and options pages do not follow the Kettles light theme.
 - **No conflict handling.** Session writes are last-write-wins against the server. Ending a session in the extension while the desktop app has the same session open will produce whichever write lands second.
 

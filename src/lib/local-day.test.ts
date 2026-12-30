@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   addLocalDaysSameClock,
+  defaultTimeLogAnchor,
+  lastHourInputs,
   localDayBounds,
   localDayEnd,
   localDayStart,
   localHourOfDay,
   nextLocalDaySameClock,
+  rangeFromDateClocks,
   rollOvernightEnd,
 } from "./local-day";
 
@@ -81,5 +84,72 @@ describe("rollOvernightEnd", () => {
     expect(rolled - startedAt).toBe(
       new Date(2026, 2, 9, 1, 0).getTime() - startedAt
     );
+  });
+});
+
+describe("rangeFromDateClocks", () => {
+  it("rolls an earlier end clock onto the next day when both dates match", () => {
+    expect(rangeFromDateClocks("2026-12-15", "23:00", "2026-12-15", "01:00")).toEqual({
+      startedAt: new Date(2026, 11, 15, 23, 0).getTime(),
+      endedAt: new Date(2026, 11, 16, 1, 0).getTime(),
+    });
+  });
+
+  it("keeps a later end date when the end clock is after the start clock", () => {
+    expect(rangeFromDateClocks("2026-12-15", "09:00", "2026-12-16", "10:30")).toEqual({
+      startedAt: new Date(2026, 11, 15, 9, 0).getTime(),
+      endedAt: new Date(2026, 11, 16, 10, 30).getTime(),
+    });
+  });
+});
+
+describe("defaultTimeLogAnchor", () => {
+  const start = new Date(2026, 10, 1).getTime();
+  const end = new Date(2026, 10, 30, 23, 59, 59, 999).getTime();
+
+  it("keeps today when today is inside the report period", () => {
+    const now = new Date(2026, 10, 15, 14, 0).getTime();
+    expect(defaultTimeLogAnchor(start, end, now)).toBe(now);
+  });
+
+  it("uses the last day of a past period", () => {
+    const now = new Date(2026, 11, 2, 9, 0).getTime();
+    expect(defaultTimeLogAnchor(start, end, now)).toBe(end);
+  });
+
+  it("uses the first day of a future period", () => {
+    const now = new Date(2026, 9, 20, 9, 0).getTime();
+    expect(defaultTimeLogAnchor(start, end, now)).toBe(start);
+  });
+});
+
+describe("lastHourInputs", () => {
+  it("keeps both clocks on today when the last hour stayed on today", () => {
+    const now = new Date(2026, 11, 16, 14, 0).getTime();
+    expect(lastHourInputs(now)).toEqual({
+      date: "2026-12-16",
+      endDate: "2026-12-16",
+      from: "13:00",
+      to: "14:00",
+    });
+    expect(rangeFromDateClocks("2026-12-16", "13:00", "2026-12-16", "14:00")).toEqual({
+      startedAt: new Date(2026, 11, 16, 13, 0).getTime(),
+      endedAt: now,
+    });
+  });
+
+  it("starts yesterday when the last hour crossed midnight", () => {
+    const now = new Date(2026, 11, 16, 0, 30).getTime();
+    const hour = lastHourInputs(now);
+    expect(hour).toEqual({
+      date: "2026-12-15",
+      endDate: "2026-12-16",
+      from: "23:30",
+      to: "00:30",
+    });
+    expect(rangeFromDateClocks(hour.date, hour.from, hour.endDate, hour.to)).toEqual({
+      startedAt: new Date(2026, 11, 15, 23, 30).getTime(),
+      endedAt: now,
+    });
   });
 });

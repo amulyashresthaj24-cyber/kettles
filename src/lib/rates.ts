@@ -74,6 +74,19 @@ export function parseRateInput(raw: string): RateInputResult {
   return { ok: true, value: Math.round(num * 100) / 100 };
 }
 
+/** Blank input means "clear the budget" (null), not "keep the old one". */
+export function parseBudgetInput(raw: string): RateInputResult {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+
+  const num = Number(trimmed);
+  if (!Number.isFinite(num)) return { ok: false, error: "Enter a number" };
+  if (num < 0) return { ok: false, error: "Budget can't be negative" };
+  if (num === 0) return { ok: true, value: null };
+
+  return { ok: true, value: Math.round(num * 100) / 100 };
+}
+
 export function formatHourlyRate(dollarsPerHour: number): string {
   const rounded = Math.round(dollarsPerHour * 100) / 100;
   const body = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);

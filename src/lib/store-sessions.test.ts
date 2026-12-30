@@ -9,6 +9,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TIMELINE_VERSION, elapsedSecondsFor } from "./session-timeline";
+import { clearSessionNoteDraft, readSessionNoteDraft, writeSessionNoteDraft } from "./session-note-draft";
 import { uid } from "./format";
 import type { Session } from "./types";
 
@@ -106,8 +107,11 @@ let apiRefusesSessionUpdates = false;
 let apiRefusesSessionCreates = false;
 /** Session deletes are refused by the server (a 4xx, not an outage). */
 let apiRefusesDeletes = false;
+/** The open-timer list fails, so review cannot see another device's clock. */
+let apiListFails = false;
 /** Refuse only the draft classify update, so a following confirm can still land. */
 let apiRefusesClassify = false;
+let apiRefusesShareList = false;
 /** Refuse the Nth session update (1-based). 0 disables the refusal. */
 let refuseSessionUpdateOnCall = 0;
 let sessionUpdateCalls = 0;
@@ -187,6 +191,7 @@ vi.mock("./supabase", () => ({
       },
       list: async (filters?: { updatedSince?: number }) => {
         apiCalls.push({ method: "list", payload: filters });
+        if (apiListFails) throw new Error("Can't list sessions");
         const snapshot = remoteSessions;
         if (holdSessionReads) await holdSessionReads;
         if (filters?.updatedSince === undefined) return { sessions: snapshot };
@@ -241,6 +246,11 @@ vi.mock("./supabase", () => ({
     },
     profile: { get: async () => null, upsert: async () => ({}) },
     reportShares: {
+      list: async () => {
+        apiCalls.push({ method: "reportShares.list" });
+        if (apiRefusesShareList) throw new Error("503: shares unavailable");
+        return { shares: [] };
+      },
       rotateToken: async (id: string) => {
         apiCalls.push({ method: "reportShares.rotateToken", id });
         return {
@@ -342,7 +352,9 @@ beforeEach(() => {
   apiRefusesSessionUpdates = false;
   apiRefusesSessionCreates = false;
   apiRefusesDeletes = false;
+  apiListFails = false;
   apiRefusesClassify = false;
+  apiRefusesShareList = false;
   refuseSessionUpdateOnCall = 0;
   sessionUpdateCalls = 0;
   remoteTasks = [];
@@ -364,6 +376,7 @@ beforeEach(() => {
     error: null,
   });
   seedTask();
+  clearSessionNoteDraft();
 });
 
 // ─── Timeline ────────────────────────────────────────────────────────────────
@@ -512,6 +525,65 @@ describe("offline session lifecycle", () => {
     expect(apiCalls.some((call) => call.method === "create")).toBe(false);
   });
 
+  it("does not start a draft timer when the server already has one open", async () => {
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: false,
+        startedAt: Date.now() - 30_000,
+        durationSeconds: 30,
+        paused: false,
+        state: "running",
+        notes: [],
+      },
+    ];
+
+    await expect(useApp.getState().startDraftSession(PROJECT_ID)).resolves.toBeNull();
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(useApp.getState().sessions.filter((session) => session.state === "running")).toHaveLength(1);
+    expect(apiCalls.some((call) => call.method === "create")).toBe(false);
+  });
+
+  it("does not start a timer on an archived project", async () => {
+    useApp.setState({
+      projects: [{ id: PROJECT_ID, name: "Acme", billable: true, archived: true, status: "archived" } as never],
+      error: null,
+    });
+
+    await expect(useApp.getState().startSession(TASK_ID)).resolves.toBeNull();
+    await expect(useApp.getState().startDraftSession(PROJECT_ID)).resolves.toBeNull();
+    expect(useApp.getState().sessions).toHaveLength(0);
+    expect(useApp.getState().activeSessionId).toBeNull();
+    expect(useApp.getState().error).toContain("archived");
+    expect(apiCalls.some((call) => call.method === "create")).toBe(false);
+  });
+
+  it("still classifies a draft that was already on a project later archived", async () => {
+    const draft: Session = {
+      id: REMOTE_ID,
+      taskId: "",
+      projectId: PROJECT_ID,
+      billable: false,
+      startedAt: Date.now() - 60_000,
+      durationSeconds: 60,
+      paused: true,
+      state: "finishing",
+      isDraft: true,
+      notes: [],
+    };
+    useApp.setState({
+      sessions: [draft],
+      activeSessionId: draft.id,
+      projects: [{ id: PROJECT_ID, name: "Acme", billable: true, archived: true, status: "archived" } as never],
+    });
+
+    expect(await useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false)).toBe(true);
+    expect(useApp.getState().sessions[0]?.taskId).toBe(TASK_ID);
+    expect(useApp.getState().sessions[0]?.isDraft).toBe(false);
+  });
+
   it("refuses a second timer when another open session is already in the ledger", async () => {
     useApp.setState({
       sessions: [
@@ -626,12 +698,21 @@ describe("timer started offline", () => {
     expect(last?.payload).toEqual(expect.objectContaining({ state: "confirmed" }));
   });
 
-  it("keeps a never-queued draft off the queue", async () => {
+  it("creates a draft timer on the server so another device can see it", async () => {
     await useApp.getState().startDraftSession(PROJECT_ID);
+    await settleWrites("sessions");
+
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "create",
+        payload: expect.objectContaining({ isDraft: true, state: "running", taskId: "" }),
+      })
+    );
+    expect(useApp.getState().sessions[0]?.id).toBe(REMOTE_ID);
+
     await useApp.getState().pauseSession();
     await useApp.getState().discardSession();
-
-    expect(queued).toHaveLength(0);
+    expect(apiCalls.some((call) => call.method === "delete")).toBe(true);
   });
 });
 
@@ -773,6 +854,37 @@ describe("loadSessions duplicate repair", () => {
       expect.objectContaining({ id: REMOTE_ID, durationSeconds: 3600, state: "confirmed" })
     );
   });
+
+  it("creates a leftover local draft timer so the server can see it", async () => {
+    const localId = uid();
+    useApp.setState({
+      sessions: [
+        {
+          id: localId,
+          taskId: "",
+          projectId: PROJECT_ID,
+          billable: false,
+          startedAt: Date.now() - 30_000,
+          durationSeconds: 0,
+          paused: false,
+          state: "running",
+          isDraft: true,
+          notes: [],
+        },
+      ],
+      activeSessionId: localId,
+    });
+
+    await useApp.getState().loadSessions();
+
+    expect(queued).toContainEqual(
+      expect.objectContaining({
+        entity: "sessions",
+        action: "create",
+        entityId: localId,
+      })
+    );
+  });
 });
 
 // ─── Sign-out ────────────────────────────────────────────────────────────────
@@ -789,6 +901,12 @@ describe("clearAll", () => {
     expect(state.preferencesDirty).toBe(false);
     expect(state.preferencesUpdatedAt).toBeUndefined();
     expect(state.profile).toBeNull();
+  });
+
+  it("does not hand one account's unsaved timer note to the next", () => {
+    writeSessionNoteDraft("called the client");
+    useApp.getState().clearAll();
+    expect(readSessionNoteDraft()).toBe("");
   });
 });
 
@@ -1616,6 +1734,29 @@ describe("reopened drafts stay timers", () => {
     expect(useApp.getState().error).toContain("open timer");
   });
 
+  it("does not review a saved draft when the open-timer check fails", async () => {
+    const draft: Session = {
+      id: REMOTE_ID,
+      taskId: TASK_ID,
+      projectId: PROJECT_ID,
+      billable: false,
+      startedAt: Date.now() - 60_000,
+      durationSeconds: 60,
+      paused: true,
+      state: "draft",
+      isDraft: false,
+      frozenAt: Date.now(),
+      notes: [],
+    };
+    useApp.setState({ sessions: [draft], activeSessionId: null, error: null });
+    apiListFails = true;
+
+    expect(await useApp.getState().reviewDraftSession(draft.id)).toBe(false);
+    expect(useApp.getState().sessions[0]?.state).toBe("draft");
+    expect(useApp.getState().activeSessionId).toBeNull();
+    expect(useApp.getState().error).toBeTruthy();
+  });
+
   it("does not review a draft when the server already has an open timer", async () => {
     const draftId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     remoteSessions = [
@@ -1734,6 +1875,7 @@ describe("reopened drafts stay timers", () => {
     await useApp.getState().saveSessionAsDraft();
     const draft = useApp.getState().sessions[0];
     expect(draft?.state).toBe("draft");
+    expect(draft?.endedAt).toBeUndefined();
     expect(draft?.taskId).toBe(TASK_ID);
 
     expect(await useApp.getState().reviewDraftSession(draft!.id)).toBe(true);
@@ -1893,6 +2035,23 @@ describe("draft expiry and AI tracking", () => {
     });
     await useApp.getState().pruneExpiredDrafts();
     expect(useApp.getState().sessions.map((s) => s.id)).toEqual(["fresh-draft"]);
+  });
+
+  it("does not review a draft that has already expired", async () => {
+    const draft = bankedDraft(REMOTE_ID, Date.now() - 8 * DAY);
+    useApp.setState({ sessions: [draft], activeSessionId: null, error: null });
+    expect(await useApp.getState().reviewDraftSession(draft.id)).toBe(false);
+    expect(useApp.getState().sessions[0]?.state).toBe("draft");
+    expect(useApp.getState().error).toContain("expired");
+  });
+
+  it("prunes an expired draft when sessions reload", async () => {
+    const draft = bankedDraft(REMOTE_ID, Date.now() - 8 * DAY);
+    useApp.setState({ sessions: [draft], activeSessionId: null });
+    remoteSessions = [draft];
+    await useApp.getState().loadSessions();
+    await settleWrites("sessions");
+    expect(useApp.getState().sessions.map((session) => session.id)).toEqual([]);
   });
 
   it("does not record AI work when tracking is off", async () => {
@@ -2080,14 +2239,30 @@ describe("sessions on a task with no project", () => {
   });
 });
 
-describe("local drafts persist when stopped", () => {
-  it("creates a classified draft on the server when it is stopped", async () => {
+describe("companion tags land on the classified task", () => {
+  it("copies draft tags onto the task when the draft is classified", async () => {
     await useApp.getState().startDraftSession(PROJECT_ID);
+    await settleWrites("sessions");
+    const draft = useApp.getState().sessions[0];
+    useApp.setState({
+      sessions: useApp.getState().sessions.map((session) =>
+        session.id === draft.id ? { ...session, selectedTags: ["design"] } : session
+      ),
+    });
+    expect(await useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false)).toBe(true);
+    expect(useApp.getState().tasks.find((task) => task.id === TASK_ID)?.tags).toContain("design");
+  });
+});
+
+describe("local drafts persist when stopped", () => {
+  it("updates a classified draft on the server when it is stopped", async () => {
+    await useApp.getState().startDraftSession(PROJECT_ID);
+    await settleWrites("sessions");
     await useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, true);
     await settleWrites("sessions");
     apiCalls = [];
     await useApp.getState().stopSession();
-    expect(apiCalls.some((call) => call.method === "create")).toBe(true);
+    expect(apiCalls.some((call) => call.method === "update")).toBe(true);
     expect(useApp.getState().sessions[0].state).toBe("confirmed");
   });
 });
@@ -2325,6 +2500,96 @@ describe("manual sessions are marked as manual", () => {
     expect(useApp.getState().sessions.find((session) => session.id === created!.id)?.notes).toEqual([]);
   });
 
+  it("does not move a task that still has other logged hours", async () => {
+    const otherProject = "project-2";
+    const firstId = "11111111-2222-3333-4444-555555555555";
+    const secondId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const startedAt = Date.now() - 3_600_000;
+    useApp.setState({
+      projects: [
+        { id: PROJECT_ID, name: "Acme", billable: true } as never,
+        { id: otherProject, name: "Beta", billable: true } as never,
+      ],
+      sessions: [
+        {
+          id: firstId,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          endedAt: startedAt + 1_800_000,
+          durationSeconds: 1_800,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+        {
+          id: secondId,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt: startedAt + 1_800_000,
+          endedAt: startedAt + 3_600_000,
+          durationSeconds: 1_800,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+
+    const updated = await useApp.getState().updateManualSession(secondId, {
+      projectId: otherProject,
+      taskId: TASK_ID,
+      startedAt: startedAt + 1_800_000,
+      endedAt: startedAt + 3_600_000,
+      billable: true,
+    });
+
+    expect(updated?.projectId).toBe(otherProject);
+    expect(useApp.getState().sessions.find((session) => session.id === firstId)?.projectId).toBe(PROJECT_ID);
+    expect(useApp.getState().tasks.find((task) => task.id === TASK_ID)?.projectId).toBe(PROJECT_ID);
+  });
+
+  it("moves a task when its only logged hours change project", async () => {
+    const otherProject = "project-2";
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    const startedAt = Date.now() - 1_800_000;
+    useApp.setState({
+      projects: [
+        { id: PROJECT_ID, name: "Acme", billable: true } as never,
+        { id: otherProject, name: "Beta", billable: true } as never,
+      ],
+      sessions: [
+        {
+          id: sessionId,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          endedAt: startedAt + 1_800_000,
+          durationSeconds: 1_800,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+
+    await useApp.getState().updateManualSession(sessionId, {
+      projectId: otherProject,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+    });
+
+    expect(useApp.getState().tasks.find((task) => task.id === TASK_ID)?.projectId).toBe(otherProject);
+  });
+
   it("logs time for a task that has no project", async () => {
     const looseId = "task-loose";
     useApp.setState({
@@ -2361,6 +2626,23 @@ describe("manual sessions are marked as manual", () => {
     });
     expect(updated?.projectId).toBe("");
     expect(updated?.durationSeconds).toBe(900);
+  });
+
+  it("refuses a new time log on an archived project", async () => {
+    useApp.setState({
+      projects: [{ id: PROJECT_ID, name: "Acme", billable: true, archived: true, status: "archived" } as never],
+    });
+    const startedAt = Date.now() - 1_800_000;
+    const created = await useApp.getState().addManualSession({
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+    });
+    expect(created).toBeNull();
+    expect(useApp.getState().error).toBe("That project is archived.");
+    expect(useApp.getState().sessions).toEqual([]);
   });
 
   it("reuses the task when a manual log is retried after the session write fails", async () => {
@@ -3119,6 +3401,283 @@ describe("paused timers keep the pause as their end", () => {
     expect(stopped?.endedAt).toBe(frozenAt);
     expect(stopped?.frozenAt).toBeUndefined();
   });
+
+  it("keeps an adjusted start and end when the finish sheet logs the hours", async () => {
+    vi.useFakeTimers();
+    const t0 = Date.UTC(2026, 0, 1, 9, 0, 0);
+    vi.setSystemTime(t0);
+    await useApp.getState().startSession(TASK_ID);
+    vi.setSystemTime(t0 + 10 * MIN);
+    await useApp.getState().addSessionNote("called the client");
+    vi.setSystemTime(t0 + 90 * MIN);
+    await useApp.getState().finishSession();
+
+    const startedAt = t0 + 15 * MIN;
+    const endedAt = t0 + 75 * MIN;
+    const logged = await useApp.getState().confirmSession(60 * 60, { startedAt, endedAt });
+
+    expect(logged?.startedAt).toBe(startedAt);
+    expect(logged?.endedAt).toBe(endedAt);
+    expect(logged?.durationSeconds).toBe(60 * 60);
+    expect(logged?.notes?.[0]?.timestamp).toBe(0);
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ startedAt, endedAt, durationSeconds: 60 * 60 }),
+      })
+    );
+  });
+
+  it("keeps paused worked time when a time-log edit saves the same clocks", async () => {
+    vi.useFakeTimers();
+    const t0 = Date.UTC(2026, 0, 1, 9, 0, 30);
+    vi.setSystemTime(t0);
+    await useApp.getState().startSession(TASK_ID);
+    vi.setSystemTime(t0 + 10 * MIN);
+    await useApp.getState().pauseSession();
+    vi.setSystemTime(t0 + 30 * MIN);
+    await useApp.getState().resumeSession();
+    vi.setSystemTime(t0 + 40 * MIN);
+    await useApp.getState().finishSession();
+    const logged = await useApp.getState().confirmSession();
+    expect(logged?.durationSeconds).toBe(20 * 60);
+
+    const minuteStart = Math.floor(logged!.startedAt / 60_000) * 60_000;
+    const minuteEnd = Math.floor(logged!.endedAt! / 60_000) * 60_000;
+    const updated = await useApp.getState().updateManualSession(logged!.id, {
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt: minuteStart,
+      endedAt: minuteEnd,
+      billable: false,
+      description: "same clocks",
+    });
+
+    expect(updated?.startedAt).toBe(logged!.startedAt);
+    expect(updated?.endedAt).toBe(logged!.endedAt);
+    expect(updated?.durationSeconds).toBe(20 * 60);
+  });
+
+  it("keeps separate timer notes when a report edit saves the joined description unchanged", async () => {
+    const startedAt = Date.UTC(2026, 0, 1, 9, 0, 0);
+    const created = await useApp.getState().addManualSession({
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+      description: "first note",
+    });
+    useApp.setState({
+      sessions: useApp.getState().sessions.map((session) =>
+        session.id === created!.id
+          ? {
+              ...session,
+              notes: [
+                { id: "n1", timestamp: 0, text: "first note" },
+                { id: "n2", timestamp: 120, text: "second note" },
+              ],
+            }
+          : session
+      ),
+    });
+
+    const updated = await useApp.getState().updateManualSession(created!.id, {
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+      description: "first note; second note",
+    });
+
+    expect(updated?.notes).toEqual([
+      { id: "n1", timestamp: 0, text: "first note" },
+      { id: "n2", timestamp: 120, text: "second note" },
+    ]);
+  });
+
+  it("saves a typed timer note when the pet confirms the session", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    writeSessionNoteDraft("called the client");
+    await useApp.getState().finishSession();
+    const logged = await useApp.getState().confirmSession();
+    expect(logged?.notes?.map((note) => note.text)).toEqual(["called the client"]);
+    clearSessionNoteDraft();
+  });
+
+  it("keeps a note typed before the server replaces the session id", async () => {
+    const release = holdWrites();
+    const starting = useApp.getState().startSession(TASK_ID);
+    await tick();
+    writeSessionNoteDraft("called the client");
+    release();
+    await starting;
+    expect(active().id).toBe(REMOTE_ID);
+    await useApp.getState().finishSession();
+    const logged = await useApp.getState().confirmSession();
+    expect(logged?.notes?.map((note) => note.text)).toEqual(["called the client"]);
+    clearSessionNoteDraft();
+  });
+
+  it("keeps a typed note when the companion confirms the timer", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    writeSessionNoteDraft("called the client");
+    const running = active();
+    remoteSessions = [
+      {
+        ...running,
+        state: "confirmed",
+        paused: true,
+        endedAt: running.startedAt + 60_000,
+        durationSeconds: 60,
+        updatedAt: Date.now() + 1_000,
+      },
+    ];
+
+    await useApp.getState().loadSessions();
+
+    const closed = useApp.getState().sessions.find((session) => session.id === running.id);
+    expect(useApp.getState().activeSessionId).toBeNull();
+    expect(closed?.notes?.map((note) => note.text)).toEqual(["called the client"]);
+    expect(readSessionNoteDraft()).toBe("");
+  });
+
+  it("keeps a saved note that has not reached the server when the companion confirms", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    const running = active();
+    useApp.setState({
+      sessions: useApp.getState().sessions.map((session) =>
+        session.id === running.id
+          ? {
+              ...session,
+              notes: [{ id: "n1", timestamp: 12, text: "called the client" }],
+              unacked: true,
+              updatedAt: Date.now(),
+            }
+          : session
+      ),
+    });
+    remoteSessions = [
+      {
+        ...running,
+        notes: [],
+        state: "confirmed",
+        paused: true,
+        endedAt: running.startedAt + 60_000,
+        durationSeconds: 60,
+        updatedAt: Date.now() + 1_000,
+      },
+    ];
+
+    await useApp.getState().loadSessions();
+
+    const closed = useApp.getState().sessions.find((session) => session.id === running.id);
+    expect(closed?.notes?.map((note) => note.text)).toEqual(["called the client"]);
+  });
+
+  it("keeps a deleted note gone when the companion confirms before the delete reaches the server", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    const running = active();
+    useApp.setState({
+      sessions: useApp.getState().sessions.map((session) =>
+        session.id === running.id
+          ? {
+              ...session,
+              notes: [
+                { id: "n1", timestamp: 12, text: "called the client" },
+                { id: "n2", timestamp: 40, text: "wrong number" },
+              ],
+            }
+          : session
+      ),
+    });
+    apiNetworkDown = true;
+    await useApp.getState().deleteSessionNote("n2");
+    apiNetworkDown = false;
+    queued.length = 0;
+
+    const local = useApp.getState().sessions.find((session) => session.id === running.id);
+    expect(local?.notes?.map((note) => note.text)).toEqual(["called the client"]);
+    expect(local?.deletedNoteIds).toEqual(["n2"]);
+
+    remoteSessions = [
+      {
+        ...running,
+        notes: [
+          { id: "n1", timestamp: 12, text: "called the client" },
+          { id: "n2", timestamp: 40, text: "wrong number" },
+        ],
+        state: "confirmed",
+        paused: true,
+        endedAt: running.startedAt + 60_000,
+        durationSeconds: 60,
+        updatedAt: Date.now() + 1_000,
+      },
+    ];
+
+    await useApp.getState().loadSessions();
+
+    const closed = useApp.getState().sessions.find((session) => session.id === running.id);
+    expect(closed?.notes?.map((note) => note.text)).toEqual(["called the client"]);
+    expect(
+      apiCalls.some(
+        (call) =>
+          call.method === "update" &&
+          call.payload != null &&
+          typeof call.payload === "object" &&
+          "deletedNoteIds" in call.payload
+      )
+    ).toBe(false);
+  });
+
+  it("keeps a companion note when a different note was deleted before the close reached this device", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    const running = active();
+    useApp.setState({
+      sessions: useApp.getState().sessions.map((session) =>
+        session.id === running.id
+          ? {
+              ...session,
+              notes: [{ id: "n1", timestamp: 12, text: "called the client" }],
+              deletedNoteIds: ["n2"],
+              unacked: true,
+              updatedAt: Date.now(),
+            }
+          : session
+      ),
+    });
+    remoteSessions = [
+      {
+        ...running,
+        notes: [
+          { id: "n1", timestamp: 12, text: "called the client" },
+          { id: "n3", timestamp: 55, text: "companion note" },
+        ],
+        state: "confirmed",
+        paused: true,
+        endedAt: running.startedAt + 60_000,
+        durationSeconds: 60,
+        updatedAt: Date.now() + 1_000,
+      },
+    ];
+
+    await useApp.getState().loadSessions();
+
+    const closed = useApp.getState().sessions.find((session) => session.id === running.id);
+    expect(closed?.notes?.map((note) => note.text)).toEqual(["called the client", "companion note"]);
+  });
+
+  it("does not copy a typed note onto the next timer", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    writeSessionNoteDraft("called the client");
+    await useApp.getState().discardSession();
+    await useApp.getState().startSession(TASK_ID);
+    await useApp.getState().finishSession();
+    const logged = await useApp.getState().confirmSession();
+    expect(logged?.notes ?? []).toEqual([]);
+    clearSessionNoteDraft();
+  });
 });
 
 describe("idle recovery stays in charge of discard and drafts", () => {
@@ -3161,6 +3720,20 @@ describe("idle recovery stays in charge of discard and drafts", () => {
     expect(useApp.getState().pendingIdleRecoverySessionId).toBeNull();
     expect(useApp.getState().sessions.some((session) => session.source === "idle_recovery" && session.state === "draft")).toBe(true);
     expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("keeps a billable timer's idle gap billable when it is saved as a draft", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    expect(active().billable).toBe(true);
+    await useApp.getState().pauseSessionForIdle(300);
+    useApp.getState().markIdleReturn(300);
+    await settleWrites("sessions");
+    await useApp.getState().resolveIdleRecovery("save_as_draft");
+    await settleWrites("sessions");
+    const draft = useApp.getState().sessions.find((session) => session.source === "idle_recovery");
+    expect(draft?.billable).toBe(true);
+    expect(draft?.projectId).toBe(PROJECT_ID);
   });
 });
 
@@ -3511,5 +4084,23 @@ describe("replacing a report share link", () => {
       /have not reached the server/
     );
     expect(apiCalls).not.toContainEqual(expect.objectContaining({ method: "reportShares.rotateToken" }));
+  });
+});
+
+describe("loading report shares", () => {
+  it("marks a failed share list so an empty manage tab is not read as no links", async () => {
+    apiRefusesShareList = true;
+    useApp.setState({ reportShares: [], reportSharesLoaded: false, reportSharesLoadFailed: false });
+    await expect(useApp.getState().loadReportShares()).rejects.toThrow(/shares unavailable/);
+    expect(useApp.getState().reportSharesLoaded).toBe(true);
+    expect(useApp.getState().reportSharesLoadFailed).toBe(true);
+    expect(useApp.getState().reportShares).toEqual([]);
+  });
+
+  it("clears the failed flag after a later share list succeeds", async () => {
+    useApp.setState({ reportSharesLoaded: true, reportSharesLoadFailed: true });
+    await useApp.getState().loadReportShares();
+    expect(useApp.getState().reportSharesLoadFailed).toBe(false);
+    expect(useApp.getState().reportShares).toEqual([]);
   });
 });

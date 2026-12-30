@@ -261,7 +261,7 @@ export interface Session {
   taskId: string;
   projectId: string;
   billable: boolean;
-  /** First start of the session. Immutable from timelineVersion 2 onward. */
+  /** First start of the session. Resume does not rewrite it. A finish adjustment can. */
   startedAt: number;
   /**
    * Start of the current running stretch, set on resume. Absent until the
@@ -294,6 +294,11 @@ export interface Session {
    * Never sent to the server.
    */
   unacked?: boolean;
+  /**
+   * Local-only. Note ids deleted here that the server may still hold.
+   * A companion close must not put those notes back. Never sent to the server.
+   */
+  deletedNoteIds?: string[];
   /** How this time was recorded. Absent on rows predating the field. */
   source?: SessionSource;
   /**
@@ -302,6 +307,11 @@ export interface Session {
    * `billedThrough` is the cutoff while the project still exists.
    */
   billedThrough?: string | null;
+  /**
+   * Tags chosen in the companion extension before the draft had a task.
+   * Classify copies them onto the task so reports can filter the hours.
+   */
+  selectedTags?: string[];
   /** Unresolved idle gap awaiting a decision. Rides the sessions JSONB payload. */
   pendingIdleRecovery?: IdleRecovery;
   /**

@@ -866,7 +866,7 @@ export function DesktopShell() {
           try {
             await state.addTask({
               title: text,
-              projectId: activeProj,
+              projectId: activeProj || null,
               urgency: "normal",
               status: "todo"
             });

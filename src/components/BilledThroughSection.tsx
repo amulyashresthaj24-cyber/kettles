@@ -65,7 +65,8 @@ export function BilledThroughSection({
   const handleDateChange = (raw: string) => {
     setDraft(raw);
     if (!raw) {
-      void persist(null);
+      // Clearing the field to type another day must not wipe the cutoff.
+      // The Clear button is the deliberate way to reopen billed time.
       return;
     }
     const parsed = parseBilledThrough(raw);
@@ -162,6 +163,9 @@ export function BilledThroughSection({
             max={todayLocalDateString()}
             disabled={saving}
             onChange={(event) => handleDateChange(event.target.value)}
+            onBlur={() => {
+              if (!draft) setDraft(cutoff ?? "");
+            }}
           />
         </span>
       </label>
@@ -193,7 +197,7 @@ export function BilledThroughSection({
             variant="ghost"
             size="sm"
             disabled={saving}
-            onClick={() => handleDateChange("")}
+            onClick={() => void persist(null)}
           >
             Clear
           </Button>

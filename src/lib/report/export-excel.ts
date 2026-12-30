@@ -4,8 +4,9 @@
 import type { WorkBook, WorkSheet } from "xlsx";
 import { formatDuration } from "@/lib/format";
 import type { DateRange } from "@/lib/report-dates";
-import { eachMonthOf, eachWeekOf, formatRangeForFilename } from "@/lib/report-dates";
-import { BRAND_NAME, FILE_PREFIX } from "./constants";
+import { calendarDayKey, eachMonthOf, eachWeekOf } from "@/lib/report-dates";
+import { BRAND_NAME } from "./constants";
+import { reportExportFilename } from "./export-filename";
 import type { EnrichedSession, ReportData } from "./data";
 import { buildTimeLog, computeTotals } from "./data";
 import { saveLocalFile, type SaveLocalResult } from "./save-local";
@@ -41,6 +42,8 @@ function describeFilters(data: ReportData): string {
   }
   if (f.tag) parts.push(`Tag: ${f.tag}`);
   if (f.billable !== "all") parts.push(f.billable === "billable" ? "Billable only" : "Non-billable only");
+  if (f.billed === "billed") parts.push("Already billed");
+  if (f.billed === "unbilled") parts.push("Not yet billed");
   return parts.length > 0 ? parts.join(" · ") : "None";
 }
 
@@ -237,6 +240,13 @@ function fmtTime12(ts: number, timeZone?: string): string {
   });
 }
 
+/** Name the end day when the session crossed midnight, so the clocks stay readable. */
+function fmtExportEnd(startedAt: number, endedAt: number, timeZone: string | undefined, clock: (ts: number, timeZone?: string) => string): string {
+  const end = clock(endedAt, timeZone);
+  if (calendarDayKey(startedAt, timeZone) === calendarDayKey(endedAt, timeZone)) return end;
+  return `${formatExportDate(endedAt, timeZone)} ${end}`;
+}
+
 /**
  * Client timesheet layout: Date | From | To | Hours | Task | Description
  * Task = task title. Sorted oldest-first like the reference spreadsheet.
@@ -247,15 +257,15 @@ function timesheetSheet(rows: EnrichedSession[], timeZone?: string): SheetSpec {
     rows: [
       ["Date", "From", "To", "Hours", "Task", "Description"],
       ...logs.map((l) => [
-        formatExportDate(l.startedAt, timeZone),
+        formatExportDate(l.endedAt, timeZone),
         fmtTime24(l.startedAt, timeZone),
-        fmtTime24(l.endedAt, timeZone),
+        fmtExportEnd(l.startedAt, l.endedAt, timeZone, fmtTime24),
         hours(l.seconds),
         l.taskTitle,
         l.description || "",
       ]),
     ],
-    widths: [12, 8, 8, 10, 28, 48],
+    widths: [12, 8, 18, 10, 28, 48],
     formats: { 3: HOURS_FMT },
   };
 }
@@ -266,9 +276,9 @@ function sessionsSheet(rows: EnrichedSession[], timeZone?: string): SheetSpec {
     rows: [
       ["Date", "Start", "End", "Task", "Project", "Client", "Tags", "Duration", "Hours (decimal)", "Billable", "Billed", "Earnings (USD)"],
       ...logs.map((l) => [
-        formatExportDate(l.startedAt, timeZone),
+        formatExportDate(l.endedAt, timeZone),
         fmtTime12(l.startedAt, timeZone),
-        fmtTime12(l.endedAt, timeZone),
+        fmtExportEnd(l.startedAt, l.endedAt, timeZone, fmtTime12),
         l.taskTitle,
         l.projectName,
         l.clientName,
@@ -280,7 +290,7 @@ function sessionsSheet(rows: EnrichedSession[], timeZone?: string): SheetSpec {
         dollars(l.earningsCents),
       ]),
     ],
-    widths: [12, 10, 10, 32, 20, 18, 20, 10, 14, 9, 10, 14],
+    widths: [12, 10, 22, 32, 20, 18, 20, 10, 14, 9, 10, 14],
     formats: { 8: HOURS_FMT, 11: CURRENCY_FMT },
   };
 }
@@ -316,7 +326,20 @@ export async function exportExcel(
   // Single-sheet client timesheet (Date / From / To / Hours / Task / Description)
   if (opts.scope === "timesheet") {
     add("Timesheet", timesheetSheet(data.rows, data.filters.timeZone));
-    const filename = `${FILE_PREFIX}-timesheet-${formatRangeForFilename(data.filters.range)}.xlsx`;
+    const filename = reportExportFilename(
+      "timesheet",
+      data.filters.range,
+      data.filters,
+      {
+        project:
+          data.projects.find((project) => project.id === data.filters.projectId)?.name ??
+          data.filters.projectId,
+        client:
+          data.clients.find((client) => client.id === data.filters.clientId)?.name ??
+          data.filters.clientId,
+      },
+      "xlsx"
+    );
     return writeWorkbookLocal(XLSX, wb, filename);
   }
 
@@ -343,6 +366,19 @@ export async function exportExcel(
     add("Sessions", sessionsSheet(data.rows, data.filters.timeZone));
   }
 
-  const filename = `${FILE_PREFIX}-${opts.scope}-${formatRangeForFilename(data.filters.range)}.xlsx`;
+  const filename = reportExportFilename(
+    opts.scope,
+    data.filters.range,
+    data.filters,
+    {
+      project:
+        data.projects.find((project) => project.id === data.filters.projectId)?.name ??
+        data.filters.projectId,
+      client:
+        data.clients.find((client) => client.id === data.filters.clientId)?.name ??
+        data.filters.clientId,
+    },
+    "xlsx"
+  );
   return writeWorkbookLocal(XLSX, wb, filename);
 }

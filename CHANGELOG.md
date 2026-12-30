@@ -4,6 +4,66 @@
 
 ### Fixed
 
+- The companion extension notifies about a missing timer once per local day, even when the workday crosses UTC midnight.
+- Tags chosen in the companion extension stay on the hours after the draft is given a task.
+- A shared report keeps hours whose companion tags never landed on the task.
+- A report tag filter still finds the hours when the companion tag and the task tag differ only by case.
+- The report tag menu shows the selected tag, and the Tags tab counts those hours together, when the spellings differ only by case.
+- Starting a draft timer in the app now reaches the server, so the companion extension cannot open a second timer beside it.
+- Expired drafts are removed while the app stays open, not only on a full reload.
+- A saved draft no longer blocks the next timer as if a clock were still open.
+- PDF and Excel exports name the billed filter when the report is limited to billed or unbilled hours.
+- Reviewing a saved draft waits if another timer is already open, including when that draft never stored an end time.
+- Starting a timer, classifying a draft, creating a task, or starting from the companion no longer uses an archived project.
+- Two reminders added in the same moment keep separate ids, so editing one does not change the other.
+- Clearing the break-reminder interval no longer saves 0 while the mascot still waits 45 minutes.
+- Calendar list and week views no longer show noon on a task that only has a due day.
+- Settings no longer offers Auto-start breaks, which never started a break.
+- A report link to a deleted project, client, or tag no longer hides every hour behind an unnamed filter.
+- Opening logs for an archived project keeps that project's name on the report filter.
+- The report and shared report say the completed-task count is done work that has time in the period.
+- Adding a task no longer starts on an archived project, including from the tasks filter and an archived project's page.
+- Copying an invoice draft uses the same prepared date as the preview.
+- A copied report link stays on the site the user is already signed in to.
+- PDF and Excel downloads include the active filters in the filename.
+- A pet note saved with no live project becomes a task with no project, instead of failing.
+- Starting a timer from the companion checks the project again, so a project archived while the popup stayed open cannot take the new hours.
+- A failed share-list load no longer says there are no share links.
+- Signing out waits until unsaved settings reach the server, so those edits are not dropped.
+- A revoked or expired share link no longer keeps showing the last report.
+- A share password typed with a leading or trailing space still unlocks the report.
+- A share lockout says the viewer tried too many times, instead of calling the link unavailable.
+- Clearing the billed-through date field no longer reopens invoiced time. Use Clear for that.
+- Logging a timer after changing Started or Ended keeps that clock window on the timesheet.
+- The finish sheet names the session day when the hours were not all today.
+- Saving a paused timer from the report time log keeps the worked hours instead of the longer clock window.
+- Saving a reminder edit with no time now says to pick a time.
+- Finishing or logging from the pet keeps a timer note that was typed and not saved.
+- A note typed while the timer is still starting stays in the field after the server assigns the session id.
+- The command palette can open a session that is waiting for review.
+- Clearing the local cache waits until unsaved settings reach the server, so those edits are not dropped.
+- Logging a session after the pet finished it no longer saves the same typed note twice.
+- Signing out clears an unsaved timer note, so the next account does not see it.
+- A note typed in the app stays on the hours when the companion ends that timer.
+- Saving a draft or going back to the timer keeps a note typed on the finish sheet.
+- A note saved on the timer stays on the hours when the companion ends that timer before the note reaches the server.
+- Adding time from a report filtered to an archived project no longer logs those hours on a different project.
+- A timer note deleted in the app stays deleted when the companion ends that timer before the delete reaches the server.
+- Adding a task from a calendar filtered to one project starts that task on the same project.
+- Adding time from a report filtered to one client no longer logs those hours on another client's project.
+- Moving one time log to another project no longer moves the task when that task still has other logged hours.
+- Saving a time log or adjusting a finish that ended the next day after the start clock no longer collapses those hours onto the start day.
+- A timesheet row or Excel export names the end day when a session finished on a later day.
+- Timesheet day groups and export dates follow the day a session ended, matching the report day totals.
+- Adding a time log from a past or future report period starts the new entry on a day inside that period.
+- Adding or renaming a client to a name that is already saved no longer claims the client was created or updated.
+- Adding a time log just after midnight starts that hour yesterday, instead of rolling the end onto tomorrow.
+- Saving a client refuses a rate the server will not accept, including while offline.
+- Creating or editing a project refuses a negative budget before the save is queued.
+- Starting a timer from the timer page follows the project's billable setting, the same way the task list and dashboard do.
+- Saving an idle gap as a draft keeps the timer's billable setting, so those hours are not classified as internal by default.
+- Creating or editing a task refuses a negative estimate before the save is queued.
+- Saving a report time log without changing the description keeps each original note.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.
@@ -188,6 +248,8 @@
 
 ### Changed
 
+- The companion extension asks only for the open timer, so a reminder check or popup open no longer downloads every logged session.
+- A companion reminder check no longer downloads every task and project. When a timer is running, it asks only for that timer's task and project.
 - The wardrobe loads on demand, so `/character` does not ship that screen on first load.
 - The project workspace loads the kanban board only when the Board tab is open.
 - The projects list groups sessions by project once instead of scanning every hour for every project.

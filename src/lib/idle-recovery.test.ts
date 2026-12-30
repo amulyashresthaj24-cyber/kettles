@@ -103,7 +103,7 @@ describe("resolveIdleRecovery — save_as_draft", () => {
     expect(draft?.source).toBe("idle_recovery");
     expect(draft?.state).toBe("draft");
     expect(draft?.taskId).toBe(""); // unclassified on purpose
-    expect(draft?.billable).toBe(false);
+    expect(draft?.billable).toBe(true);
 
     // The original session is not double-counted — it resumes trimmed.
     expect(patch.durationSeconds).toBeUndefined();
@@ -119,6 +119,16 @@ describe("resolveIdleRecovery — save_as_draft", () => {
       T0
     );
     expect(draft?.projectId).toBe("p-acme");
+  });
+
+  it("keeps a non-billable timer's gap non-billable", () => {
+    const { draft } = resolveIdleRecovery(
+      session({ billable: false }),
+      recovery(),
+      "save_as_draft",
+      T0
+    );
+    expect(draft?.billable).toBe(false);
   });
 
   it("creates no draft for a zero-length gap", () => {

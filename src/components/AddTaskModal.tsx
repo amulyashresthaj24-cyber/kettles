@@ -13,6 +13,8 @@ import { PriorityIcon } from "./TaskGlyphs";
 import { DatePicker } from "./DatePicker";
 import { toLocalDateString } from "@/lib/billed";
 import { ProjectMark } from "./ProjectMark";
+import { isProjectArchived, projectIdForNewTask, projectsForNewWork } from "@/lib/projects-list";
+import { parseEstimateMinutes } from "@/lib/task-estimate";
 import { DialogFooter, Modal } from "@/components/ui/modal";
 import { PillSelect } from "@/components/ui/pill-select";
 
@@ -96,7 +98,7 @@ export function AddTaskModal({
         setTitle(unsavedDraft?.title ?? "");
         setDescription(unsavedDraft?.description ?? "");
         setRestored(unsavedDraft !== null);
-        setProjectId(defaultProjectId ?? "");
+        setProjectId(projectIdForNewTask(projects, defaultProjectId));
         setUrgency("normal");
         setEstimate("");
         setDateRange(defaultDateRange ?? "");
@@ -125,6 +127,16 @@ export function AddTaskModal({
     setError(null);
 
     try {
+      const selected = projects.find((project) => project.id === projectId);
+      if (!editingTask && selected && isProjectArchived(selected)) {
+        setError("That project is archived.");
+        return;
+      }
+      const parsedEstimate = parseEstimateMinutes(estimate);
+      if (!parsedEstimate.ok) {
+        setError(parsedEstimate.error);
+        return;
+      }
       if (editingTask) {
         await updateTask(editingTask.id, {
           title: title.trim(),
@@ -132,7 +144,7 @@ export function AddTaskModal({
           urgency,
           // Empty values, not undefined: undefined drops out of the JSON and the
           // server keeps the old one, so clearing a field used to undo itself.
-          estimateMinutes: estimate ? Number(estimate) : 0,
+          estimateMinutes: parsedEstimate.value ?? 0,
           description: description.trim(),
           dateRange: dateRange.trim(),
         });
@@ -143,7 +155,7 @@ export function AddTaskModal({
           projectId: projectId || null,
           urgency,
           status: defaultStatus,
-          estimateMinutes: estimate ? Number(estimate) : undefined,
+          estimateMinutes: parsedEstimate.value ?? undefined,
           description: description.trim() || undefined,
           dateRange: typeof dateRange === "string" ? dateRange.trim() || undefined : undefined,
         });
@@ -170,7 +182,7 @@ export function AddTaskModal({
       submitting.current = false;
       setIsSubmitting(false);
     }
-  }, [title, description, projectId, urgency, estimate, dateRange, editingTask, addTask, updateTask, onClose, defaultStatus, createMore, notify]);
+  }, [title, description, projectId, urgency, estimate, dateRange, editingTask, addTask, updateTask, onClose, defaultStatus, createMore, notify, projects]);
 
   // Escape, the focus trap and scroll lock come from Modal; this only adds
   // the Cmd/Ctrl+Enter submit shortcut.
@@ -186,7 +198,7 @@ export function AddTaskModal({
 
   const projectOptions = [
     { label: "No project", value: "" },
-    ...projects.map((p) => ({
+    ...projectsForNewWork(projects, projectId).map((p) => ({
       label: p.name,
       value: p.id,
       leading: <ProjectMark project={p} size={14} />,

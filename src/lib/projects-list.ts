@@ -20,6 +20,48 @@ export function isProjectArchived(project: Pick<Project, "archived" | "status">)
   return !!project.archived || project.status === "archived";
 }
 
+/** Live projects for new work. Keep the current project so an edit does not blank the field. */
+export function projectsForNewWork<T extends Pick<Project, "id" | "archived" | "status">>(
+  projects: readonly T[],
+  keepId?: string | null
+): T[] {
+  return projects.filter((project) => !isProjectArchived(project) || project.id === keepId);
+}
+
+/** Preferred project for a new task. An archived project is not a place for new work. */
+export function projectIdForNewTask(
+  projects: Array<Pick<Project, "id" | "archived" | "status">>,
+  preferredId?: string | null
+): string {
+  if (!preferredId) return "";
+  const project = projects.find((row) => row.id === preferredId);
+  if (project && isProjectArchived(project)) return "";
+  return preferredId;
+}
+
+/** Preferred project for a new time log. An archived or missing filter does not fall through to another project. */
+export function projectIdForNewTimeLog(
+  projects: Array<Pick<Project, "id" | "archived" | "status" | "clientId">>,
+  preferredId?: string | null,
+  clientId?: string | null
+): string {
+  const live = projects.filter(
+    (project) => !isProjectArchived(project) && (!clientId || project.clientId === clientId)
+  );
+  if (preferredId === "_none") return "";
+  if (preferredId) return live.some((project) => project.id === preferredId) ? preferredId : "";
+  return live[0]?.id ?? "";
+}
+
+/** New timer hours follow the project's billable flag. No project is internal. */
+export function billableForProject(
+  projects: Array<Pick<Project, "id" | "billable">>,
+  projectId?: string | null
+): boolean {
+  if (!projectId) return false;
+  return projects.find((project) => project.id === projectId)?.billable === true;
+}
+
 /** Project for a task created outside the task list, such as a pet note. */
 export function projectIdForQuickTask(
   projects: Array<Pick<Project, "id" | "archived" | "status">>,
@@ -29,7 +71,7 @@ export function projectIdForQuickTask(
   if (selectedProjectId && live.some((project) => project.id === selectedProjectId)) {
     return selectedProjectId;
   }
-  return live[0]?.id || "unassigned";
+  return live[0]?.id || "";
 }
 
 export interface ProjectListRow {
