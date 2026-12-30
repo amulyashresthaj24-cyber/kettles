@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Play, Pause, ArrowUpRight, CheckCircle } from "@/components/ui/icon";
+import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
 import { formatHMS } from "@/lib/format";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
@@ -11,33 +12,37 @@ import { ProjectMark } from "./ProjectMark";
 
 export function ActiveSessionBanner() {
   const router = useRouter();
-  const activeSessionId = useApp((s) => s.activeSessionId);
-  const session = useApp((s) =>
-    activeSessionId ? s.sessions.find((x) => x.id === activeSessionId) : undefined
+  const { session, task, project, pause, resume, idlePending } = useApp(
+    useShallow((s) => {
+      const session = s.activeSessionId
+        ? s.sessions.find((x) => x.id === s.activeSessionId)
+        : undefined;
+      return {
+        session,
+        task: session ? s.tasks.find((t) => t.id === session.taskId) : undefined,
+        project: session ? s.projects.find((p) => p.id === session.projectId) : undefined,
+        pause: s.pauseSession,
+        resume: s.resumeSession,
+        idlePending: !!s.pendingIdleRecoverySessionId,
+      };
+    })
   );
-  const task = useApp((s) =>
-    session ? s.tasks.find((t) => t.id === session.taskId) : undefined
-  );
-  const project = useApp((s) =>
-    session ? s.projects.find((p) => p.id === session.projectId) : undefined
-  );
-  const pause = useApp((s) => s.pauseSession);
-  const resume = useApp((s) => s.resumeSession);
 
   const now = useNow(1000, session?.state === "running");
 
   if (!session) return null;
 
   const elapsed = elapsedSecondsFor(session, now);
-  const isDraft = session.isDraft || !task;
+  const isDraft = session.isDraft === true || session.state === "draft";
   const isPaused = session.state === "paused" || session.state === "finishing";
+  const taskTitle = task?.title ?? "Untitled task";
   const label = isDraft
     ? session.state === "finishing"
       ? "Draft session · Paused for review"
       : "Draft session · Not counted yet"
     : session.state === "finishing"
-      ? `${task.title} · Paused for review`
-      : `${task.title} · ${project?.name ?? "No project"} · ${session.billable ? "Billable" : "Internal"}`;
+      ? `${taskTitle} · Paused for review`
+      : `${taskTitle} · ${project?.name ?? "No project"} · ${session.billable ? "Billable" : "Internal"}`;
 
   return (
     <div
@@ -54,7 +59,7 @@ export function ActiveSessionBanner() {
         </span>
         {project && <ProjectMark project={project} size={16} />}
         <span className="min-w-0 flex-1 truncate text-text-primary">
-          <span className="text-text-muted">{isPaused ? "Paused · " : "● "}</span>
+          <span className="text-text-muted">{session.state === "running" ? "● " : session.state === "finishing" ? "" : "Paused · "}</span>
           <strong className="font-semibold">{label}</strong>
         </span>
       </div>
@@ -67,7 +72,8 @@ export function ActiveSessionBanner() {
             size="icon-xs"
             variant="ghost"
             className="h-11 w-11 sm:h-7 sm:w-7"
-            aria-label={session.state === "paused" ? "Resume session" : "Pause session"}
+            aria-label={session.state === "paused" ? (idlePending ? "Resolve idle time first" : "Resume session") : "Pause session"}
+            disabled={session.state === "paused" && idlePending}
             onClick={() => (session.state === "paused" ? resume() : pause())}
           >
             {session.state === "paused"
@@ -79,7 +85,8 @@ export function ActiveSessionBanner() {
           size="icon-xs"
           variant="ghost"
           className="h-11 w-11 sm:h-7 sm:w-7"
-          aria-label="Finish session"
+          aria-label={idlePending ? "Resolve idle time first" : "Finish session"}
+          disabled={idlePending}
           onClick={() => router.push("/timer?finish=1")}
         >
           <CheckCircle size={14} weight="regular" aria-hidden />

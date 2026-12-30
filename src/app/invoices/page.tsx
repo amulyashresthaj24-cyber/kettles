@@ -4,14 +4,17 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, EnvelopeSimple, Receipt } from "@/components/ui/icon";
 import { useApp } from "@/lib/store-supabase";
-import { formatCurrency, formatDuration } from "@/lib/format";
+import { accountDisplayName, formatCurrency, formatDuration } from "@/lib/format";
 import {
   buildInvoiceLedger,
   formatInvoiceText,
   invoiceMailto,
   selectInvoiceDraft,
+  sessionMatchesInvoiceLine,
+  UNASSIGNED_PROJECT_ID,
   type InvoiceDraft,
 } from "@/lib/invoice";
+import { sessionInvoiceBilled, shouldAdvanceBilledThrough } from "@/lib/billed";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AnalogSpot } from "@/components/AnalogSpot";
@@ -30,8 +33,11 @@ function InvoicesContent() {
   const projects = useApp((s) => s.projects);
   const clients = useApp((s) => s.clients);
   const user = useApp((s) => s.user);
+  const profileName = useApp((s) => s.profile?.fullName);
+  const fromName = accountDisplayName(user?.name, profileName);
   const initialLoadComplete = useApp((s) => s.initialLoadComplete);
   const updateProject = useApp((s) => s.updateProject);
+  const markSessionsBilledThrough = useApp((s) => s.markSessionsBilledThrough);
   const { notify } = useNotification();
   const router = useRouter();
 
@@ -43,6 +49,7 @@ function InvoicesContent() {
   const [preferredId, setPreferredId] = useState<string | null>(null);
   const [queryReady, setQueryReady] = useState(false);
   const [marking, setMarking] = useState(false);
+  const [preparedAt, setPreparedAt] = useState(() => Date.now());
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("client")?.trim() || null;
@@ -50,18 +57,27 @@ function InvoicesContent() {
     setQueryReady(true);
   }, []);
 
+  useEffect(() => {
+    const refreshPrepared = () => {
+      if (document.visibilityState === "visible") setPreparedAt(Date.now());
+    };
+    document.addEventListener("visibilitychange", refreshPrepared);
+    return () => document.removeEventListener("visibilitychange", refreshPrepared);
+  }, []);
+
   const selected = queryReady ? selectInvoiceDraft(ledger.drafts, preferredId) : null;
   const missingPreferred = queryReady && preferredId != null && selected == null;
   const ready = initialLoadComplete && queryReady;
 
-  const preparedOn = useMemo(() => new Date(), []);
+  const preparedOn = new Date(preparedAt);
   const text = selected
-    ? formatInvoiceText(selected, { fromName: user?.name, preparedOn })
+    ? formatInvoiceText(selected, { fromName, preparedOn })
     : "";
   const mailto = selected ? invoiceMailto(selected, text) : null;
 
   const copyDraft = async (draft: InvoiceDraft) => {
-    const body = formatInvoiceText(draft, { fromName: user?.name, preparedOn });
+    if (!ready) return;
+    const body = formatInvoiceText(draft, { fromName, preparedOn: new Date() });
     try {
       await navigator.clipboard.writeText(body);
       notify({
@@ -79,12 +95,14 @@ function InvoicesContent() {
   };
 
   const markBilled = async (draft: InvoiceDraft) => {
+    if (!ready) return;
     const known = draft.lines.filter((line) => line.knownProject);
     const lines = known.filter((line) => {
       const current = projects.find((project) => project.id === line.projectId);
-      return !current?.billedThrough || current.billedThrough < line.billedThrough;
+      return shouldAdvanceBilledThrough(current?.billedThrough, line.billedThrough);
     });
-    if (lines.length === 0) {
+    const loose = draft.lines.filter((line) => !line.knownProject);
+    if (lines.length === 0 && loose.length === 0) {
       notify({
         title: known.length === 0 ? "Nothing to mark" : "Already billed",
         description:
@@ -108,17 +126,39 @@ function InvoicesContent() {
         );
       }
     }
+    for (const line of loose) {
+      const ids = sessions
+        .filter(
+          (session) =>
+            sessionMatchesInvoiceLine(session, line) &&
+            !!session.endedAt &&
+            session.isDraft !== true &&
+            (session.state ?? "confirmed") === "confirmed" &&
+            !sessionInvoiceBilled(session, null) &&
+            session.endedAt <= line.latestEndedAt
+        )
+        .map((session) => session.id);
+      try {
+        await markSessionsBilledThrough(ids, line.billedThrough);
+      } catch (err) {
+        failed.push(
+          err instanceof Error && err.message
+            ? `${line.projectName}: ${err.message}`
+            : line.projectName
+        );
+      }
+    }
     setMarking(false);
     if (failed.length === 0) {
       notify({
         title: "Marked billed",
-        description: `${draft.clientName} is closed through the latest unbilled day on each project.`,
+        description: `${draft.clientName} is closed through the latest unbilled day on each line.`,
         tone: "success",
       });
       return;
     }
     notify({
-      title: "Some projects didn't update",
+      title: "Some lines didn't update",
       description: failed.join(" "),
       tone: "error",
     });
@@ -130,7 +170,7 @@ function InvoicesContent() {
         title="Invoices"
         subtitle="Unbilled time, grouped by client, ready to paste into an email."
         action={
-          selected ? (
+          ready && selected ? (
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -267,7 +307,17 @@ function InvoicesContent() {
                     <div className="flex shrink-0 flex-wrap gap-2">
                       {mailto ? (
                         <Button asChild variant="secondary" size="sm" className="gap-1.5">
-                          <a href={mailto}>
+                          <a
+                            href={mailto}
+                            onClick={(event) => {
+                              const body = formatInvoiceText(selected, {
+                                fromName,
+                                preparedOn: new Date(),
+                              });
+                              const href = invoiceMailto(selected, body);
+                              if (href) event.currentTarget.href = href;
+                            }}
+                          >
                             <EnvelopeSimple size={14} />
                             Email
                           </a>
@@ -315,14 +365,16 @@ function InvoicesContent() {
                             ))}
                             {line.notesOmitted > 0 && (
                               <li className="text-[12px] text-text-faint">
-                                + {line.notesOmitted} more in the report
+                                + {line.notesOmitted} more note{line.notesOmitted === 1 ? "" : "s"} in Kettles
                               </li>
                             )}
                           </ul>
                         )}
                         {!line.knownProject && (
                           <Badge variant="warning" className="mt-2">
-                            Project no longer in the workspace
+                            {line.projectId === UNASSIGNED_PROJECT_ID
+                              ? "No project attached"
+                              : "Project no longer in the workspace"}
                           </Badge>
                         )}
                       </li>

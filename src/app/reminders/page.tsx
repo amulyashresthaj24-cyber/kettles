@@ -22,6 +22,7 @@ import { PageLayout, PageHeader, PageContent } from "@/components/layout";
 import { useNotification } from "@/components/ui/notification";
 import { AuthGuard } from "@/components/AuthGuard";
 import { isDesktop } from "@/lib/desktop";
+import { reminderAlreadyExists } from "@/lib/reminders";
 
 type Reminder = { id: string; text: string; time: string; active: boolean; days?: number[] };
 
@@ -104,6 +105,7 @@ function RemindersContent() {
   const [editText, setEditText] = useState("");
   const [editTime, setEditTime] = useState("09:00");
   const [editDays, setEditDays] = useState<number[]>([]);
+  const [editError, setEditError] = useState("");
 
   const sortedReminders = useMemo(
     () => [...reminders].sort((a, b) => a.time.localeCompare(b.time)),
@@ -130,7 +132,7 @@ function RemindersContent() {
       setFormError("Pick a valid time.");
       return;
     }
-    if (reminders.some((r) => r.time === time && r.text === trimmed)) {
+    if (reminderAlreadyExists(reminders, time, trimmed)) {
       setFormError("That reminder already exists at this time.");
       return;
     }
@@ -156,10 +158,15 @@ function RemindersContent() {
     setEditText(rem.text);
     setEditTime(rem.time);
     setEditDays(rem.days || []);
+    setEditError("");
   };
 
   const handleSaveEdit = () => {
     if (!editing || !editText.trim() || !/^\d{2}:\d{2}$/.test(editTime)) return;
+    if (reminderAlreadyExists(reminders, editTime, editText, editing.id)) {
+      setEditError("That reminder already exists at this time.");
+      return;
+    }
     saveReminders(
       reminders.map((r) =>
         r.id === editing.id
@@ -449,7 +456,10 @@ function RemindersContent() {
               id="editReminderText"
               type="text"
               value={editText}
-              onChange={(e) => setEditText(e.target.value)}
+              onChange={(e) => {
+                setEditText(e.target.value);
+                setEditError("");
+              }}
             />
           </div>
           <div className="flex flex-col gap-1.5">
@@ -460,7 +470,10 @@ function RemindersContent() {
               id="editReminderTime"
               type="time"
               value={editTime}
-              onChange={(e) => setEditTime(e.target.value)}
+              onChange={(e) => {
+                setEditTime(e.target.value);
+                setEditError("");
+              }}
               className="w-40"
             />
           </div>
@@ -473,6 +486,7 @@ function RemindersContent() {
               </span>
             </div>
           </div>
+          {editError && <p className="text-[12px] text-status-error">{editError}</p>}
           <div className="flex justify-end gap-sm mt-lg">
             <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(null)}>
               Cancel

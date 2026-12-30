@@ -11,6 +11,7 @@ import { PRIORITY_LABELS, PRIORITY_ORDER } from "@/lib/task-view";
 import { cn } from "@/lib/utils";
 import { PriorityIcon } from "./TaskGlyphs";
 import { DatePicker } from "./DatePicker";
+import { toLocalDateString } from "@/lib/billed";
 import { ProjectMark } from "./ProjectMark";
 import { DialogFooter, Modal } from "@/components/ui/modal";
 import { PillSelect } from "@/components/ui/pill-select";
@@ -28,6 +29,15 @@ const URGENCY_OPTIONS = PRIORITY_ORDER.map((value) => ({
 let unsavedDraft: { title: string; description: string } | null = null;
 
 type LegacyDateRange = string | { dueDate?: string | number; startDate?: string | number } | null | undefined;
+
+/** A stored due day: keep YYYY-MM-DD, otherwise take the local calendar day. */
+function legacyDueDay(value: string | number): string {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    return value.trim();
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : toLocalDateString(date);
+}
 
 export function AddTaskModal({
   open,
@@ -73,11 +83,9 @@ export function AddTaskModal({
         const rawDate = editingTask.dateRange as LegacyDateRange;
         if (rawDate && typeof rawDate === "object") {
           if (rawDate.dueDate) {
-            const d = new Date(rawDate.dueDate);
-            setDateRange(isNaN(d.getTime()) ? "" : d.toISOString().split("T")[0]);
+            setDateRange(legacyDueDay(rawDate.dueDate));
           } else if (rawDate.startDate) {
-            const d = new Date(rawDate.startDate);
-            setDateRange(isNaN(d.getTime()) ? "" : d.toISOString().split("T")[0]);
+            setDateRange(legacyDueDay(rawDate.startDate));
           } else {
             setDateRange("");
           }

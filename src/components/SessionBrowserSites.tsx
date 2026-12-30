@@ -86,8 +86,9 @@ export function SessionBrowserSites({ variant }: { variant: "live" | "finish" })
           type="button"
           className="text-[12px] text-text-muted transition-colors hover:text-text-primary"
           onClick={() => {
-            addSessionNote(summary.note);
-            setAdded(true);
+            void addSessionNote(summary.note).then((saved) => {
+              if (saved) setAdded(true);
+            });
           }}
         >
           Add sites to this note

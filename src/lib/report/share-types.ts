@@ -174,6 +174,7 @@ export interface FetchSharedReportInput {
   token: string;
   password?: string;
   periodMode: SharePeriodMode;
+  /** Empty lets the share function use the owner's pinned or current period. */
   periodKey: string;
   viewerSessionId: string;
 }

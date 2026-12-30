@@ -138,6 +138,21 @@ describe("taskActuals", () => {
     expect(actuals.observedSeconds).toBe(1020);
   });
 
+  it("does not count a finished draft that never stored a state", () => {
+    const sessions = [
+      session({
+        id: "legacy-draft",
+        state: undefined,
+        isDraft: true,
+        endedAt: DAY_START + 10 * MIN,
+        durationSeconds: 600,
+      }),
+    ];
+    const actuals = taskActuals(sessions, "t1", null, T0, DAY_START);
+    expect(actuals.confirmedSeconds).toBe(0);
+    expect(actuals.draftSeconds).toBe(600);
+  });
+
   it("excludes discarded sessions", () => {
     const sessions = [session({ id: "a", state: "discarded", durationSeconds: 9999 })];
     expect(taskActuals(sessions, "t1", null, T0, DAY_START).observedSeconds).toBe(0);
@@ -244,6 +259,23 @@ describe("derivePetContext", () => {
     );
     expect(ctx.todayConfirmedSeconds).toBe(900);
     expect(ctx.todayBillableSeconds).toBe(600);
+  });
+
+  it("leaves a finished draft without a state out of today's confirmed time", () => {
+    const ctx = derivePetContext(
+      input({
+        sessions: [
+          session({
+            id: "legacy-draft",
+            state: undefined,
+            isDraft: true,
+            durationSeconds: 600,
+          }),
+        ],
+      })
+    );
+    expect(ctx.todayConfirmedSeconds).toBe(0);
+    expect(ctx.draftCount).toBe(1);
   });
 
   it("counts drafts as ledger debt regardless of day", () => {

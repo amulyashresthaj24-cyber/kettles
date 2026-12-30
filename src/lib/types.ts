@@ -193,10 +193,10 @@ export interface Client {
   id: string;
   name: string;
   hourlyRate: number;
-  email?: string;
-  phone?: string;
-  company?: string;
-  notes?: string;
+  email?: string | null;
+  phone?: string | null;
+  company?: string | null;
+  notes?: string | null;
   createdAt?: number;
   updatedAt?: number;
 }
@@ -204,7 +204,8 @@ export interface Client {
 export interface Project {
   id: string;
   name: string;
-  description?: string;
+  /** `null` on update clears the description. */
+  description?: string | null;
   /** Assigned client id. Omit/undefined = unassigned; `null` on update clears the link. */
   clientId?: string | null;
   color: ProjectColor;
@@ -229,7 +230,8 @@ export interface Project {
   budget?: number | null;
   createdAt?: number;
   updatedAt?: number;
-  completedAt?: number;
+  /** Set when status becomes completed. `null` on update clears it. */
+  completedAt?: number | null;
   archived?: boolean;
   archivedAt?: number;
   tags?: string[];
@@ -282,10 +284,24 @@ export interface Session {
   estimateMinutes?: number;
   /** Estimate value the completion alarm already fired at (local-only latch). */
   completionAckMinutes?: number;
+  /** True when finish review was opened from a paused timer. Back returns to paused. */
+  finishFromPaused?: boolean;
   /** Client/server edit timestamp (ms) — used to keep local edits over stale remote rows. */
   updatedAt?: number;
+  /**
+   * Local-only. Set while a write for this row has not been acknowledged.
+   * Merge keeps the local copy even when the server clock is ahead of this device.
+   * Never sent to the server.
+   */
+  unacked?: boolean;
   /** How this time was recorded. Absent on rows predating the field. */
   source?: SessionSource;
+  /**
+   * Inclusive local day this session was invoiced through after its project
+   * left the workspace, or when the hours had no project. The project's own
+   * `billedThrough` is the cutoff while the project still exists.
+   */
+  billedThrough?: string | null;
   /** Unresolved idle gap awaiting a decision. Rides the sessions JSONB payload. */
   pendingIdleRecovery?: IdleRecovery;
   /**

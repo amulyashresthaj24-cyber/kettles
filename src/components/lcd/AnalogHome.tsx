@@ -115,6 +115,7 @@ function HomeKettle({ active, warm, children }: { active: Session | null; warm: 
 function HobRow({ active, onNewTask }: { active: AnalogHomeProps["active"]; onNewTask: () => void }) {
   const pause = useApp((s) => s.pauseSession);
   const resume = useApp((s) => s.resumeSession);
+  const idlePending = useApp((s) => !!s.pendingIdleRecoverySessionId);
   const now = useNow(1000, active?.session.state === "running");
 
   if (!active) {
@@ -142,13 +143,19 @@ function HobRow({ active, onNewTask }: { active: AnalogHomeProps["active"]; onNe
     <div className="lcd-hob-row">
       <div className="min-w-0">
         <p className="lcd-hob-title truncate" title={active.title}>{active.title}</p>
-        <p className="truncate text-[14px] text-text-muted">{active.session.state === "running" ? active.detail : "Paused"}</p>
+        <p className="truncate text-[14px] text-text-muted">{active.session.state === "running" ? active.detail : active.session.state === "finishing" ? "Paused for review" : "Paused"}</p>
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <Digits value={formatHMS(elapsedSecondsFor(active.session, now))} />
         <div className="flex gap-2">
           {active.session.state !== "finishing" && (
-            <Button size="icon" variant="secondary" aria-label={paused ? "Resume session" : "Pause session"} onClick={() => (paused ? resume() : pause())}>
+            <Button
+              size="icon"
+              variant="secondary"
+              aria-label={paused ? (idlePending ? "Resolve idle time first" : "Resume session") : "Pause session"}
+              disabled={paused && idlePending}
+              onClick={() => (paused ? resume() : pause())}
+            >
               {paused ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}
             </Button>
           )}

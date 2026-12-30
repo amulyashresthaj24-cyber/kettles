@@ -61,16 +61,26 @@ describe("dayStrip", () => {
       session(at(8), at(8, 20)),
       session(at(9), at(9, 20), { billable: false }),
       session(at(10), at(10, 20), { state: "draft" }),
+      session(at(13), at(13, 20), { state: undefined, isDraft: true }),
       session(at(11), 0, { endedAt: undefined, state: "running", durationSeconds: 0 }),
       session(at(12), at(12, 20), { state: "discarded" }),
     ], day, at(11, 20));
-    expect([6, 12, 18, 24, 30].map((i) => strip.cells[i])).toEqual(["billable", "internal", "draft", "live", "off"]);
+    expect([6, 12, 18, 24, 30, 36].map((i) => strip.cells[i])).toEqual(["billable", "internal", "draft", "live", "off", "draft"]);
   });
 
   it("clips a session that ran past midnight", () => {
     const strip = dayStrip([session(at(-1), at(1))], day, at(9));
     expect(strip.fromHour).toBe(0);
     expect(strip.blocks[0].start).toBe(day);
+  });
+
+  it("lights 9am on the wall clock when the local day is not 24 hours", () => {
+    const spring = new Date(2026, 2, 8).getTime();
+    const nine = new Date(2026, 2, 8, 9, 0).getTime();
+    const strip = dayStrip([session(nine, nine + 30 * 60_000)], spring, new Date(2026, 2, 8, 12).getTime());
+    const lit = strip.cells.map((cell, i) => (cell === "billable" ? i : -1)).filter((i) => i >= 0);
+    expect(strip.fromHour).toBe(7);
+    expect(lit).toEqual([12, 13, 14]);
   });
 
   it("finds the longest hole, ignoring short breaks and overlaps", () => {
@@ -91,6 +101,7 @@ describe("weekDays", () => {
       session(at(9), at(10)),
       session(at(10), at(10, 30), { billable: false }),
       session(at(11), at(12), { state: "draft" }),
+      session(at(12), at(13), { state: undefined, isDraft: true }),
     ], monday);
     expect(days).toHaveLength(7);
     expect(days[1]).toMatchObject({ billable: 3600, internal: 1800 });

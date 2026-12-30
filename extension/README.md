@@ -12,7 +12,7 @@ It is deliberately not a second Kettles client. It has no local store, no offlin
 
 | | Extension | Web app | Desktop app |
 |---|---|---|---|
-| Timer control | start / pause / resume / end | full | full + mini-timer window |
+| Timer control | start / pause / resume / end classified hours | full | full + mini-timer window |
 | Task + project editing | tags only | full | full |
 | Notes | one note slot per session | full | full |
 | Offline | none | sync engine | sync engine |
@@ -28,7 +28,7 @@ Read:
 
 Write:
 
-- Start a session on a selected project, pause, resume, and end it.
+- Start a session on a selected project, pause, resume, and end it. A timer waiting for review, an idle gap, or a draft that still needs a task is left for the Kettles app. Resume keeps the original start time.
 - Add a tag to the active task.
 - Save a single working note on the active session. The extension owns exactly one note slot and overwrites it each save — it does not append to your note history.
 

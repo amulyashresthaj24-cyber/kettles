@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/icon";
 import type { MenuEntry, MenuPage } from "@/components/ui/menu";
 import { rankBySearch } from "@/lib/command-search";
+import { indexById } from "@/lib/collections";
 import { NAV_FOOTER_ITEMS, navGroups } from "@/lib/nav-items";
 import { GO_TO_KEYS } from "@/lib/shortcuts";
 import { useApp } from "@/lib/store-supabase";
@@ -81,6 +82,7 @@ function Palette({
   const session = useApp((s) =>
     s.activeSessionId ? s.sessions.find((x) => x.id === s.activeSessionId) : undefined
   );
+  const idlePending = useApp((s) => !!s.pendingIdleRecoverySessionId);
   const pauseSession = useApp((s) => s.pauseSession);
   const resumeSession = useApp((s) => s.resumeSession);
   const actions = useTaskActions();
@@ -109,21 +111,25 @@ function Palette({
     }
     if (session?.state === "running" || session?.state === "paused") {
       const paused = session.state === "paused";
-      list.push({
-        id: "timer-toggle",
-        group: "Timer",
-        label: paused ? "Resume timer" : "Pause timer",
-        icon: paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />,
-        onSelect: () => void (paused ? resumeSession() : pauseSession()),
-      });
-      list.push({
-        id: "timer-finish",
-        group: "Timer",
-        label: "Finish session",
-        keywords: "stop log time",
-        icon: <Timer size={15} aria-hidden />,
-        onSelect: go("/timer?finish=1"),
-      });
+      if (!(paused && idlePending)) {
+        list.push({
+          id: "timer-toggle",
+          group: "Timer",
+          label: paused ? "Resume timer" : "Pause timer",
+          icon: paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />,
+          onSelect: () => void (paused ? resumeSession() : pauseSession()),
+        });
+      }
+      if (!idlePending) {
+        list.push({
+          id: "timer-finish",
+          group: "Timer",
+          label: "Finish session",
+          keywords: "stop log time",
+          icon: <Timer size={15} aria-hidden />,
+          onSelect: go("/timer?finish=1"),
+        });
+      }
     }
     list.push(
       {
@@ -186,6 +192,7 @@ function Palette({
     );
 
     const live = tasks.filter((t) => !t.archived && !t.deletedAt);
+    const projectById = indexById(projects);
     const openFirst = [...live].sort(
       (a, b) =>
         Number(a.status === "done") - Number(b.status === "done") ||
@@ -197,7 +204,7 @@ function Palette({
         group: "Tasks",
         label: task.title || "Untitled task",
         icon: <StatusIcon status={task.status} size={15} />,
-        detail: projects.find((p) => p.id === task.projectId)?.name,
+        detail: task.projectId ? projectById.get(task.projectId)?.name : undefined,
         onSelect: () => useTaskUi.getState().openDetail(task.id),
       });
     }
@@ -213,7 +220,7 @@ function Palette({
     return list;
   }, [
     actions, gameMode, onNewProject, onNewTask, onShowShortcuts, onToggleSidebar, onToggleTheme,
-    pauseSession, projects, resumeSession, router, session?.state, targets, tasks, theme,
+    idlePending, pauseSession, projects, resumeSession, router, session?.state, targets, tasks, theme,
   ]);
 
   // Submenus by id, so checks inside them follow live data.

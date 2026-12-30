@@ -1,10 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/lib/store-supabase";
+import { getSyncEngine } from "@/lib/sync-engine";
+import { getSupabaseClient } from "@/lib/supabase";
+import { onboardingDisplayName } from "@/lib/post-auth";
 import {
   CaretRight,
   CaretLeft,
@@ -28,10 +31,12 @@ interface OnboardingData {
 export default function OnboardingPage() {
   const router = useRouter();
   const { user, loading } = useAuth();
-  const { addProject, addTask, loadProfile, saveProfile, setPreferences } = useApp(
+  const { addProject, addTask, updateProject, updateTask, loadProfile, saveProfile, setPreferences } = useApp(
     useShallow((s) => ({
       addProject: s.addProject,
       addTask: s.addTask,
+      updateProject: s.updateProject,
+      updateTask: s.updateTask,
       loadProfile: s.loadProfile,
       saveProfile: s.saveProfile,
       setPreferences: s.setPreferences,
@@ -50,6 +55,11 @@ export default function OnboardingPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [profileChecked, setProfileChecked] = useState(false);
+  const [profileCheckFailed, setProfileCheckFailed] = useState(false);
+  // A failed profile save used to create the project and task again on retry.
+  const createdProjectId = useRef<string | null>(null);
+  const createdTaskId = useRef<string | null>(null);
 
   // Redirect if not logged in
   useEffect(() => {
@@ -58,19 +68,65 @@ export default function OnboardingPage() {
     }
   }, [user, loading, router]);
 
+  const finishExistingSetup = async () => {
+    try {
+      await saveProfile({ onboardingCompleted: true, onboardingCompletedAt: Date.now() });
+    } catch {
+      // The workspace is already in use. A failed flag write must not trap them
+      // in the wizard, which would create another starter project.
+    }
+    router.replace("/dashboard");
+  };
+
+  const checkOnboarding = async () => {
+    if (!user) return;
+    setProfileCheckFailed(false);
+    // A failed read used to look like "no profile yet", so an already
+    // onboarded account could walk the wizard again and duplicate work.
+    const loaded = await loadProfile();
+    const state = useApp.getState();
+    if (!state.profileLoaded) {
+      setProfileCheckFailed(true);
+      setProfileChecked(true);
+      return;
+    }
+    // A later refresh can fail after an earlier read already succeeded.
+    // loadProfile returns null in that case, so fall back to the cached row.
+    const profile = loaded ?? state.profile;
+    if (profile?.onboardingCompleted) {
+      router.replace("/dashboard");
+      return;
+    }
+    // Google sign-in used to skip this wizard. An account that already has
+    // work must not be walked through starter creates.
+    if (!onboardingCreatesInFlight()) {
+      const already = await workspaceAlreadySetUp();
+      if (already === "unknown") {
+        setProfileCheckFailed(true);
+        setProfileChecked(true);
+        return;
+      }
+      if (already) {
+        await finishExistingSetup();
+        return;
+      }
+    }
+    setProfileChecked(true);
+    setData((current) => ({
+      ...current,
+      fullName: onboardingDisplayName(
+        current.fullName,
+        profile?.fullName,
+        user.user_metadata?.name
+      ),
+    }));
+  };
+
   // Check if onboarding is already completed
   useEffect(() => {
-    const checkOnboarding = async () => {
-      if (!user) return;
-      // Returns null when there is no profile yet or the read failed — either
-      // way, fall through and let the user onboard rather than blocking them.
-      const profile = await loadProfile();
-      if (profile?.onboardingCompleted) {
-        router.replace("/dashboard");
-      }
-    };
-
-    checkOnboarding();
+    void checkOnboarding();
+    // The check closes over the current user and store actions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, router, loadProfile]);
 
   const validateStep = (): boolean => {
@@ -110,6 +166,21 @@ export default function OnboardingPage() {
           fullName: data.fullName,
           avatarUrl: data.avatarUrl,
         });
+        // Settings and the sidebar read the account name. Leaving it behind
+        // made onboarding look like it had not saved the name.
+        try {
+          const { error } = await getSupabaseClient().auth.updateUser({
+            data: { name: data.fullName.trim() },
+          });
+          if (!error) {
+            useApp.getState().setUser({
+              name: data.fullName.trim(),
+              email: useApp.getState().user?.email,
+            });
+          }
+        } catch {
+          // The profile name is already stored. Display prefers that.
+        }
         setStep("project");
       } else if (step === "project") {
         setStep("task");
@@ -126,22 +197,118 @@ export default function OnboardingPage() {
     }
   };
 
+  const rememberCreates = () => {
+    sessionStorage.setItem(
+      "flowmate-onboarding-creates",
+      JSON.stringify({ projectId: createdProjectId.current, taskId: createdTaskId.current })
+    );
+  };
+
+  const onboardingCreatesInFlight = () => {
+    if (createdProjectId.current || createdTaskId.current) return true;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem("flowmate-onboarding-creates") || "null") as
+        | { projectId?: string; taskId?: string }
+        | null;
+      return Boolean(stored?.projectId || stored?.taskId);
+    } catch {
+      return false;
+    }
+  };
+
+  const workspaceAlreadySetUp = async (): Promise<boolean | "unknown"> => {
+    if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
+    const state = useApp.getState();
+    if (!state.initialLoadComplete) return "unknown";
+    return state.projects.length > 0 || state.tasks.length > 0;
+  };
+
   const saveOnboarding = async () => {
     try {
-      const project = await addProject({
-        name: data.projectName,
-        description: "",
-        clientId: undefined,
-        color: "indigo",
-        billable: false,
-      });
+      const loaded = await loadProfile();
+      const state = useApp.getState();
+      if (!state.profileLoaded) {
+        throw new Error("Couldn't verify whether this account is already set up. Check your connection and try again.");
+      }
+      const profile = loaded ?? state.profile;
+      if (profile?.onboardingCompleted) {
+        router.replace("/dashboard");
+        return;
+      }
+      if (!onboardingCreatesInFlight()) {
+        const already = await workspaceAlreadySetUp();
+        if (already === "unknown") {
+          throw new Error("Couldn't verify whether this account is already set up. Check your connection and try again.");
+        }
+        if (already) {
+          await finishExistingSetup();
+          return;
+        }
+      }
+      if (!createdProjectId.current || !createdTaskId.current) {
+        try {
+          const stored = JSON.parse(sessionStorage.getItem("flowmate-onboarding-creates") || "null") as
+            | { projectId?: string; taskId?: string }
+            | null;
+          if (!createdProjectId.current && stored?.projectId) createdProjectId.current = stored.projectId;
+          if (!createdTaskId.current && stored?.taskId) createdTaskId.current = stored.taskId;
+        } catch {
+          sessionStorage.removeItem("flowmate-onboarding-creates");
+        }
+      }
+      if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
+      const engine = getSyncEngine();
+      const projectKey = createdProjectId.current
+        ? engine.resolveId("projects", createdProjectId.current)
+        : null;
+      const existingProject = projectKey
+        ? useApp.getState().projects.find(
+            (project) =>
+              project.id === projectKey ||
+              project.id === createdProjectId.current ||
+              (project as { clientKey?: string }).clientKey === createdProjectId.current
+          )
+        : undefined;
+      const project =
+        existingProject ??
+        (await addProject({
+          name: data.projectName,
+          description: "",
+          clientId: undefined,
+          color: "indigo",
+          billable: false,
+        }));
+      if (existingProject && existingProject.name !== data.projectName) {
+        await updateProject(existingProject.id, { name: data.projectName });
+      }
+      createdProjectId.current = project.id;
+      rememberCreates();
 
-      await addTask({
-        title: data.taskTitle,
-        projectId: project.id,
-        urgency: "normal",
-        description: "",
-      });
+      const taskKey = createdTaskId.current ? engine.resolveId("tasks", createdTaskId.current) : null;
+      const existingTask = taskKey
+        ? useApp.getState().tasks.find(
+            (task) =>
+              task.id === taskKey ||
+              task.id === createdTaskId.current ||
+              (task as { clientKey?: string }).clientKey === createdTaskId.current
+          )
+        : undefined;
+      if (!existingTask) {
+        const task = await addTask({
+          title: data.taskTitle,
+          projectId: project.id,
+          urgency: "normal",
+          description: "",
+        });
+        createdTaskId.current = task.id;
+        rememberCreates();
+      } else {
+        createdTaskId.current = existingTask.id;
+        if (existingTask.title !== data.taskTitle || existingTask.projectId !== project.id) {
+          await updateTask(existingTask.id, { title: data.taskTitle, projectId: project.id });
+        }
+        rememberCreates();
+      }
 
       // Apply locally first so the timer picks the choice up immediately, then
       // write the merged blob in the same request as the onboarding flags —
@@ -157,6 +324,20 @@ export default function OnboardingPage() {
         onboardingCompleted: true,
         onboardingCompletedAt: now,
       });
+      try {
+        const { error } = await getSupabaseClient().auth.updateUser({
+          data: { name: data.fullName.trim() },
+        });
+        if (!error) {
+          useApp.getState().setUser({
+            name: data.fullName.trim(),
+            email: useApp.getState().user?.email,
+          });
+        }
+      } catch {
+        // Display prefers the profile name if the account metadata stays stale.
+      }
+      sessionStorage.removeItem("flowmate-onboarding-creates");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save onboarding");
       throw err;
@@ -176,10 +357,35 @@ export default function OnboardingPage() {
     router.replace("/dashboard");
   };
 
-  if (loading || !user) {
+  if (loading || !user || !profileChecked) {
     return (
       <div className="flex h-screen items-center justify-center bg-base">
         <KettleLoader />
+      </div>
+    );
+  }
+
+  if (profileCheckFailed) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-lg bg-base px-6 text-center">
+        <p className="max-w-[380px] text-[15px] text-text-primary">
+          Couldn&apos;t verify whether this account is already set up.
+        </p>
+        <p className="max-w-[380px] text-[13px] text-text-muted">
+          Check your connection and try again. Setup will not create another project until that check succeeds.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setProfileChecked(false);
+            setProfileCheckFailed(false);
+            void checkOnboarding();
+          }}
+          className="rounded-lg px-lg py-sm text-[13px] font-medium text-[var(--on-accent)]"
+          style={{ background: "var(--accent)" }}
+        >
+          Try again
+        </button>
       </div>
     );
   }

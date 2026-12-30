@@ -19,10 +19,13 @@ import {
   Lightning,
   CalendarBlank as CalendarIcon,
 } from "@/components/ui/icon";
-import { useApp } from "@/lib/store-supabase";
-import { formatDuration, formatCurrency } from "@/lib/format";
+import { isClosingSession, useApp } from "@/lib/store-supabase";
+import { normalizeSession } from "@/lib/store/model";
+import { accountDisplayName, formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
-import { isTaskOnDay } from "@/lib/task-dates";
+import { localDayBounds } from "@/lib/local-day";
+import { isTaskCompletedOnDay, isTaskOnDay } from "@/lib/task-dates";
+import { liveTimerIsRunning, liveTimerStatusLabel } from "@/lib/live-timer-status";
 import { TASK_COMPLETE_MS, useTaskUi } from "@/lib/task-ui";
 import { PriorityIcon } from "@/components/TaskGlyphs";
 import { AddTaskModal } from "./AddTaskModal";
@@ -61,10 +64,7 @@ const URGENCY_ORDER: Record<Urgency, number> = {
 };
 
 function todayBounds() {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const end = start + 86_400_000;
-  return { start, end };
+  return localDayBounds(Date.now());
 }
 
 function weekBounds() {
@@ -81,6 +81,8 @@ export default function Dashboard() {
   const analog = useAnalog();
   const router = useRouter();
   const user = useApp((s) => s.user);
+  const profileName = useApp((s) => s.profile?.fullName);
+  const displayName = accountDisplayName(user?.name, profileName) || "User";
   const tasks = useApp((s) => s.tasks);
   const sessions = useApp((s) => s.sessions);
   const projects = useApp((s) => s.projects);
@@ -99,7 +101,8 @@ export default function Dashboard() {
   const [appSpans, setAppSpans] = useState<AppUsageSpan[]>([]);
 
   const handleFocusTask = async (task: Task) => {
-    if (activeSessionId) {
+    if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
+    if (useApp.getState().activeSessionId) {
       router.push("/timer");
       return;
     }
@@ -112,16 +115,19 @@ export default function Dashboard() {
     // The timer is on screen as soon as startSession is called, so go to it
     // straight away rather than after the server answers. startSession resolves
     // to null if the server refused it (the timer is then taken back down).
-    const starting = startSession(task.id, undefined, planned);
-    if (useApp.getState().activeSessionId) router.push("/timer");
-    const session = await starting;
-    if (!session) {
-      notify({
-        title: "Couldn't start the timer",
-        description: `"${task.title}" was not started. Check your connection and try again.`,
-        tone: "error",
-      });
+    const closing = isClosingSession();
+    const session = await startSession(task.id, undefined, planned);
+    if (session || useApp.getState().activeSessionId) {
+      router.push("/timer");
+      return;
     }
+    notify({
+      title: closing ? "The last timer is still saving" : "Couldn't start the timer",
+      description: closing
+        ? "Wait until it finishes, then start another."
+        : `"${task.title}" was not started. Check your connection and try again.`,
+      tone: "error",
+    });
   };
 
   const handleCompleteTask = (taskId: string) => {
@@ -153,13 +159,26 @@ export default function Dashboard() {
 
   const handleReopenTask = (taskId: string) => {
     setReopeningTasks((prev) => ({ ...prev, [taskId]: true }));
-    setTimeout(() => {
-      setTaskStatus(taskId, "todo");
-      setReopeningTasks((prev) => {
-        const next = { ...prev };
-        delete next[taskId];
-        return next;
-      });
+    setTimeout(async () => {
+      try {
+        await setTaskStatus(taskId, "todo");
+      } catch (err) {
+        const task = tasks.find((t) => t.id === taskId);
+        notify({
+          title: "Couldn't reopen task",
+          description:
+            err instanceof Error && err.message
+              ? err.message
+              : `"${task?.title ?? "This task"}" is still done.`,
+          tone: "error",
+        });
+      } finally {
+        setReopeningTasks((prev) => {
+          const next = { ...prev };
+          delete next[taskId];
+          return next;
+        });
+      }
     }, TASK_COMPLETE_MS);
   };
 
@@ -195,30 +214,37 @@ export default function Dashboard() {
     };
   }, [desktopAvailable, todayStart, todayEnd]);
 
-  const todaySessions = useMemo(
-    () => sessions.filter((s) => s.endedAt && (s.state ?? "confirmed") === "confirmed" && s.endedAt >= todayStart && s.endedAt < todayEnd),
-    [sessions, todayStart, todayEnd]
-  );
-
-  const todayDraftSessions = useMemo(
-    () => sessions.filter((s) => s.state === "draft" && sessionReferenceTime(s) >= todayStart && sessionReferenceTime(s) < todayEnd),
-    [sessions, todayStart, todayEnd]
-  );
-
-  const weekSessions = useMemo(
-    () => sessions.filter((s) => s.endedAt && (s.state ?? "confirmed") === "confirmed" && s.endedAt >= weekStart && s.endedAt < weekEnd),
-    [sessions, weekStart, weekEnd]
-  );
+  const { todaySessions, todayDraftSessions, weekSessions } = useMemo(() => {
+    const today: typeof sessions = [];
+    const drafts: typeof sessions = [];
+    const week: typeof sessions = [];
+    for (const session of sessions) {
+      if (session.endedAt && session.isDraft !== true && (session.state ?? "confirmed") === "confirmed") {
+        if (session.endedAt >= todayStart && session.endedAt < todayEnd) today.push(session);
+        if (session.endedAt >= weekStart && session.endedAt < weekEnd) week.push(session);
+      }
+      if (normalizeSession(session).state === "draft") {
+        const at = sessionReferenceTime(session);
+        if (at >= todayStart && at < todayEnd) drafts.push(session);
+      }
+    }
+    return { todaySessions: today, todayDraftSessions: drafts, weekSessions: week };
+  }, [sessions, todayStart, todayEnd, weekStart, weekEnd]);
 
   const todayTracked = useMemo(
     () => todaySessions.reduce((a, s) => a + s.durationSeconds, 0),
     [todaySessions]
   );
 
+  const projectById = useMemo(() => indexById(projects), [projects]);
+  const clientById = useMemo(() => indexById(clients), [clients]);
+  const tasksByProject = useMemo(
+    () => groupBy(tasks, (task) => task.projectId ?? ""),
+    [tasks]
+  );
+
   /** Same project-rate-then-client-rate cascade the report uses. */
   const sessionEarnings = useMemo(() => {
-    const projectById = new Map(projects.map((p) => [p.id, p]));
-    const clientById = new Map(clients.map((c) => [c.id, c]));
     return (sessionList: typeof sessions) =>
       sessionList.reduce((cents, s) => {
         if (!s.billable) return cents;
@@ -227,7 +253,7 @@ export default function Dashboard() {
         const rate = resolveHourlyRate(proj, client);
         return cents + earningsCents(s.durationSeconds, rate.dollarsPerHour, true);
       }, 0);
-  }, [projects, clients]);
+  }, [projectById, clientById]);
 
   const todayBillableCents = useMemo(
     () => sessionEarnings(todaySessions),
@@ -244,12 +270,6 @@ export default function Dashboard() {
     [sessionEarnings, weekSessions]
   );
 
-  const projectById = useMemo(() => indexById(projects), [projects]);
-  const clientById = useMemo(() => indexById(clients), [clients]);
-  const tasksByProject = useMemo(
-    () => groupBy(tasks, (task) => task.projectId ?? ""),
-    [tasks]
-  );
   const activeProjects = useMemo(
     () => projects.filter((proj) => !(proj.archived || proj.status === "archived")),
     [projects]
@@ -259,9 +279,14 @@ export default function Dashboard() {
     [sessions, projects, clients]
   );
 
-  const tasksDone = useMemo(
-    () => tasks.filter((t) => t.status === "done").length,
+  const liveTasks = useMemo(
+    () => tasks.filter((t) => !t.archived && !t.deletedAt),
     [tasks]
+  );
+
+  const tasksDone = useMemo(
+    () => liveTasks.filter((t) => t.status === "done").length,
+    [liveTasks]
   );
 
   const todayTasks = useMemo(
@@ -273,13 +298,15 @@ export default function Dashboard() {
   );
 
   const doneTasks = useMemo(
-    () => tasks.filter((t) => !t.archived && !t.deletedAt && t.status === "done" && isTaskOnDay(t, todayStart, todayEnd)),
+    () => tasks.filter((t) => !t.archived && !t.deletedAt && isTaskCompletedOnDay(t, todayStart, todayEnd)),
     [tasks, todayStart, todayEnd]
   );
 
   const activeSession = sessions.find((s) => s.id === activeSessionId);
   const activeTask = activeSession ? tasks.find((t) => t.id === activeSession.taskId) : null;
-  const activeProject = activeTask?.projectId ? projectById.get(activeTask.projectId) ?? null : null;
+  // A draft started without a task still carries the project chosen at start.
+  const activeProjectId = activeSession?.projectId || activeTask?.projectId || "";
+  const activeProject = activeProjectId ? projectById.get(activeProjectId) ?? null : null;
 
   const appUsageSlices = useMemo(() => {
     const allowed = new Set(todaySessions.map((s) => s.id));
@@ -481,6 +508,23 @@ export default function Dashboard() {
     </Panel>
   );
 
+  if (!initialLoadComplete) {
+    return (
+      <PageLayout>
+        <PageHeader
+          title={`${greeting}, ${displayName}`}
+          subtitle={dateStr}
+        />
+        <PageContent>
+          <WorkspaceLoading>
+            <SkeletonRows rows={6} rowClassName="h-16" />
+          </WorkspaceLoading>
+        </PageContent>
+        <AddTaskModal open={openAdd} onClose={() => setOpenAdd(false)} />
+      </PageLayout>
+    );
+  }
+
   const usageCard = desktopAvailable && (
     <AppUsageCard
       title="Today's apps and sites"
@@ -495,7 +539,7 @@ export default function Dashboard() {
     return (
       <PageLayout>
         <AnalogHome
-          greeting={`${greeting}, ${user?.name ?? "User"}`}
+          greeting={`${greeting}, ${displayName}`}
           date={dateStr}
           dayStart={todayStart}
           weekStart={weekStart}
@@ -508,12 +552,14 @@ export default function Dashboard() {
           weekEarningsCents={weekEarnings}
           active={activeSession ? {
             session: activeSession,
-            title: activeTask?.title ?? "Draft session",
+            title: activeSession.isDraft || activeSession.state === "draft"
+              ? "Draft session"
+              : (activeTask?.title ?? "Untitled task"),
             detail: activeProject?.name ?? "No project",
           } : null}
           ledger={invoiceLedger}
           projects={activeProjects.map((project) => {
-            const projectTasks = tasksByProject.get(project.id) ?? [];
+            const projectTasks = (tasksByProject.get(project.id) ?? []).filter((t) => !t.archived && !t.deletedAt);
             return { project, done: projectTasks.filter((t) => t.status === "done").length, total: projectTasks.length };
           })}
           onNewTask={() => setOpenAdd(true)}
@@ -530,7 +576,7 @@ export default function Dashboard() {
       <div style={{ maxWidth: "var(--content-max-width)", marginLeft: "auto", marginRight: "auto", width: "100%" }}>
         {/* Header */}
         <PageHeader
-          title={`${greeting}, ${user?.name ?? "User"}`}
+          title={`${greeting}, ${displayName}`}
           subtitle={dateStr}
           action={
             <>
@@ -555,7 +601,7 @@ export default function Dashboard() {
           {[
             { icon: <Clock size={16} className="text-accent opacity-75" aria-hidden />, label: "Today Tracked", value: formatDuration(todayTracked), sub: `${todaySessions.length} session${todaySessions.length === 1 ? "" : "s"}` },
             { icon: <CalendarBlank size={16} className="text-accent opacity-75" aria-hidden />, label: "This Week", value: formatDuration(weekTracked), sub: `${weekSessions.length} session${weekSessions.length === 1 ? "" : "s"}` },
-            { icon: <CheckCircle size={16} className="text-accent opacity-75" aria-hidden />, label: "Tasks Done", value: String(tasksDone), sub: `${tasks.length} total` },
+            { icon: <CheckCircle size={16} className="text-accent opacity-75" aria-hidden />, label: "Tasks Done", value: String(tasksDone), sub: `${liveTasks.length} total` },
             { icon: <CurrencyDollar size={16} className="text-accent opacity-75" aria-hidden />, label: "Billable This Week", value: formatCurrency(weekEarnings), sub: "Across all clients" },
           ].map((card) => (
             <Stat
@@ -587,24 +633,26 @@ export default function Dashboard() {
         <BudgetAlerts />
 
         {/* Active session banner */}
-        {activeSession && activeTask && (
+        {activeSession && (
           <div
             className={cn(ui.banner, "flex flex-col items-start gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5")}
           >
             <div className="flex items-center gap-3">
               <span className="relative flex shrink-0">
-                <span className="absolute inline-flex h-full w-full rounded-full bg-accent opacity-40 animate-ping" />
+                {liveTimerIsRunning(activeSession) && (
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-accent opacity-40 animate-ping" />
+                )}
                 <span className="relative w-2 h-2 rounded-full bg-accent" />
               </span>
               <div className="flex flex-col gap-0.5">
                 <span className="max-w-full truncate text-[13px] font-semibold text-text-primary sm:max-w-[320px]">
-                  {activeTask.title}
+                  {activeSession.isDraft || activeSession.state === "draft"
+                    ? "Draft session"
+                    : (activeTask?.title ?? "Untitled task")}
                 </span>
-                {activeProject && (
-                  <span className="text-[12px] text-text-muted">
-                    {activeProject.name} · Timer running
-                  </span>
-                )}
+                <span className="text-[12px] text-text-muted">
+                  {[activeProject?.name, liveTimerStatusLabel(activeSession)].filter(Boolean).join(" · ")}
+                </span>
               </div>
             </div>
             <Link
@@ -682,7 +730,7 @@ export default function Dashboard() {
               </div>
               <div className="flex flex-col gap-3">
                 {activeProjects.map((proj) => {
-                  const projTasks = tasksByProject.get(proj.id) ?? [];
+                  const projTasks = (tasksByProject.get(proj.id) ?? []).filter((t) => !t.archived && !t.deletedAt);
                   const done = projTasks.filter((t) => t.status === "done").length;
                   const pct = projTasks.length > 0 ? (done / projTasks.length) * 100 : 0;
                   const client = proj.clientId ? clientById.get(proj.clientId) : undefined;

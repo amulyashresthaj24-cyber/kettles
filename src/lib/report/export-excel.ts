@@ -88,7 +88,7 @@ function summarySheet(data: ReportData, scope: ExportScope): SheetSpec {
       [`${BRAND_NAME} — Time Report`],
       [],
       ["Generated", new Date().toLocaleString("en-US")],
-      ["Period", `${data.filters.range.label} (${data.filters.range.start.toLocaleDateString("en-US")} – ${data.filters.range.end.toLocaleDateString("en-US")})`],
+      ["Period", `${data.filters.range.label} (${formatExportDate(data.filters.range.start.getTime(), data.filters.timeZone)} – ${formatExportDate(data.filters.range.end.getTime(), data.filters.timeZone)})`],
       ["Scope", SCOPE_LABELS[scope]],
       ["Filters", describeFilters(data)],
       [],
@@ -215,12 +215,25 @@ function tagsSheet(data: ReportData): SheetSpec {
   };
 }
 
+function formatExportDate(ts: number, timeZone?: string): string {
+  return new Date(ts).toLocaleDateString("en-US", timeZone ? { timeZone } : undefined);
+}
+
 /** 24h HH:mm to match client timesheet Excel. */
-function fmtTime24(ts: number): string {
+function fmtTime24(ts: number, timeZone?: string): string {
   return new Date(ts).toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
+    ...(timeZone ? { timeZone } : {}),
+  });
+}
+
+function fmtTime12(ts: number, timeZone?: string): string {
+  return new Date(ts).toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(timeZone ? { timeZone } : {}),
   });
 }
 
@@ -228,15 +241,15 @@ function fmtTime24(ts: number): string {
  * Client timesheet layout: Date | From | To | Hours | Task | Description
  * Task = task title. Sorted oldest-first like the reference spreadsheet.
  */
-function timesheetSheet(rows: EnrichedSession[]): SheetSpec {
+function timesheetSheet(rows: EnrichedSession[], timeZone?: string): SheetSpec {
   const logs = buildTimeLog(rows, "date_asc");
   return {
     rows: [
       ["Date", "From", "To", "Hours", "Task", "Description"],
       ...logs.map((l) => [
-        new Date(l.startedAt).toLocaleDateString("en-US"),
-        fmtTime24(l.startedAt),
-        fmtTime24(l.endedAt),
+        formatExportDate(l.startedAt, timeZone),
+        fmtTime24(l.startedAt, timeZone),
+        fmtTime24(l.endedAt, timeZone),
         hours(l.seconds),
         l.taskTitle,
         l.description || "",
@@ -247,15 +260,15 @@ function timesheetSheet(rows: EnrichedSession[]): SheetSpec {
   };
 }
 
-function sessionsSheet(rows: EnrichedSession[]): SheetSpec {
+function sessionsSheet(rows: EnrichedSession[], timeZone?: string): SheetSpec {
   const logs = buildTimeLog(rows, "date_desc");
   return {
     rows: [
       ["Date", "Start", "End", "Task", "Project", "Client", "Tags", "Duration", "Hours (decimal)", "Billable", "Billed", "Earnings (USD)"],
       ...logs.map((l) => [
-        new Date(l.startedAt).toLocaleDateString("en-US"),
-        new Date(l.startedAt).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
-        new Date(l.endedAt).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
+        formatExportDate(l.startedAt, timeZone),
+        fmtTime12(l.startedAt, timeZone),
+        fmtTime12(l.endedAt, timeZone),
         l.taskTitle,
         l.projectName,
         l.clientName,
@@ -302,7 +315,7 @@ export async function exportExcel(
 
   // Single-sheet client timesheet (Date / From / To / Hours / Task / Description)
   if (opts.scope === "timesheet") {
-    add("Timesheet", timesheetSheet(data.rows));
+    add("Timesheet", timesheetSheet(data.rows, data.filters.timeZone));
     const filename = `${FILE_PREFIX}-timesheet-${formatRangeForFilename(data.filters.range)}.xlsx`;
     return writeWorkbookLocal(XLSX, wb, filename);
   }
@@ -319,15 +332,15 @@ export async function exportExcel(
 
   add("By Project", projectsSheet(data));
   add("By Tag", tagsSheet(data));
-  add("Timesheet", timesheetSheet(data.rows));
+  add("Timesheet", timesheetSheet(data.rows, data.filters.timeZone));
 
   if (opts.scope === "by-project") {
     for (const p of data.projects) {
       const rows = data.rows.filter((r) => (r.project?.id ?? "_none") === p.id);
-      add(p.name, sessionsSheet(rows));
+      add(p.name, sessionsSheet(rows, data.filters.timeZone));
     }
   } else {
-    add("Sessions", sessionsSheet(data.rows));
+    add("Sessions", sessionsSheet(data.rows, data.filters.timeZone));
   }
 
   const filename = `${FILE_PREFIX}-${opts.scope}-${formatRangeForFilename(data.filters.range)}.xlsx`;

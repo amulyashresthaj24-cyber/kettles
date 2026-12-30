@@ -10,6 +10,17 @@ import {
 import { connectFromActiveKettlesTab } from "../shared/connect.js";
 import { getSettings, saveSettings } from "../shared/storage.js";
 import { openKettles } from "../shared/chrome-ui.js";
+import {
+  companionCanEnd,
+  companionCanResume,
+  companionCanStart,
+  companionEndPatch,
+  companionIdlePending,
+  companionIsClassified,
+  companionPausePatch,
+  companionResumePatch,
+  companionStartPayload
+} from "../shared/session-actions.js";
 
 const focusPanel = document.querySelector("#focusPanel");
 const contextPanel = document.querySelector("#contextPanel");
@@ -108,7 +119,7 @@ function renderFocus(stateName) {
   }
 
   const running = stateName === "running";
-  const label = running ? "Timer running" : "Paused";
+  const label = running ? "Timer running" : stateName === "finishing" ? "Paused for review" : "Paused";
   focusPanel.className = `focus-panel session ${running ? "running" : "paused"}`;
   focusPanel.innerHTML = `
     <div class="state-row">
@@ -166,27 +177,43 @@ function renderActions(stateName) {
   }
 
   if (stateName === "running") {
+    const session = currentSnapshot?.activeSession;
+    const canEnd = companionCanEnd(session);
     actionPanel.innerHTML = `
       <button id="pauseButton" class="button secondary" type="button">Pause</button>
-      <button id="endButton" class="button danger" type="button">End session</button>
+      <button id="${canEnd ? "endButton" : "reviewButton"}" class="button ${canEnd ? "danger" : "secondary"}" type="button">${canEnd ? "End session" : "Name in Kettles"}</button>
     `;
     document.querySelector("#pauseButton").addEventListener("click", pauseSession);
-    document.querySelector("#endButton").addEventListener("click", endSession);
+    if (canEnd) document.querySelector("#endButton").addEventListener("click", endSession);
+    else document.querySelector("#reviewButton").addEventListener("click", () => openKettles(currentSettings, "/timer"));
     return;
   }
 
-  if (stateName === "paused" || stateName === "finishing") {
+  if (stateName === "finishing") {
+    actionPanel.innerHTML = `<button id="reviewButton" class="button primary wide" type="button">Review in Kettles</button>`;
+    document.querySelector("#reviewButton").addEventListener("click", () => openKettles(currentSettings, "/timer"));
+    return;
+  }
+
+  if (stateName === "paused") {
+    const session = currentSnapshot?.activeSession;
+    const idlePending = companionIdlePending(session);
+    const canResume = companionCanResume(session);
+    const canEnd = companionCanEnd(session);
+    const blockedLabel = idlePending ? "Open Kettles" : companionIsClassified(session) ? "Open Kettles" : "Name in Kettles";
     actionPanel.innerHTML = `
-      <button id="resumeButton" class="button primary" type="button">Resume</button>
-      <button id="endButton" class="button danger" type="button">End session</button>
+      <button id="resumeButton" class="button primary" type="button"${canResume ? "" : " disabled"}>${idlePending ? "Resolve idle in Kettles" : "Resume"}</button>
+      <button id="${canEnd ? "endButton" : "reviewButton"}" class="button ${canEnd ? "danger" : "secondary"}" type="button">${canEnd ? "End session" : blockedLabel}</button>
     `;
-    document.querySelector("#resumeButton").addEventListener("click", resumeSession);
-    document.querySelector("#endButton").addEventListener("click", endSession);
+    if (canResume) document.querySelector("#resumeButton").addEventListener("click", resumeSession);
+    if (canEnd) document.querySelector("#endButton").addEventListener("click", endSession);
+    else document.querySelector("#reviewButton").addEventListener("click", () => openKettles(currentSettings, "/timer"));
     return;
   }
 
-  actionPanel.innerHTML = `<button id="startButton" class="button primary wide" type="button">Start timer</button>`;
-  document.querySelector("#startButton").addEventListener("click", startTimer);
+  const canStart = companionCanStart(activeProjectId());
+  actionPanel.innerHTML = `<button id="startButton" class="button primary wide" type="button"${canStart ? "" : " disabled"}>Start timer</button>`;
+  if (canStart) document.querySelector("#startButton").addEventListener("click", startTimer);
 }
 
 function render() {
@@ -232,63 +259,81 @@ async function refresh() {
   }
 }
 
+async function runTimerAction(action) {
+  try {
+    await action();
+    await refresh();
+  } catch (error) {
+    focusPanel.className = "focus-panel idle";
+    focusPanel.innerHTML = `
+      <div class="state-row">
+        <p class="state-label"><span class="status-dot empty"></span>Could not update the timer</p>
+        <span class="mono">--</span>
+      </div>
+      <h2 class="task-title">Timer unchanged</h2>
+      <p class="task-meta">${escapeHtml(error?.message || "Kettles refused the timer change.")}</p>
+    `;
+  }
+}
+
 async function startTimer() {
   const projectId = activeProjectId();
-  if (!projectId) return;
+  if (!companionCanStart(projectId)) return;
   const project = selectedProject();
-  await createSession(currentSettings, {
-    projectId,
-    billable: project?.billable ?? false,
-    startedAt: Date.now(),
-    durationSeconds: 0,
-    paused: false,
-    state: "running",
-    isDraft: true,
-    selectedTags: selectedTags(),
-    notes: []
+  await runTimerAction(async () => {
+    currentSnapshot = await loadKettlesSnapshot(currentSettings);
+    if (currentSnapshot.activeSession) return;
+    await createSession(currentSettings, companionStartPayload({
+      projectId,
+      billable: project?.billable ?? false,
+      selectedTags: selectedTags()
+    }));
   });
-  await refresh();
+}
+
+async function freshActiveSession() {
+  currentSnapshot = await loadKettlesSnapshot(currentSettings);
+  return currentSnapshot?.activeSession ?? null;
+}
+
+async function flushWorkingNoteNow() {
+  if (noteSaveTimer) {
+    window.clearTimeout(noteSaveTimer);
+    noteSaveTimer = null;
+  }
+  if (notesPanel.hidden) return;
+  await saveWorkingNote();
 }
 
 async function pauseSession() {
-  const session = currentSnapshot?.activeSession;
-  if (!session) return;
-  await updateSession(currentSettings, session.id, {
-    paused: true,
-    state: "paused",
-    durationSeconds: elapsedSeconds(session)
+  await runTimerAction(async () => {
+    const session = await freshActiveSession();
+    if (!session || sessionState(session) !== "running") return;
+    await flushWorkingNoteNow();
+    await updateSession(currentSettings, session.id, companionPausePatch(session));
   });
-  await refresh();
 }
 
 async function resumeSession() {
-  const session = currentSnapshot?.activeSession;
-  if (!session) return;
-  await updateSession(currentSettings, session.id, {
-    paused: false,
-    state: "running",
-    startedAt: Date.now()
+  await runTimerAction(async () => {
+    const session = await freshActiveSession();
+    if (!companionCanResume(session)) return;
+    await flushWorkingNoteNow();
+    await updateSession(currentSettings, session.id, companionResumePatch(session));
   });
-  await refresh();
 }
 
 async function endSession() {
-  const session = currentSnapshot?.activeSession;
-  if (!session) return;
-  if (!notesPanel.hidden) await saveWorkingNote();
-  const now = Date.now();
-  await updateSession(currentSettings, session.id, {
-    paused: true,
-    state: "confirmed",
-    endedAt: now,
-    isDraft: false,
-    durationSeconds: elapsedSeconds(session)
+  await runTimerAction(async () => {
+    const session = await freshActiveSession();
+    if (!companionCanEnd(session)) return;
+    await flushWorkingNoteNow();
+    await updateSession(currentSettings, session.id, companionEndPatch(session));
   });
-  await refresh();
 }
 
 async function saveWorkingNote() {
-  const session = currentSnapshot?.activeSession;
+  const session = await freshActiveSession();
   if (!session) return;
   noteStatus.textContent = "Saving";
   const text = notesInput.value.trim();
@@ -350,10 +395,24 @@ tagSelector.addEventListener("click", (event) => {
   setSelectedTags(exists ? selected.filter((item) => item.toLowerCase() !== tag.toLowerCase()) : [...selected, tag]);
 });
 
+function flushWorkingNote() {
+  if (noteSaveTimer) {
+    window.clearTimeout(noteSaveTimer);
+    noteSaveTimer = null;
+  }
+  if (notesPanel.hidden) return;
+  void saveWorkingNote();
+}
+
 notesInput.addEventListener("input", () => {
   noteStatus.textContent = "Saving";
   if (noteSaveTimer) window.clearTimeout(noteSaveTimer);
   noteSaveTimer = window.setTimeout(saveWorkingNote, 650);
+});
+notesInput.addEventListener("blur", flushWorkingNote);
+window.addEventListener("pagehide", flushWorkingNote);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushWorkingNote();
 });
 
 openProjectButton.addEventListener("click", () => {

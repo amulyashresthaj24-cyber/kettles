@@ -1,7 +1,7 @@
 "use client";
 
 import { useAnalog } from "@/lib/use-analog";
-import { useState, useMemo, useRef, useEffect } from "react";
+import { Fragment, useState, useMemo, useRef, useEffect } from "react";
 import {
   CaretLeft,
   CaretRight,
@@ -14,13 +14,38 @@ import {
 import { useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
 import { taskDateTimestamp } from "@/lib/task-dates";
+import { isOverdueBefore } from "@/lib/task-view";
 import { AddTaskModal } from "@/components/AddTaskModal";
 import { TaskDetailSidebar } from "@/components/TaskDetailSidebar";
 import { Button } from "@/components/ui/button";
 import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
-import type { Task, Project, GoogleCalendarEvent } from "@/lib/types";
+import type { Task, Project, GoogleCalendarEvent, TaskStatus } from "@/lib/types";
 import { GOOGLE_CALENDAR_ENABLED, getProjectColor, projectTint } from "@/lib/constants";
 import { ProjectMark } from "@/components/ProjectMark";
+import { groupBy, indexById } from "@/lib/collections";
+import { WorkspaceLoading } from "@/components/WorkspaceLoading";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { useNotification } from "@/components/ui/notification";
+
+async function toggleCalendarTaskStatus(
+  task: Task,
+  next: TaskStatus,
+  setTaskStatus: (id: string, status: TaskStatus) => Promise<void>,
+  notify: (input: { title: string; description: string; tone: "error" }) => void
+) {
+  try {
+    await setTaskStatus(task.id, next);
+  } catch (err) {
+    notify({
+      title: next === "done" ? "Couldn't complete task" : "Couldn't reopen task",
+      description:
+        err instanceof Error && err.message
+          ? err.message
+          : `"${task.title}" is unchanged.`,
+      tone: "error",
+    });
+  }
+}
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -71,6 +96,10 @@ function isSameDay(a: Date, b: Date) {
   );
 }
 
+function localDayKey(date: Date) {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
 /** Local start for a Google event. All-day uses startDate (not startsAt / UTC midnight). */
 function googleLocalStart(ev: GoogleCalendarEvent): Date | null {
   if (ev.allDay) {
@@ -92,17 +121,6 @@ function googleLocalEnd(ev: GoogleCalendarEvent): Date | null {
     return new Date(y, m - 1, d);
   }
   return new Date(ev.endsAt);
-}
-
-function googleEventOnDay(ev: GoogleCalendarEvent, day: Date): boolean {
-  if (ev.allDay) {
-    const start = googleLocalStart(ev);
-    const end = googleLocalEnd(ev);
-    if (!start || !end) return false;
-    const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate());
-    return dayStart >= start && dayStart < end;
-  }
-  return isSameDay(new Date(ev.startsAt), day);
 }
 
 function formatTime(h: number) {
@@ -147,9 +165,8 @@ export default function CalendarPage() {
 
   const tasks = useApp((s) => s.tasks);
   const projects = useApp((s) => s.projects);
+  const initialLoadComplete = useApp((s) => s.initialLoadComplete);
   const selectedFilterProject = projects.find((p) => p.id === filterProject);
-  const activeSessionId = useApp((s) => s.activeSessionId);
-  const sessions = useApp((s) => s.sessions);
   const selectedTaskId = useApp((s) => s.selectedTaskId);
   const setSelectedTaskId = useApp((s) => s.setSelectedTaskId);
   const googleEvents = useApp((s) => s.googleEvents);
@@ -159,7 +176,9 @@ export default function CalendarPage() {
   const googleConnected = useApp((s) => s.googleCalendar?.connected ?? false);
   const loadGoogleCalendarStatus = useApp((s) => s.loadGoogleCalendarStatus);
   const statusRequested = useRef(false);
-  const activeTaskId = sessions.find((s) => s.id === activeSessionId)?.taskId ?? null;
+  const activeTaskId = useApp((s) =>
+    s.activeSessionId ? s.sessions.find((session) => session.id === s.activeSessionId)?.taskId ?? null : null
+  );
 
   const handleOpenAddTask = (date?: Date) => {
     if (date) {
@@ -179,13 +198,15 @@ export default function CalendarPage() {
     localStorage.setItem("flowmate-calendar-view", v);
   }
 
+  const projectById = useMemo(() => indexById(projects), [projects]);
+
   const events: CalendarEvent[] = useMemo(() => {
     return tasks
       .filter((t) => !t.archived && !t.deletedAt)
       .filter((t) => filterProject === "all" || t.projectId === filterProject)
       .filter((t) => filterStatus === "all" || t.status === filterStatus)
       .map((t) => {
-        const project = projects.find((p) => p.id === t.projectId);
+        const project = t.projectId ? projectById.get(t.projectId) : undefined;
         return {
           task: t,
           date: new Date(taskDateTimestamp(t)),
@@ -194,14 +215,41 @@ export default function CalendarPage() {
           project,
         };
       });
-  }, [tasks, projects, filterProject, filterStatus, analog]);
+  }, [tasks, projectById, filterProject, filterStatus, analog]);
+
+  const eventsByDay = useMemo(
+    () => groupBy(events, (event) => localDayKey(event.date)),
+    [events]
+  );
 
   function eventsForDay(day: Date) {
-    return events.filter((e) => isSameDay(e.date, day));
+    return eventsByDay.get(localDayKey(day)) ?? [];
   }
 
+  const googleEventsByDay = useMemo(() => {
+    const map = new Map<string, GoogleCalendarEvent[]>();
+    const push = (key: string, event: GoogleCalendarEvent) => {
+      const list = map.get(key);
+      if (list) list.push(event);
+      else map.set(key, [event]);
+    };
+    for (const event of googleEvents) {
+      if (event.allDay) {
+        const start = googleLocalStart(event);
+        const end = googleLocalEnd(event);
+        if (!start || !end) continue;
+        for (let cursor = new Date(start); cursor < end; cursor = addDays(cursor, 1)) {
+          push(localDayKey(cursor), event);
+        }
+      } else {
+        push(localDayKey(new Date(event.startsAt)), event);
+      }
+    }
+    return map;
+  }, [googleEvents]);
+
   function googleEventsForDay(day: Date) {
-    return googleEvents.filter((g) => googleEventOnDay(g, day));
+    return googleEventsByDay.get(localDayKey(day)) ?? [];
   }
 
   // Fetch Google overlay for the visible window. Store skips redundant ranges.
@@ -220,8 +268,8 @@ export default function CalendarPage() {
       const start = startOfWeek(first);
       return { startMs: start.getTime(), endMs: addDays(start, 42).getTime() };
     }
-    // list: today → +14 days
-    const start = new Date();
+    // list: cursor day → +14 days, so prev/next move the same window the header names
+    const start = new Date(cursor);
     start.setHours(0, 0, 0, 0);
     return { startMs: start.getTime(), endMs: addDays(start, 15).getTime() };
   }, [view, cursor]);
@@ -281,6 +329,18 @@ export default function CalendarPage() {
     { id: "doing", label: "In Progress" },
     { id: "done", label: "Done" },
   ];
+
+  if (!initialLoadComplete) {
+    return (
+      <div className="no-shell-padding flex h-full flex-col overflow-hidden" style={{ background: "var(--base)", color: "var(--text-primary)" }}>
+        <div className="page-pad">
+          <WorkspaceLoading>
+            <SkeletonRows rows={8} rowClassName="h-12" />
+          </WorkspaceLoading>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="no-shell-padding flex flex-col h-full overflow-hidden" style={{ background: "var(--base)", color: "var(--text-primary)" }}>
@@ -464,6 +524,14 @@ export default function CalendarPage() {
             </a>
           </p>
         )}
+        {GOOGLE_CALENDAR_ENABLED && googleCalendarError === "failed" && (
+          <p className="text-[12px] shrink-0 pt-2" style={{ color: "var(--text-muted)" }}>
+            Couldn&apos;t refresh Google Calendar.{" "}
+            <a href="/settings" className="underline underline-offset-2 hover:opacity-80" style={{ color: "var(--accent)" }}>
+              Open settings
+            </a>
+          </p>
+        )}
         {view === "week" && (
           <WeekView
             cursor={cursor}
@@ -497,6 +565,7 @@ export default function CalendarPage() {
           <ListView
             cursor={cursor}
             events={events}
+            eventsByDay={eventsByDay}
             googleEventsForDay={googleEventsForDay}
             onAddTask={(day) => handleOpenAddTask(day)}
             onTaskClick={(id) => setSelectedTaskId(id)}
@@ -568,7 +637,9 @@ function WeekView({
   const today = new Date();
   const hours = Array.from({ length: 24 }, (_, i) => i);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const hasAllDay = days.some((d) => googleEventsForDay(d).some((g) => g.allDay));
+  const hasDueOrAllDay = days.some(
+    (d) => eventsForDay(d).length > 0 || googleEventsForDay(d).some((g) => g.allDay)
+  );
 
   useEffect(() => {
     if (!scrollRef.current) return;
@@ -619,8 +690,9 @@ function WeekView({
         })}
       </div>
 
-      {/* All-day Google events strip */}
-      {hasAllDay && (
+      {/* Due tasks and all-day Google events. Tasks only have a calendar day,
+          so they belong here rather than in the noon hour of the time grid. */}
+      {hasDueOrAllDay && (
         <div
           className="grid shrink-0"
           style={{
@@ -630,9 +702,10 @@ function WeekView({
           }}
         >
           <div className="flex items-start justify-end pr-2 pt-1.5">
-            <span className="text-[10px]" style={{ color: "var(--text-faint)" }}>All day</span>
+            <span className="text-[10px]" style={{ color: "var(--text-faint)" }}>Tasks</span>
           </div>
           {days.map((day, di) => {
+            const due = eventsForDay(day);
             const allDay = googleEventsForDay(day).filter((g) => g.allDay);
             return (
               <div
@@ -640,6 +713,15 @@ function WeekView({
                 className="flex flex-col gap-0.5 px-0.5 py-1 overflow-hidden"
                 style={{ borderLeft: "1px solid var(--border-subtle)" }}
               >
+                {due.map((ev) => (
+                  <EventPill
+                    key={ev.task.id}
+                    ev={ev}
+                    compact
+                    activeTaskId={activeTaskId}
+                    onClick={() => onTaskClick(ev.task.id)}
+                  />
+                ))}
                 {allDay.map((g) => (
                   <GoogleEventPill key={g.id} g={g} />
                 ))}
@@ -653,7 +735,7 @@ function WeekView({
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
         <div className="grid" style={{ gridTemplateColumns: "56px repeat(7, 1fr)" }}>
           {hours.map((h) => (
-            <>
+            <Fragment key={h}>
               <div
                 key={`label-${h}`}
                 className="h-14 flex items-start justify-end pr-2 pt-1 shrink-0"
@@ -662,11 +744,10 @@ function WeekView({
                 <span className="text-[10px]">{h > 0 ? formatTime(h) : ""}</span>
               </div>
               {days.map((day, di) => {
-                const dayEvents = eventsForDay(day).filter((e) => e.date.getHours() === h);
                 const googleTimed = googleEventsForDay(day).filter(
                   (g) => !g.allDay && new Date(g.startsAt).getHours() === h
                 );
-                const laneCount = dayEvents.length + googleTimed.length;
+                const laneCount = googleTimed.length;
                 return (
                   <div
                     key={`cell-${h}-${di}`}
@@ -675,30 +756,20 @@ function WeekView({
                       borderLeft: "1px solid var(--border-subtle)",
                       borderTop: "1px solid var(--border-subtle)",
                     }}
-                    onClick={() => dayEvents.length === 0 && googleTimed.length === 0 && onSlotClick(day, h)}
+                    onClick={() => googleTimed.length === 0 && onSlotClick(day, h)}
                   >
-                    {dayEvents.map((ev, ei) => (
-                      <EventPill
-                        key={ev.task.id}
-                        ev={ev}
-                        compact
-                        style={weekLaneStyle(ei, laneCount)}
-                        activeTaskId={activeTaskId}
-                        onClick={() => onTaskClick(ev.task.id)}
-                      />
-                    ))}
                     {googleTimed.map((g, gi) => (
                       <GoogleEventPill
                         key={g.id}
                         g={g}
                         compact
-                        style={weekLaneStyle(dayEvents.length + gi, laneCount)}
+                        style={weekLaneStyle(gi, laneCount)}
                       />
                     ))}
                   </div>
                 );
               })}
-            </>
+            </Fragment>
           ))}
         </div>
       </div>
@@ -936,21 +1007,19 @@ function DayView({
   const isToday = isSameDay(cursor, today);
   const dayGoogle = googleEventsForDay(cursor);
   const allDayGoogle = dayGoogle.filter((g) => g.allDay);
+  const dueTasks = eventsForDay(cursor);
   const laid = useMemo(
-    () =>
-      layoutDayEvents(
-        eventsForDay(cursor),
-        googleEventsForDay(cursor).filter((g) => !g.allDay)
-      ),
-    [cursor, eventsForDay, googleEventsForDay]
+    () => layoutDayEvents([], googleEventsForDay(cursor).filter((g) => !g.allDay)),
+    [cursor, googleEventsForDay]
   );
   const hours = Array.from({ length: 24 }, (_, i) => i);
   const scrollRef = useRef<HTMLDivElement>(null);
   const setTaskStatus = useApp((s) => s.setTaskStatus);
+  const { notify } = useNotification();
 
   const nowMin = today.getHours() * 60 + today.getMinutes();
   const nowTop = (nowMin / 60) * DAY_HOUR_PX;
-  const totalCount = laid.length + allDayGoogle.length;
+  const totalCount = laid.length + allDayGoogle.length + dueTasks.length;
 
   useEffect(() => {
     if (!scrollRef.current) return;
@@ -990,15 +1059,25 @@ function DayView({
         </div>
       </div>
 
-      {/* All-day Google events strip */}
-      {allDayGoogle.length > 0 && (
+      {/* Due tasks and all-day Google events */}
+      {(dueTasks.length > 0 || allDayGoogle.length > 0) && (
         <div
           className="flex flex-wrap items-center gap-1.5 px-8 py-2 shrink-0"
           style={{ borderBottom: "1px solid var(--border-subtle)" }}
         >
           <span className="text-[10px] uppercase tracking-wider mr-1" style={{ color: "var(--text-faint)" }}>
-            All day
+            Tasks
           </span>
+          {dueTasks.map((ev) => (
+            <div key={ev.task.id} className="max-w-[240px]">
+              <EventPill
+                ev={ev}
+                compact
+                activeTaskId={activeTaskId}
+                onClick={() => onTaskClick(ev.task.id)}
+              />
+            </div>
+          ))}
           {allDayGoogle.map((g) => (
             <div key={g.id} className="max-w-[240px]">
               <GoogleEventPill g={g} />
@@ -1166,7 +1245,7 @@ function DayView({
                       background: isDone ? "var(--success)" : "var(--surface-mid)",
                       transitionDuration: "var(--motion-fast)",
                     }}
-                    onClick={(e) => { e.stopPropagation(); setTaskStatus(ev.task.id, isDone ? "todo" : "done"); }}
+                    onClick={(e) => { e.stopPropagation(); void toggleCalendarTaskStatus(ev.task, isDone ? "todo" : "done", setTaskStatus, notify); }}
                     aria-label={isDone ? "Mark as todo" : "Mark as done"}
                   >
                     <svg width="8" height="6" viewBox="0 0 8 6" fill="none">
@@ -1188,6 +1267,7 @@ function DayView({
 function ListView({
   cursor,
   events,
+  eventsByDay,
   googleEventsForDay,
   onAddTask,
   onTaskClick,
@@ -1195,6 +1275,7 @@ function ListView({
 }: {
   cursor: Date;
   events: CalendarEvent[];
+  eventsByDay: Map<string, CalendarEvent[]>;
   googleEventsForDay: (d: Date) => GoogleCalendarEvent[];
   onAddTask: (day: Date) => void;
   onTaskClick: (taskId: string) => void;
@@ -1202,17 +1283,17 @@ function ListView({
 }) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  const windowStart = new Date(cursor);
+  windowStart.setHours(0, 0, 0, 0);
 
-  const overdueEvents = events.filter((e) => {
-    const d = new Date(e.date);
-    d.setHours(0, 0, 0, 0);
-    return d < today;
-  });
+  // Overdue is about today, even when the list window has been moved.
+  const overdueEvents = events.filter((e) => isOverdueBefore(e.task, today));
+  const overdueIds = new Set(overdueEvents.map((event) => event.task.id));
 
-  const futureDays = Array.from({ length: 14 }, (_, i) => addDays(today, i));
+  const futureDays = Array.from({ length: 14 }, (_, i) => addDays(windowStart, i));
   const grouped = futureDays.map((day) => ({
     day,
-    events: events.filter((e) => isSameDay(e.date, day)),
+    events: (eventsByDay.get(localDayKey(day)) ?? []).filter((event) => !overdueIds.has(event.task.id)),
     google: googleEventsForDay(day),
   }));
 
@@ -1232,7 +1313,7 @@ function ListView({
           Upcoming
         </h2>
         <div className="flex items-center justify-between mt-3 mb-0">
-          {/* Label, not a control — ListView has no cursor setter to drive. */}
+          {/* The header arrows move `cursor`, and this list follows that day. */}
           <span className="text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>
             {MONTHS[cursor.getMonth()]} {cursor.getFullYear()}
           </span>
@@ -1459,13 +1540,14 @@ function UpcomingTaskRow({
   activeTaskId: string | null;
 }) {
   const setTaskStatus = useApp((s) => s.setTaskStatus);
+  const { notify } = useNotification();
   const timeStr = ev.date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const isDone = ev.task.status === "done";
   const isActive = ev.task.id === activeTaskId;
 
   function handleToggle(e: React.MouseEvent) {
     e.stopPropagation();
-    setTaskStatus(ev.task.id, isDone ? "todo" : "done");
+    void toggleCalendarTaskStatus(ev.task, isDone ? "todo" : "done", setTaskStatus, notify);
   }
 
   return (
@@ -1611,6 +1693,7 @@ function EventPill({
   style?: React.CSSProperties;
 }) {
   const setTaskStatus = useApp((s) => s.setTaskStatus);
+  const { notify } = useNotification();
   const isDone = ev.task.status === "done";
   const isActive = ev.task.id === activeTaskId;
 
@@ -1647,7 +1730,7 @@ function EventPill({
           background: isDone ? "var(--success)" : "var(--surface-mid)",
           transitionDuration: "var(--motion-fast)",
         }}
-        onClick={(e) => { e.stopPropagation(); setTaskStatus(ev.task.id, isDone ? "todo" : "done"); }}
+        onClick={(e) => { e.stopPropagation(); void toggleCalendarTaskStatus(ev.task, isDone ? "todo" : "done", setTaskStatus, notify); }}
         aria-label={isDone ? "Mark as todo" : "Mark as done"}
       >
         <svg width="8" height="6" viewBox="0 0 8 6" fill="none">

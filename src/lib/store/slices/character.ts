@@ -26,6 +26,7 @@ import type {
   CustomReward,
 } from "../../rpg/types";
 import { api } from "../../supabase";
+import { isRemoteId, normalizeSession } from "../model";
 import type { GetState, SetState, State } from "../types";
 
 const MAX_CACHED_KEYS = 500;
@@ -37,6 +38,7 @@ export type CharacterSlice = Pick<
   | "updateCharacterCustomization"
   | "awardTaskCompletion"
   | "awardSessionConfirmation"
+  | "retryCharacterAward"
   | "purchaseCatalogItem"
   | "addCustomReward"
   | "updateCustomReward"
@@ -92,18 +94,19 @@ function countFocusBlocksRewardedOnDate(
   return blocks;
 }
 
-function currentMomentumAttribute(get: GetState, profile: CharacterProfile): number {
-  const tasksDone = get().tasks.filter((t) => t.status === "done").length;
-  const focusMinutes = Math.floor(
-    get()
-      .sessions.filter((s) => s.state === "confirmed")
-      .reduce((acc, s) => acc + Math.max(0, s.durationSeconds || 0), 0) / 60
-  );
+function storedAwardDate(get: GetState, idempotencyKey: string): string | undefined {
+  const entry = get().characterLedger.find((row) => row.idempotencyKey === idempotencyKey);
+  return typeof entry?.metadata?.activeDate === "string" ? entry.metadata.activeDate : undefined;
+}
+
+function currentMomentumAttribute(profile: CharacterProfile): number {
+  // Momentum is streak plus gear. Scanning every task and session here used to
+  // run on every award and did not change the drop chance.
   return computeAttributes({
     archetype: profile.archetype,
     equipped: profile.equipped,
-    completedTaskCount: tasksDone,
-    confirmedFocusMinutes: focusMinutes,
+    completedTaskCount: 0,
+    confirmedFocusMinutes: 0,
     streakDays: profile.streakDays,
     streakGraceTokens: profile.streakGraceTokens,
   }).total.momentum;
@@ -116,6 +119,57 @@ function ensureLocalProfile(get: GetState): CharacterProfile {
   );
 }
 
+async function persistAward({
+  idempotencyKey,
+  eventType,
+  sourceId,
+  activeDate,
+  metadata,
+  set,
+  get,
+}: {
+  idempotencyKey: string;
+  eventType: "task_complete" | "session_confirm" | "manual_session";
+  sourceId: string;
+  activeDate: string;
+  metadata: Record<string, unknown>;
+  set: SetState;
+  get: GetState;
+}): Promise<boolean> {
+  try {
+    const res = await api.character.award({
+      idempotencyKey,
+      eventType,
+      sourceId,
+      xpDelta: 0,
+      goldDelta: 0,
+      activeDate,
+      metadata: { ...metadata, activeDate },
+    });
+    const reconciledLedger = res.entry
+      ? [
+          res.entry,
+          ...get().characterLedger.filter(
+            (entry) =>
+              !(entry.id.startsWith("local_") && entry.idempotencyKey === idempotencyKey)
+          ),
+        ].slice(0, MAX_LEDGER_ENTRIES)
+      : get().characterLedger.filter(
+          (entry) => !(entry.id.startsWith("local_") && entry.idempotencyKey === idempotencyKey)
+        );
+    set({
+      character: res.profile,
+      characterLedger: reconciledLedger,
+      characterAwardedKeys: appendBoundedKeys(get().characterAwardedKeys, [idempotencyKey]),
+      characterLoaded: true,
+    });
+    return true;
+  } catch (error) {
+    console.error("Failed to persist character reward:", error);
+    return false;
+  }
+}
+
 export const createCharacterSlice = (set: SetState, get: GetState): CharacterSlice => ({
   loadCharacter: async () => {
     try {
@@ -124,14 +178,58 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         get().characterAwardedKeys,
         payload.awardedKeys ?? payload.ledger.map((e) => e.idempotencyKey)
       );
+      const serverKeys = new Set(
+        payload.awardedKeys ?? payload.ledger.map((entry) => entry.idempotencyKey)
+      );
+      // The bootstrap ledger is the latest 100 rows. An older synced award is
+      // missing from that list, and retrying it on every load used to stall
+      // Game Mode. Only keys that still have a local ledger row can be unsynced.
+      const localLedgerKeys = new Set(get().characterLedger.map((entry) => entry.idempotencyKey));
+      const pending = mergedKeys.filter((key) => !serverKeys.has(key) && localLedgerKeys.has(key));
+      const localProfile = get().character;
+      const pendingKeys = new Set(pending);
+      // Keep unsynced local ledger rows. Replacing the ledger first makes the
+      // daily cap look empty, so another award can land before the retry sends.
+      const pendingLedger = get().characterLedger.filter(
+        (entry) => pendingKeys.has(entry.idempotencyKey)
+      );
+      // A local award can land before its task or session has a server id.
+      // Replacing the profile first drops that XP until the retry can send it.
+      // A wardrobe save can finish after this read started. The older profile
+      // must not put the previous look back on screen.
+      const loadedProfile =
+        localProfile && (localProfile.updatedAt ?? 0) > (payload.profile.updatedAt ?? 0)
+          ? localProfile
+          : payload.profile;
+      const serverRewardIds = new Set(payload.customRewards.map((reward) => reward.id));
+      // A create still on the wire has a local id the server list does not have
+      // yet. Replacing the list would drop that reward until the next reload.
+      const pendingRewards = get().customRewards.filter(
+        (reward) => !isRemoteId(reward.id) && !serverRewardIds.has(reward.id)
+      );
       set({
-        character: payload.profile,
-        characterLedger: payload.ledger.slice(0, MAX_LEDGER_ENTRIES),
-        customRewards: payload.customRewards,
+        character: pending.length > 0 && localProfile ? localProfile : loadedProfile,
+        characterLedger: [...pendingLedger, ...payload.ledger].slice(0, MAX_LEDGER_ENTRIES),
+        customRewards: [...pendingRewards, ...payload.customRewards],
         characterAwardedKeys: mergedKeys,
         characterLoaded: true,
       });
-      return payload.profile;
+      let blocked = false;
+      for (const key of pending) {
+        const sent = await get().retryCharacterAward(key);
+        if (!sent) blocked = true;
+      }
+      // A later retry can still be blocked after an earlier one landed. Rolling
+      // back to the pre-load profile would drop the award the server just stored.
+      if (blocked && localProfile) {
+        const current = get().character;
+        const serverAhead =
+          !!current &&
+          (current.totalXp > localProfile.totalXp ||
+            (current.totalXp === localProfile.totalXp && current.gold > localProfile.gold));
+        if (!serverAhead) set({ character: localProfile });
+      }
+      return get().character ?? payload.profile;
     } catch (error) {
       console.error("Failed to load character profile:", error);
       return null;
@@ -180,7 +278,7 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
     const profile = ensureLocalProfile(get);
     const existingKeys = new Set(get().characterAwardedKeys);
     const tasksRewardedToday = countTasksRewardedOnDate(get().characterLedger, activeDate);
-    const momentum = currentMomentumAttribute(get, profile);
+    const momentum = currentMomentumAttribute(profile);
 
     const computed = calculateTaskReward({
       taskId: task.id,
@@ -225,6 +323,8 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
       ]),
       ...(showToast ? { lastRewardEvent: outcome.toast } : {}),
     });
+
+    if (!isRemoteId(task.id)) return outcome;
 
     try {
       const res = await api.character.award({
@@ -310,7 +410,7 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
       get().characterLedger,
       activeDate
     );
-    const momentum = currentMomentumAttribute(get, profile);
+    const momentum = currentMomentumAttribute(profile);
 
     const computed = calculateSessionReward({
       sessionId: session.id,
@@ -362,6 +462,8 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
       ]),
       ...(showToast ? { lastRewardEvent: outcome.toast } : {}),
     });
+
+    if (!isRemoteId(session.id)) return outcome;
 
     try {
       const res = await api.character.award({
@@ -435,6 +537,53 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
     }
   },
 
+  retryCharacterAward: async (idempotencyKey) => {
+    if (!get().preferences?.gameModeEnabled) return false;
+    if (!get().characterAwardedKeys.includes(idempotencyKey)) return false;
+
+    if (idempotencyKey.startsWith("task:")) {
+      const taskId = idempotencyKey.slice("task:".length);
+      const task = get().tasks.find((row) => row.id === taskId);
+      if (!task || task.status !== "done" || !isRemoteId(task.id)) return false;
+      return persistAward({
+        idempotencyKey,
+        eventType: "task_complete",
+        sourceId: task.id,
+        // The retry can land after midnight. Keep the day the award was first
+        // granted; a task completed yesterday still belongs to that day.
+        activeDate:
+          storedAwardDate(get, idempotencyKey) ??
+          localDateKeyFromMs(task.completedAt ?? Date.now()),
+        metadata: { label: `Completed: ${task.title}` },
+        set,
+        get,
+      });
+    }
+
+    if (idempotencyKey.startsWith("session:")) {
+      const sessionId = idempotencyKey.slice("session:".length);
+      const session = get().sessions.find((row) => row.id === sessionId);
+      if (!session || normalizeSession(session).state !== "confirmed" || !isRemoteId(session.id)) {
+        return false;
+      }
+      const isManual = session.source === "manual";
+      return persistAward({
+        idempotencyKey,
+        eventType: isManual ? "manual_session" : "session_confirm",
+        sourceId: session.id,
+        // Confirming or logging is the award moment. A session can end on the
+        // previous day, so endedAt is the wrong fallback after midnight.
+        activeDate:
+          storedAwardDate(get, idempotencyKey) ??
+          localDateKeyFromMs(session.updatedAt ?? Date.now()),
+        metadata: { label: isManual ? "Logged manual session" : "Confirmed focus session" },
+        set,
+        get,
+      });
+    }
+    return false;
+  },
+
   purchaseCatalogItem: async (itemId, autoEquip = true) => {
     const prevProfile = ensureLocalProfile(get);
     const prevLedger = get().characterLedger;
@@ -500,7 +649,9 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         icon: local.icon,
       });
       set({
-        customRewards: get().customRewards.map((r) => (r.id === local.id ? reward : r)),
+        customRewards: get()
+          .customRewards.map((r) => (r.id === local.id ? reward : r))
+          .filter((r, index, rows) => rows.findIndex((other) => other.id === r.id) === index),
       });
       return reward;
     } catch (error) {

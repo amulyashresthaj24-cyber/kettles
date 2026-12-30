@@ -1,3 +1,15 @@
+/**
+ * Note timestamps are elapsed seconds from the session start.
+ * Manual time entries used to store the wall-clock start instead, which
+ * `formatHMS` then printed as a multi-day clock. Epoch milliseconds are
+ * larger than any plausible elapsed second count, so those rows still
+ * render as the offset from `startedAt`.
+ */
+export function noteElapsedSeconds(timestamp: number, startedAt: number): number {
+  if (timestamp >= 1e11) return Math.max(0, Math.round((timestamp - startedAt) / 1000));
+  return timestamp;
+}
+
 export function formatHMS(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
   const h = Math.floor(s / 3600);
@@ -56,4 +68,9 @@ export function formatDate(d: Date): string {
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}
+
+/** Profile name wins: onboarding writes `fullName` before the account metadata catches up. */
+export function accountDisplayName(userName?: string | null, profileName?: string | null): string {
+  return (profileName || userName || "").trim();
 }

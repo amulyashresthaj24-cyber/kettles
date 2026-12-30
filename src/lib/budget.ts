@@ -103,7 +103,7 @@ export const NO_BUDGET: BudgetHealth = {
 
 function isCountable(s: Session): boolean {
   // Same rule the report uses: only confirmed, ended sessions are money.
-  return !!s.endedAt && (s.state ?? "confirmed") === "confirmed";
+  return !!s.endedAt && s.isDraft !== true && (s.state ?? "confirmed") === "confirmed";
 }
 
 function fromLifetime(health: LifetimeBudgetHealth): BudgetHealth {
@@ -161,12 +161,19 @@ export function projectsNeedingAttention(
   clients: Client[]
 ): Array<{ project: Project; health: BudgetHealth }> {
   const clientById = new Map(clients.map((c) => [c.id, c]));
+  const sessionsByProject = new Map<string, Session[]>();
+  for (const session of sessions) {
+    if (!session.projectId) continue;
+    const list = sessionsByProject.get(session.projectId);
+    if (list) list.push(session);
+    else sessionsByProject.set(session.projectId, [session]);
+  }
   return projects
     .map((project) => ({
       project,
       health: projectBudgetHealth(
         project,
-        sessions,
+        sessionsByProject.get(project.id) ?? [],
         project.clientId ? clientById.get(project.clientId) : undefined
       ),
     }))

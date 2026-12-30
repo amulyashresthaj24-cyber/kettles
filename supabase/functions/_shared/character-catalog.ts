@@ -129,6 +129,8 @@ export interface ServerCatalogEntry {
   acquisition: "starter" | "shop" | "drop" | "milestone";
   priceGold?: number;
   minLevel?: number;
+  /** Momentum added while this item is equipped. Keep in sync with the client catalog. */
+  momentumBonus?: number;
 }
 
 export const SERVER_CHARACTER_CATALOG: readonly ServerCatalogEntry[] = [
@@ -142,7 +144,7 @@ export const SERVER_CHARACTER_CATALOG: readonly ServerCatalogEntry[] = [
   { id: "bg_studio", name: "Studio Grid", slot: "background", acquisition: "starter" },
   { id: "bg_desk", name: "Morning Desk", slot: "background", acquisition: "starter" },
   { id: "bg_cafe", name: "Cozy Cafe", slot: "background", acquisition: "shop", priceGold: 55 },
-  { id: "bg_observatory", name: "Night Observatory", slot: "background", acquisition: "shop", priceGold: 110, minLevel: 2 },
+  { id: "bg_observatory", name: "Night Observatory", slot: "background", acquisition: "shop", priceGold: 110, minLevel: 2, momentumBonus: 1 },
   { id: "bg_loft", name: "Botanical Loft", slot: "background", acquisition: "shop", priceGold: 130, minLevel: 2 },
 
   // Tops / Outfits
@@ -150,47 +152,47 @@ export const SERVER_CHARACTER_CATALOG: readonly ServerCatalogEntry[] = [
   { id: "top_sweater", name: "Ribbed Crewneck", slot: "topOutfit", acquisition: "starter" },
   { id: "top_apron", name: "Artisan Apron", slot: "topOutfit", acquisition: "shop", priceGold: 45 },
   { id: "top_jacket", name: "Studio Jacket", slot: "topOutfit", acquisition: "shop", priceGold: 65 },
-  { id: "top_coat", name: "Alchemist Coat", slot: "topOutfit", acquisition: "shop", priceGold: 120, minLevel: 2 },
+  { id: "top_coat", name: "Alchemist Coat", slot: "topOutfit", acquisition: "shop", priceGold: 120, minLevel: 2, momentumBonus: 2 },
   { id: "top_tunic", name: "Ranger Tunic", slot: "topOutfit", acquisition: "shop", priceGold: 105 },
 
   // Bottoms
   { id: "bot_trousers", name: "Slate Trousers", slot: "bottoms", acquisition: "starter" },
   { id: "bot_shorts", name: "Studio Shorts", slot: "bottoms", acquisition: "starter" },
   { id: "bot_overalls", name: "Workshop Overalls", slot: "bottoms", acquisition: "shop", priceGold: 50 },
-  { id: "bot_pleated", name: "Tailored Skirt", slot: "bottoms", acquisition: "shop", priceGold: 45 },
+  { id: "bot_pleated", name: "Tailored Skirt", slot: "bottoms", acquisition: "shop", priceGold: 45, momentumBonus: 1 },
 
   // Headwear
   { id: "head_none", name: "No Headwear", slot: "headwear", acquisition: "starter" },
   { id: "head_beanie", name: "Knit Beanie", slot: "headwear", acquisition: "starter" },
-  { id: "head_cap", name: "Minimal Cap", slot: "headwear", acquisition: "shop", priceGold: 35 },
+  { id: "head_cap", name: "Minimal Cap", slot: "headwear", acquisition: "shop", priceGold: 35, momentumBonus: 1 },
   { id: "head_headphones", name: "Studio Headphones", slot: "headwear", acquisition: "shop", priceGold: 85 },
-  { id: "head_wizard", name: "Pointed Scholar Hat", slot: "headwear", acquisition: "shop", priceGold: 115, minLevel: 2 },
+  { id: "head_wizard", name: "Pointed Scholar Hat", slot: "headwear", acquisition: "shop", priceGold: 115, minLevel: 2, momentumBonus: 2 },
   { id: "head_crown", name: "Brass Crown", slot: "headwear", acquisition: "shop", priceGold: 220, minLevel: 3 },
 
   // Eyewear
   { id: "eye_none", name: "No Eyewear", slot: "eyewear", acquisition: "starter" },
   { id: "eye_round", name: "Round Specs", slot: "eyewear", acquisition: "starter" },
   { id: "eye_frames", name: "Studio Frames", slot: "eyewear", acquisition: "shop", priceGold: 40 },
-  { id: "eye_visor", name: "Focus Visor", slot: "eyewear", acquisition: "shop", priceGold: 95 },
+  { id: "eye_visor", name: "Focus Visor", slot: "eyewear", acquisition: "shop", priceGold: 95, momentumBonus: 1 },
   { id: "eye_monocle", name: "Brass Monocle", slot: "eyewear", acquisition: "shop", priceGold: 90 },
 
   // Back Accessories
   { id: "back_none", name: "No Back Gear", slot: "backAccessory", acquisition: "starter" },
   { id: "back_pack", name: "Canvas Backpack", slot: "backAccessory", acquisition: "shop", priceGold: 55 },
-  { id: "back_cape", name: "Explorer Cape", slot: "backAccessory", acquisition: "shop", priceGold: 110, minLevel: 2 },
-  { id: "back_steam", name: "Kettle Steam Pack", slot: "backAccessory", acquisition: "shop", priceGold: 175, minLevel: 3 },
+  { id: "back_cape", name: "Explorer Cape", slot: "backAccessory", acquisition: "shop", priceGold: 110, minLevel: 2, momentumBonus: 3 },
+  { id: "back_steam", name: "Kettle Steam Pack", slot: "backAccessory", acquisition: "shop", priceGold: 175, minLevel: 3, momentumBonus: 2 },
 
   // Held Items
   { id: "held_none", name: "Empty Hands", slot: "heldItem", acquisition: "starter" },
   { id: "held_mug", name: "Studio Mug", slot: "heldItem", acquisition: "starter" },
   { id: "held_laptop", name: "Field Laptop", slot: "heldItem", acquisition: "shop", priceGold: 60 },
   { id: "held_kettle", name: "Brass Kettle", slot: "heldItem", acquisition: "shop", priceGold: 95 },
-  { id: "held_lantern", name: "Night Lantern", slot: "heldItem", acquisition: "shop", priceGold: 85 },
+  { id: "held_lantern", name: "Night Lantern", slot: "heldItem", acquisition: "shop", priceGold: 85, momentumBonus: 2 },
 
   // Companions
   { id: "comp_kettle", name: "Classic Kettle", slot: "companion", acquisition: "starter" },
   { id: "comp_cat", name: "Tuxedo Pixel Cat", slot: "companion", acquisition: "shop", priceGold: 75 },
-  { id: "comp_wisp", name: "Steam Spirit", slot: "companion", acquisition: "shop", priceGold: 120 },
+  { id: "comp_wisp", name: "Steam Spirit", slot: "companion", acquisition: "shop", priceGold: 120, momentumBonus: 1 },
 
   // Desktop Pet Skins
   ...studioWardrobe,

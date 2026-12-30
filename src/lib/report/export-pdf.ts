@@ -187,7 +187,13 @@ function tagsTable(doc: jsPDF, autoTable: AutoTableFn, data: ReportData, startY:
   });
 }
 
-function sessionsTable(doc: jsPDF, autoTable: AutoTableFn, rows: EnrichedSession[], startY: number): void {
+function sessionsTable(
+  doc: jsPDF,
+  autoTable: AutoTableFn,
+  rows: EnrichedSession[],
+  startY: number,
+  timeZone?: string
+): void {
   const logs = buildTimeLog(rows, "date_desc");
   autoTable(doc, {
     ...TABLE_STYLES,
@@ -196,7 +202,12 @@ function sessionsTable(doc: jsPDF, autoTable: AutoTableFn, rows: EnrichedSession
     headStyles: { ...TABLE_STYLES.headStyles, fontSize: 8 },
     head: [["Date", "Task", "Project", "Duration", "Billable", "Billed", "Earnings"]],
     body: logs.map((l) => [
-      new Date(l.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+      new Date(l.startedAt).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        ...(timeZone ? { timeZone } : {}),
+      }),
       l.taskTitle,
       l.projectName,
       formatDuration(l.seconds) || "0m",
@@ -292,7 +303,8 @@ export async function exportPdf(
         doc,
         table,
         data.rows.filter((r) => (r.project?.id ?? "_none") === p.id),
-        y + 4
+        y + 4,
+        data.filters.timeZone
       );
       y = finalY(doc) + 32;
     });
@@ -310,7 +322,7 @@ export async function exportPdf(
     if (data.rows.length > 0) {
       doc.addPage();
       const appendixY = sectionTitle(doc, "Session log", 56);
-      sessionsTable(doc, table, data.rows, appendixY + 4);
+      sessionsTable(doc, table, data.rows, appendixY + 4, data.filters.timeZone);
     }
   }
 

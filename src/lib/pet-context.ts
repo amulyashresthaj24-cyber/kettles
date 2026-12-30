@@ -18,6 +18,7 @@
 import { formatDuration } from "./format";
 import { resolveHourlyRate } from "./rates";
 import { elapsedSecondsFor } from "./session-timeline";
+import { normalizeSession } from "./store/model";
 import type { PetAction, PetAnimationState as OverlayPetAnimationState } from "./pet";
 import type { Client, Project, Session, Task } from "./types";
 
@@ -306,7 +307,7 @@ export function taskActuals(
     if (seen.has(session.id)) continue;
     seen.add(session.id);
 
-    const state = session.state ?? (session.endedAt ? "confirmed" : "running");
+    const state = normalizeSession(session).state;
     if (state === "discarded") continue;
 
     const seconds = sessionSeconds(session, activeSessionId, now);
@@ -359,7 +360,7 @@ export function projectBudgetUsedPct(
   for (const session of sessions) {
     if (session.projectId !== project.id) continue;
     if (!session.billable) continue;
-    if ((session.state ?? "confirmed") !== "confirmed") continue;
+    if (normalizeSession(session).state !== "confirmed") continue;
     billableSeconds += Math.max(0, session.durationSeconds ?? 0);
   }
   const earnedDollars = rate.dollarsPerHour * (billableSeconds / 3600);
@@ -390,7 +391,7 @@ export function derivePetContext(input: PetContextInput): PetContext {
   let oldestStaleDraftKey: string | null = null;
 
   for (const session of sessions) {
-    const state = session.state ?? (session.endedAt ? "confirmed" : "running");
+    const state = normalizeSession(session).state;
     if (state === "discarded") continue;
     const seconds = sessionSeconds(session, activeSessionId, now);
 

@@ -5,13 +5,15 @@ import dynamic from "next/dynamic";
 import { useRouter, usePathname } from "next/navigation";
 import { useAnalog } from "@/lib/use-analog";
 import { ChartPatterns } from "./report/charts/chart-theme";
-import Sidebar from "./Sidebar";
-import { MobileNav } from "./MobileNav";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { IdleRecoveryCard } from "./IdleRecoveryCard";
 import { KettleLoader } from "./KettleLoader";
 import { useAuth } from "@/lib/auth";
 import { NotificationProvider } from "./ui/notification";
+import { StoreErrorBridge } from "./StoreErrorBridge";
 import { getSyncEngine } from "@/lib/sync-engine";
 import { isDesktop } from "@/lib/desktop";
+import { resolvePathAfterAuth } from "@/lib/resolve-path-after-auth";
 import { useApp } from "@/lib/store-supabase";
 import { useAppShortcuts } from "@/lib/use-app-shortcuts";
 import { List } from "./ui/icon";
@@ -46,6 +48,11 @@ const DesktopShell = dynamic(
 );
 const DesktopUpdatePrompt = dynamic(
   () => import("./DesktopUpdatePrompt").then((mod) => mod.DesktopUpdatePrompt),
+  { ssr: false }
+);
+const Sidebar = dynamic(() => import("./Sidebar"), { ssr: false });
+const MobileNav = dynamic(
+  () => import("./MobileNav").then((mod) => mod.MobileNav),
   { ssr: false }
 );
 const ReminderAgent = dynamic(
@@ -137,6 +144,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [isStandalone]);
 
+  // The companion extension and another device can pause or end the open timer
+  // while this window stays open. Refresh sessions when the window is shown
+  // again, and while it stays visible, so the clock does not keep running here.
+  useEffect(() => {
+    if (isStandalone) return;
+    const refreshSessions = () => {
+      if (document.visibilityState !== "visible") return;
+      const state = useApp.getState();
+      if (!state.initialLoadComplete) return;
+      void state.loadSessions();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshSessions();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const id = window.setInterval(refreshSessions, 15_000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(id);
+    };
+  }, [isStandalone]);
+
   useEffect(() => {
     try {
       setSidebarHidden(window.localStorage.getItem(SIDEBAR_KEY) === "1");
@@ -195,12 +224,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [user, loading, router, isAuthPage, isOnboardingPage, isPublicPage]);
 
-  // Desktop app skips the public landing page entirely → sign in (or dashboard).
+  // Desktop app skips the public landing page entirely → sign in, onboarding, or dashboard.
   // Legal pages stay reachable (e.g. from auth "Terms" links).
   useEffect(() => {
-    if (isDesktopApp && isLandingPage && !loading) {
-      router.replace(user ? "/dashboard" : "/auth");
+    if (!isDesktopApp || !isLandingPage || loading) return;
+    if (!user) {
+      router.replace("/auth");
+      return;
     }
+    let cancelled = false;
+    void resolvePathAfterAuth().then((path) => {
+      if (!cancelled) router.replace(path);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [isDesktopApp, isLandingPage, loading, user, router]);
 
   // Public marketing / share pages bypass the app chrome and auth guard entirely —
@@ -236,6 +274,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (isMiniTimerPage) {
     return (
       <NotificationProvider>
+        <StoreErrorBridge />
         <DesktopShell />
         <DesktopUpdatePrompt />
         <ReminderAgent />
@@ -246,6 +285,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <NotificationProvider>
+      <StoreErrorBridge />
       <DesktopShell />
       <DesktopUpdatePrompt />
       <ReminderAgent />
@@ -288,6 +328,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <SyncStatusBadge />
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base md:rounded-xl md:border md:border-border-subtle">
+            {/* An unresolved idle gap makes the ledger wrong if ignored.
+                Keep it outside the page scroller so calendar and project
+                workspace can still fill the pane. */}
+            <div className="page-pad-x empty:hidden pt-[var(--content-padding-y)]">
+              <ErrorBoundary label="Idle time">
+                <IdleRecoveryCard />
+              </ErrorBoundary>
+            </div>
             <div className="page-pad h-full overflow-y-auto [&:has(.no-shell-padding)]:overflow-hidden [&:has(.no-shell-padding)]:p-0">
               <div className="page-stack [&:has(.no-shell-padding)]:h-full [&:has(.no-shell-padding)]:gap-0">{children}</div>
             </div>

@@ -17,7 +17,7 @@ import { CharacterAvatar } from "./CharacterAvatar";
 import { Piece } from "./layers/PixelMascot";
 import { saveAtlas, saveMotionSvg, saveSvg } from "./exportAvatar";
 import { FittingRoom } from "./motion/FittingRoom";
-import { MotionAvatar, type Capture } from "./motion/MotionAvatar";
+import type { Capture } from "./motion/MotionAvatar";
 import art from "./CharacterAvatar.module.css";
 import styles from "./Wardrobe.module.css";
 
@@ -28,6 +28,10 @@ const scenes = choices("background");
 const MotionStudy = process.env.NODE_ENV === "development"
   ? dynamic(() => import("./motion/MotionStudy").then(m => m.MotionStudy), { ssr: false })
   : null;
+const MotionAvatar = dynamic(
+  () => import("./motion/MotionAvatar").then((m) => m.MotionAvatar),
+  { ssr: false }
+);
 
 export function WardrobePreview() {
   const [study, setStudy] = useState<boolean>();

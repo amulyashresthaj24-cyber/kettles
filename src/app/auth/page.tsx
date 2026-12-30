@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
+import { resolvePathAfterAuth } from "@/lib/resolve-path-after-auth";
 import { getFriendlySupabaseErrorMessage } from "@/lib/supabase";
 import {
   CheckCircle,
@@ -74,9 +75,14 @@ export default function AuthPage() {
 
   // Redirect if already logged in (same destination as email sign-in / OAuth callback)
   useEffect(() => {
-    if (!loading && user) {
-      router.replace("/dashboard");
-    }
+    if (loading || !user) return;
+    let cancelled = false;
+    void resolvePathAfterAuth().then((path) => {
+      if (!cancelled) router.replace(path);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [user, loading, router]);
 
   const validateForm = () => {
@@ -131,8 +137,7 @@ export default function AuthPage() {
         }
       } else {
         await signIn(email, password);
-        // Signin successful, go to dashboard
-        router.push("/dashboard");
+        router.push(await resolvePathAfterAuth());
       }
     } catch (err) {
       setError(getFriendlySupabaseErrorMessage(err));

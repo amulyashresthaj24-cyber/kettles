@@ -5,16 +5,20 @@ import {
   validateUUID,
   validateRequired,
   sanitizeData,
+  normalizeBilledThrough,
   formatEntityResponse,
   normalizeMoneyFields,
   mergeEntityData,
   assertOwnedRow,
   readJsonBody,
   publicErrorMessage,
+  isMissingRow,
   normalizeLogoPath,
   canonicalLogoPath,
   PROJECT_LOGO_BUCKET,
 } from '../_shared/validators.ts';
+import { fetchAllPages } from '../_shared/paging.ts';
+import { findByClientKey, isUniqueViolation, readClientKey } from '../_shared/client-key.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
 
@@ -54,22 +58,32 @@ serve(withCors(async (req) => {
             .eq('user_id', user.id)
             .single();
           
-          if (error) throw error;
+          if (error) {
+            if (isMissingRow(error)) {
+              return new Response(JSON.stringify({ error: 'Project not found' }), {
+                status: 404,
+                headers: jsonHeaders,
+              });
+            }
+            throw error;
+          }
           
           return new Response(JSON.stringify(formatEntityResponse(data)), {
             headers: jsonHeaders,
           });
         }
         
-        const { data, error } = await supabase
-          .from('projects')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: false });
-        
-        if (error) throw error;
-        
-        return new Response(JSON.stringify({ projects: (data || []).map(formatEntityResponse) }), {
+        const data = await fetchAllPages((from, to) =>
+          supabase
+            .from('projects')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to)
+        );
+
+        return new Response(JSON.stringify({ projects: data.map(formatEntityResponse) }), {
           headers: jsonHeaders,
         });
       }
@@ -105,10 +119,20 @@ serve(withCors(async (req) => {
             headers: jsonHeaders,
           });
         }
+        const billed = normalizeBilledThrough(logo.data);
+        if (billed.error) {
+          return new Response(JSON.stringify({ error: billed.error }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
+
+        const clientKey = readClientKey(body.clientKey);
+        if (clientKey) billed.data.clientKey = clientKey;
 
         const insertData: any = {
           user_id: user.id,
-          data: mergeEntityData({}, logo.data),
+          data: mergeEntityData({}, billed.data),
         };
 
         if (body.clientId) {
@@ -128,13 +152,49 @@ serve(withCors(async (req) => {
           insertData.client_id = body.clientId;
         }
 
+        const replayProject = async (existing: Record<string, any>) => {
+          const { data, error } = await supabase
+            .from('projects')
+            .update({
+              client_id: insertData.client_id ?? existing.client_id ?? null,
+              data: mergeEntityData(existing.data, billed.data),
+            })
+            .eq('id', existing.id)
+            .eq('user_id', user.id)
+            .select()
+            .single();
+          if (error) throw error;
+          return data;
+        };
+
+        if (clientKey) {
+          const existing = await findByClientKey(supabase, 'projects', user.id, clientKey);
+          if (existing) {
+            return new Response(JSON.stringify(formatEntityResponse(await replayProject(existing))), {
+              status: 200,
+              headers: jsonHeaders,
+            });
+          }
+        }
+
         const { data, error } = await supabase
           .from('projects')
           .insert(insertData)
           .select()
           .single();
         
-        if (error) throw error;
+        if (error) {
+          if (clientKey && isUniqueViolation(error)) {
+            const existing = await findByClientKey(supabase, 'projects', user.id, clientKey);
+            if (existing) {
+              return new Response(JSON.stringify(formatEntityResponse(await replayProject(existing))), {
+                status: 200,
+                headers: jsonHeaders,
+              });
+            }
+          }
+          throw error;
+        }
         return new Response(JSON.stringify(formatEntityResponse(data)), {
           status: 201,
           headers: jsonHeaders,
@@ -171,7 +231,15 @@ serve(withCors(async (req) => {
           .eq('user_id', user.id)
           .single();
 
-        if (fetchError) throw fetchError;
+        if (fetchError) {
+          if ((fetchError as { code?: string }).code === 'PGRST116') {
+            return new Response(JSON.stringify({ error: 'Project not found' }), {
+              status: 404,
+              headers: jsonHeaders,
+            });
+          }
+          throw fetchError;
+        }
 
         const money = normalizeMoneyFields(sanitizeData(body));
         if (money.error) {
@@ -187,9 +255,16 @@ serve(withCors(async (req) => {
             headers: jsonHeaders,
           });
         }
+        const billed = normalizeBilledThrough(logo.data);
+        if (billed.error) {
+          return new Response(JSON.stringify({ error: billed.error }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
 
         const previousLogo = canonicalLogoPath(currentData?.data?.logoPath, user.id);
-        const mergedData = mergeEntityData(currentData?.data, logo.data);
+        const mergedData = mergeEntityData(currentData?.data, billed.data);
         
         const updateData: any = { data: mergedData };
         

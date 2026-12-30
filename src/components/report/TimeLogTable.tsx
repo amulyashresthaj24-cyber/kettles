@@ -4,6 +4,7 @@ import { CheckCircle, Circle } from "@/components/ui/icon";
 import { formatDuration, formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { TimeLogRow } from "@/lib/report/data";
+import { calendarDayKey } from "@/lib/report-dates";
 import { ReportEmptyState } from "./ReportCard";
 import { ProjectMark } from "@/components/ProjectMark";
 
@@ -18,12 +19,23 @@ interface TimeLogTableProps {
   /** Session notes. Owner report shows them; public shares follow the share option. */
   showNotes?: boolean;
   onEdit?: (log: TimeLogRow) => void;
+  /** Shared reports print the owner's clock, not the viewer's. */
+  timeZone?: string;
 }
 
-const fmtDate = (ts: number) =>
-  new Date(ts).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
-const fmtTime = (ts: number) =>
-  new Date(ts).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+const fmtDate = (ts: number, timeZone?: string) =>
+  new Date(ts).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(timeZone ? { timeZone } : {}),
+  });
+const fmtTime = (ts: number, timeZone?: string) =>
+  new Date(ts).toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(timeZone ? { timeZone } : {}),
+  });
 
 export function TimeLogTable({
   logs,
@@ -32,6 +44,7 @@ export function TimeLogTable({
   groupByDay,
   showNotes = true,
   onEdit,
+  timeZone,
 }: TimeLogTableProps) {
   if (logs.length === 0) {
     return (
@@ -43,7 +56,7 @@ export function TimeLogTable({
   const daySeconds = new Map<string, number>();
   if (groupByDay) {
     for (const log of logs) {
-      const key = new Date(log.startedAt).toDateString();
+      const key = calendarDayKey(log.startedAt, timeZone);
       daySeconds.set(key, (daySeconds.get(key) ?? 0) + log.seconds);
     }
   }
@@ -54,7 +67,7 @@ export function TimeLogTable({
     <>
     <div className="flex flex-col md:hidden">
       {logs.map((log) => {
-        const dayKey = new Date(log.startedAt).toDateString();
+        const dayKey = calendarDayKey(log.startedAt, timeZone);
         const showDayHeader = groupByDay && dayKey !== lastDay;
         lastDay = dayKey;
         return (
@@ -64,7 +77,7 @@ export function TimeLogTable({
                 className="flex items-center justify-between px-4 py-2"
                 style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--canvas)" }}
               >
-                <span className="text-[12px] font-semibold text-text-secondary">{fmtDate(log.startedAt)}</span>
+                <span className="text-[12px] font-semibold text-text-secondary">{fmtDate(log.startedAt, timeZone)}</span>
                 <span className="text-[12px] tabular-nums text-text-muted">{formatDuration(daySeconds.get(dayKey) ?? 0)}</span>
               </div>
             )}
@@ -92,7 +105,7 @@ export function TimeLogTable({
               <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-text-muted">
                 <span>{log.projectName}</span>
                 <span>{log.clientName}</span>
-                <span className="tabular-nums">{fmtTime(log.startedAt)} – {fmtTime(log.endedAt)}</span>
+                <span className="tabular-nums">{fmtTime(log.startedAt, timeZone)} – {fmtTime(log.endedAt, timeZone)}</span>
                 {log.earningsCents > 0 && <span className="tabular-nums text-text-secondary">{formatCurrency(log.earningsCents)}</span>}
               </div>
             </div>
@@ -126,7 +139,7 @@ export function TimeLogTable({
       </div>
 
       {logs.map((log) => {
-        const dayKey = new Date(log.startedAt).toDateString();
+        const dayKey = calendarDayKey(log.startedAt, timeZone);
         const showDayHeader = groupByDay && dayKey !== lastDay;
         lastDay = dayKey;
         return (
@@ -137,7 +150,7 @@ export function TimeLogTable({
                 style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--canvas)" }}
               >
                 <span className="text-[12px] font-semibold text-text-secondary">
-                  {fmtDate(log.startedAt)}
+                  {fmtDate(log.startedAt, timeZone)}
                 </span>
                 <span className="text-[12px] tabular-nums text-text-muted">
                   {formatDuration(daySeconds.get(dayKey) ?? 0)}
@@ -218,7 +231,7 @@ export function TimeLogTable({
                 )}
               </div>
               <span className="text-[12px] text-text-muted tabular-nums">
-                {fmtTime(log.startedAt)} – {fmtTime(log.endedAt)}
+                {fmtTime(log.startedAt, timeZone)} – {fmtTime(log.endedAt, timeZone)}
               </span>
               <span className="text-[13px] tabular-nums font-medium text-text-primary">
                 {formatDuration(log.seconds)}

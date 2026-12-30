@@ -34,6 +34,11 @@ describe("draft expiry", () => {
     expect(draftExpiresAt(draft())).toBe(T0 + DRAFT_TTL_MS);
   });
 
+  it("expires a finished draft that never stored a state", () => {
+    const session = draft({ state: undefined, endedAt: T0, frozenAt: undefined });
+    expect(isExpiredDraft(session, T0 + DRAFT_TTL_MS)).toBe(true);
+  });
+
   it("expires a banked draft at seven days and not before", () => {
     const session = draft({ frozenAt: T0 });
     expect(isExpiredDraft(session, T0 + DRAFT_TTL_MS - 1)).toBe(false);

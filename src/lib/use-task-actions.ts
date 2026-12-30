@@ -3,10 +3,11 @@
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useNotification } from "@/components/ui/notification";
-import { useApp } from "@/lib/store-supabase";
+import { isClosingSession, useApp } from "@/lib/store-supabase";
 import { useTaskArchive } from "@/lib/use-task-archive";
 import { PRIORITY_LABELS, STATUS_LABELS } from "@/lib/task-view";
 import type { Task, TaskStatus, Urgency } from "@/lib/types";
+import { indexById } from "@/lib/collections";
 
 const count = (n: number) => `${n} task${n === 1 ? "" : "s"}`;
 
@@ -22,8 +23,8 @@ export function useTaskActions() {
 
   return useMemo(() => {
     const find = (ids: string[]): Task[] => {
-      const { tasks } = useApp.getState();
-      return ids.flatMap((id) => tasks.find((t) => t.id === id) ?? []);
+      const byId = indexById(useApp.getState().tasks);
+      return ids.flatMap((id) => byId.get(id) ?? []);
     };
 
     /** The store rolls a refused write back. This says how many were refused. */
@@ -114,6 +115,7 @@ export function useTaskActions() {
 
       /** A timer already running is shown, never replaced. */
       startTimer: async (id: string) => {
+        if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
         const { activeSessionId, startSession } = useApp.getState();
         const task = find([id])[0];
         if (!task) return;
@@ -122,16 +124,19 @@ export function useTaskActions() {
           return;
         }
         const planned = task.estimateMinutes && task.estimateMinutes > 0 ? task.estimateMinutes : undefined;
-        const starting = startSession(id, undefined, planned);
-        if (useApp.getState().activeSessionId) router.push("/timer");
-        const session = await starting;
-        if (!session) {
-          notify({
-            tone: "error",
-            title: "Couldn't start the timer",
-            description: `"${task.title}" was not started. Check your connection and try again.`,
-          });
+        const closing = isClosingSession();
+        const session = await startSession(id, undefined, planned);
+        if (session || useApp.getState().activeSessionId) {
+          router.push("/timer");
+          return;
         }
+        notify({
+          tone: "error",
+          title: closing ? "The last timer is still saving" : "Couldn't start the timer",
+          description: closing
+            ? "Wait until it finishes, then start another."
+            : `"${task.title}" was not started. Check your connection and try again.`,
+        });
       },
     };
   }, [archiveOne, notify, router]);

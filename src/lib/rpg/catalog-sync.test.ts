@@ -36,6 +36,9 @@ describe("Client / Edge-function RPG catalog parity", () => {
     }));
 
     expect(serverSummary).toEqual(clientSummary);
+    expect(
+      SERVER_CHARACTER_CATALOG.map((item) => item.momentumBonus ?? 0)
+    ).toEqual(CHARACTER_CATALOG.map((item) => item.statBonus?.momentum ?? 0));
     expect(SERVER_STARTER_ITEM_IDS).toEqual(getStarterItemIds());
     expect(SERVER_DEFAULT_APPEARANCE).toEqual(DEFAULT_APPEARANCE);
     expect(SERVER_DEFAULT_EQUIPPED).toEqual(DEFAULT_EQUIPPED);

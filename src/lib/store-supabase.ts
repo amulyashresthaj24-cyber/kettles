@@ -20,7 +20,7 @@ import { createDeferredStorage } from "./persist-storage";
 import { getSyncEngine } from "./sync-engine";
 import { onConnectionChange } from "./desktop";
 import { DEFAULT_PREFERENCES } from "./store/defaults";
-import { freezeStaleRunning, normalizeSession, remapStoreIds, repairStaleResumedAt } from "./store/model";
+import { ackLocalSessionRepairs, freezeStaleRunning, normalizeSession, reconcileOpenTimers, remapStoreIds, repairCachedSessions, restoreCompletionAlarm } from "./store/model";
 import type { PersistedState, State } from "./store/types";
 import { createCalendarSlice } from "./store/slices/calendar";
 import { createCharacterSlice } from "./store/slices/character";
@@ -29,10 +29,12 @@ import { createLoadingSlice } from "./store/slices/loading";
 import { createPreferencesSlice } from "./store/slices/preferences";
 import { createSessionsSlice } from "./store/slices/sessions";
 import { createSharesSlice } from "./store/slices/shares";
+import { bindSessionAckStore, clearSessionUnacked } from "./store/writes";
 
 export { DEFAULT_PREFERENCES } from "./store/defaults";
 export { remapStoreIds, repairStaleResumedAt } from "./store/model";
 export { settleWrites } from "./store/writes";
+export { isClosingSession } from "./store/slices/sessions";
 
 export const useApp = create<State>()(
 persist((set, get) => ({
@@ -93,6 +95,9 @@ persist((set, get) => ({
     // the sync queue could replay them.
     sessions: state.sessions,
     activeSessionId: state.activeSessionId,
+    // The estimate alarm is a paused prompt. Without this id a reload leaves
+    // the timer paused and Resume never rings again.
+    completionAlarmSessionId: state.completionAlarmSessionId,
     // Without these the next launch cannot sync incrementally.
     sessionsCursor: state.sessionsCursor,
     sessionsFullSyncAt: state.sessionsFullSyncAt,
@@ -109,22 +114,36 @@ persist((set, get) => ({
     character: state.character,
     customRewards: state.customRewards,
     characterAwardedKeys: state.characterAwardedKeys,
+    // Daily caps count this ledger. Without it a reload looks like a fresh day
+    // until the character read returns.
+    characterLedger: state.characterLedger,
   }),
   onRehydrateStorage: () => (state) => {
     if (!state) return;
-    const sessions = freezeStaleRunning(repairStaleResumedAt(state.sessions));
-    state.sessions = sessions;
-    const active = sessions.find((s) => s.id === state.activeSessionId);
-    if (!active || normalizeSession(active).state === "confirmed") {
-      state.activeSessionId = null;
-    }
+    const repaired = repairCachedSessions(state.sessions);
+    const frozen = freezeStaleRunning(repaired);
+    const reconciled = reconcileOpenTimers(frozen, state.activeSessionId);
+    // Stamp repairs so the next load keeps them and resends them. A pause
+    // written only into the cache used to lose to a still-running server row,
+    // or win the merge and never get saved.
+    state.sessions = ackLocalSessionRepairs(state.sessions, reconciled.sessions);
+    state.activeSessionId = reconciled.activeSessionId;
     // Derived rather than persisted: an unresolved gap must survive a restart.
     state.pendingIdleRecoverySessionId =
-      sessions.find((s) => s.pendingIdleRecovery?.status === "pending")?.id ?? null;
+      reconciled.sessions.find((s) => s.pendingIdleRecovery?.status === "pending")?.id ?? null;
+    state.completionAlarmSessionId = restoreCompletionAlarm(
+      reconciled.sessions,
+      reconciled.activeSessionId
+    );
     // Live agent runs are in-memory only.
     state.agentRuns = state.agentRuns ?? {};
   },
 })
+);
+
+bindSessionAckStore(
+  (patch) => useApp.setState(patch),
+  () => useApp.getState()
 );
 
 // The sync engine rewrites its own queue when a replayed create gets a server
@@ -133,6 +152,19 @@ persist((set, get) => ({
 if (typeof window !== "undefined") {
   getSyncEngine().subscribeIdRemaps((remap) => {
     useApp.setState((state) => remapStoreIds(state, remap));
+    if (remap.entity === "tasks" || remap.entity === "sessions") {
+      void useApp.getState().retryCharacterAward(
+        remap.entity === "tasks" ? `task:${remap.remoteId}` : `session:${remap.remoteId}`
+      );
+    }
+  });
+
+  // A queued session write used to stay `unacked` after it landed, so the next
+  // load preferred this device's older row over a newer edit from elsewhere.
+  getSyncEngine().subscribeSyncSuccess((op) => {
+    if (op.entity !== "sessions" || (op.action !== "update" && op.action !== "create")) return;
+    const updatedAt = typeof op.payload.updatedAt === "number" ? op.payload.updatedAt : undefined;
+    clearSessionUnacked(op.entityId, updatedAt);
   });
 
   // A workspace that never loaded (started offline, or the server was down)

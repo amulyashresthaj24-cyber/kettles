@@ -26,7 +26,14 @@ export async function fetchAllPages<T>(
     if (error) throw error;
     const batch = data ?? [];
     rows.push(...batch);
-    if (batch.length < PAGE_SIZE) break;
+    if (batch.length < PAGE_SIZE) return rows;
+  }
+  // A full last page used to look like the end of the list, and older rows
+  // dropped out of reports with no error. One more row means the cap hid data.
+  const extra = await page(maxRows, maxRows);
+  if (extra.error) throw extra.error;
+  if ((extra.data ?? []).length > 0) {
+    throw new Error("List exceeded the maximum number of rows");
   }
   return rows;
 }

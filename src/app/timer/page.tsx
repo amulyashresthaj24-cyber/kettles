@@ -17,7 +17,7 @@ import {
   BellRinging,
 } from "@/components/ui/icon";
 import { isOverlayOpen } from "@/lib/key-events";
-import { useApp } from "@/lib/store-supabase";
+import { isClosingSession, useApp } from "@/lib/store-supabase";
 import { cn } from "@/lib/utils";
 import { panelClass, ui } from "@/components/ui/system";
 import { Field, Panel } from "@/components/ui/panel";
@@ -28,7 +28,7 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 import { PageLayout, PageHeader } from "@/components/layout";
 import { useAnalog } from "@/lib/use-analog";
-import { formatDuration, formatHMS, formatMinSec, formatMSS, formatWallTime } from "@/lib/format";
+import { formatDuration, formatHMS, formatMinSec, formatMSS, formatWallTime, noteElapsedSeconds } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { ProjectMark, ProjectOptionLabel } from "@/components/ProjectMark";
@@ -40,18 +40,20 @@ import { Switch } from "@/components/settings/grouped";
 import { AddTaskModal } from "@/components/AddTaskModal";
 import { AddProjectModal } from "@/components/AddProjectModal";
 import { TaskFinishedState } from "@/components/TaskFinishedState";
-import { IdleRecoveryCard } from "@/components/IdleRecoveryCard";
 import { SessionAiNotes } from "@/components/SessionAiNotes";
 import type { Project, Session, Task } from "@/lib/types";
 import { describeSessionSites } from "@/lib/browser-activity";
+import { localDayBounds } from "@/lib/local-day";
+import { durationBetweenClockTimes, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
+import { isOpenTimer, normalizeSession } from "@/lib/store/model";
+import { canLogClassifiedTimer, classifiedTimerTaskTitle } from "@/lib/timer-finish";
 import { SessionBrowserSites } from "@/components/SessionBrowserSites";
 import { useNow } from "@/lib/use-now";
 import { indexById } from "@/lib/collections";
 import { Modal } from "@/components/ui/modal";
 import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
-import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 /** Loaded only in Analog: it brings the live kettle. */
 const AnalogTimer = dynamic(() => import("@/components/lcd/AnalogTimer").then((mod) => mod.AnalogTimer), {
@@ -72,21 +74,13 @@ function toTimeInput(ms: number) {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-function timeInputToToday(value: string) {
-  const [hours, minutes] = value.split(":").map(Number);
-  const d = new Date();
-  d.setHours(hours || 0, minutes || 0, 0, 0);
-  return d.getTime();
-}
 
 function elapsedForSession(session: Session) {
   return elapsedSecondsFor(session);
 }
 
 function dayBoundsFor(timestamp: number) {
-  const day = new Date(timestamp);
-  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
-  return { start, end: start + 86_400_000 };
+  return localDayBounds(timestamp);
 }
 
 function sessionReferenceTime(session: Session) {
@@ -111,7 +105,7 @@ function buildSessionReflection({
 }: {
   logged: Session;
   sessions: Session[];
-  task: Task;
+  task?: Task;
   project?: Project;
   notesCount: number;
   includeCleanDraftReflection?: boolean;
@@ -121,14 +115,14 @@ function buildSessionReflection({
     const ref = sessionReferenceTime(item);
     return ref >= start && ref < end;
   });
-  const todayDrafts = todaySessions.filter((item) => item.state === "draft");
+  const todayDrafts = todaySessions.filter((item) => normalizeSession(item).state === "draft");
   if (includeCleanDraftReflection && todayDrafts.length === 0) return "No drafts left today.";
 
   if (notesCount > 0) {
     return `You captured ${notesCount} note${notesCount === 1 ? "" : "s"} for your report.`;
   }
 
-  const confirmedToday = todaySessions.filter((item) => (item.state ?? "confirmed") === "confirmed");
+  const confirmedToday = todaySessions.filter((item) => normalizeSession(item).state === "confirmed");
   const longestToday = Math.max(...confirmedToday.map((item) => item.durationSeconds), 0);
   if (logged.durationSeconds >= longestToday && confirmedToday.length > 1) {
     return "This was your longest session today.";
@@ -136,16 +130,18 @@ function buildSessionReflection({
 
   if (project) {
     const projectSeconds = sessions
-      .filter((item) => item.projectId === project.id && (item.state ?? "confirmed") === "confirmed")
+      .filter((item) => item.projectId === project.id && normalizeSession(item).state === "confirmed")
       .reduce((total, item) => total + item.durationSeconds, 0);
     if (projectSeconds >= 10 * 3600 && projectSeconds - logged.durationSeconds < 10 * 3600) {
       return `${project.name} crossed 10 logged hours.`;
     }
   }
 
-  const taskSessions = sessions.filter((item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed");
-  if (taskSessions.length > 1) {
-    return `This task was completed after ${taskSessions.length} sessions.`;
+  if (task) {
+    const taskSessions = sessions.filter((item) => item.taskId === task.id && normalizeSession(item).state === "confirmed");
+    if (taskSessions.length > 1) {
+      return `This task was completed after ${taskSessions.length} sessions.`;
+    }
   }
 
   return undefined;
@@ -180,6 +176,7 @@ export default function TimerPage() {
   const updateSessionNote = useApp((s) => s.updateSessionNote);
   const deleteSessionNote = useApp((s) => s.deleteSessionNote);
   const addTask = useApp((s) => s.addTask);
+  const updateTask = useApp((s) => s.updateTask);
   const setTaskStatus = useApp((s) => s.setTaskStatus);
   const completionAlarmSessionId = useApp((s) => s.completionAlarmSessionId);
   const dismissCompletionAlarm = useApp((s) => s.dismissCompletionAlarm);
@@ -269,15 +266,54 @@ export default function TimerPage() {
   }, [taskId, tasks]);
 
   useEffect(() => {
-    if (!session || typeof window === "undefined" || processedFinishParam.current) return;
-    if (window.location.search.includes("finish=1") && session.state !== "finishing") {
-      processedFinishParam.current = true;
-      finishSession();
+    if (typeof window === "undefined") return;
+    if (!window.location.search.includes("finish=1")) {
+      // A later Finish link on this same page visit has to be able to run.
+      processedFinishParam.current = false;
+      return;
+    }
+    if (processedFinishParam.current) return;
+    if (!session) {
+      // A leftover finish=1 used to sit in the URL and finish the next timer
+      // started on this page. Wait for the workspace so a rehydrating clock
+      // still opens review.
+      if (!initialLoadComplete) return;
       const url = new URL(window.location.href);
       url.searchParams.delete("finish");
       window.history.replaceState({}, "", url.pathname + url.search);
+      // replaceState does not re-render, so the latch has to clear here or a
+      // later Finish link on this same page is ignored.
+      processedFinishParam.current = false;
+      return;
     }
-  }, [finishSession, session]);
+    if (session.state === "finishing") {
+      // Finish already opened review. Leaving finish=1 in the URL used to
+      // finish the timer again as soon as Continue put it back to running.
+      const url = new URL(window.location.href);
+      url.searchParams.delete("finish");
+      window.history.replaceState({}, "", url.pathname + url.search);
+      processedFinishParam.current = false;
+      return;
+    }
+    // Idle recovery owns the timer until the gap is answered. Keep finish=1
+    // so resolving the gap still opens the review the user asked for.
+    if (session.pendingIdleRecovery?.status === "pending") return;
+    // The Finish button already refuses to close over an unsaved note. A
+    // Finish link used to skip that check and drop the typed text.
+    if (noteInput.trim()) {
+      warnUnsavedNote();
+      return;
+    }
+    processedFinishParam.current = true;
+    void finishSession().then(() => {
+      // A refused finish used to put finish=1 back in play and retry forever.
+      // Idle recovery still keeps the flag, because that path returns above.
+      const url = new URL(window.location.href);
+      url.searchParams.delete("finish");
+      window.history.replaceState({}, "", url.pathname + url.search);
+      processedFinishParam.current = false;
+    });
+  });
 
   // This page no longer re-renders every second: the live clock lives in
   // FocusRing and LiveDuration. `elapsed` here is as of the last render, which
@@ -291,19 +327,49 @@ export default function TimerPage() {
     ? (session.estimateMinutes ?? activeTask?.estimateMinutes ?? 0) * 60
     : Number(estimateMin || activeTask?.estimateMinutes || 0) * 60;
   const isFinishing = session?.state === "finishing";
+  const seededDraftReview = useRef<string | null>(null);
   const isPaused = session?.state === "paused";
-  const isDraft = !!session?.isDraft || !session?.taskId || !session?.projectId;
+  const idlePending = !!session && session.pendingIdleRecovery?.status === "pending";
+  // A deleted task clears `taskId` on a session that was already classified.
+  // Those hours stay a normal log; only an unclassified draft has no task yet.
+  const isDraft = !!session && (session.isDraft === true || session.state === "draft");
+  // Finish review used to start with no project and no billing choice, so
+  // logging a draft could drop the project already stored on that timer.
+  useEffect(() => {
+    if (!session || !isFinishing || !isDraft) {
+      if (!isFinishing) seededDraftReview.current = null;
+      return;
+    }
+    if (seededDraftReview.current === session.id) return;
+    seededDraftReview.current = session.id;
+    setDraftProjectId(session.projectId || "");
+    setDraftBillable(typeof session.billable === "boolean" ? session.billable : null);
+  }, [session, isFinishing, isDraft]);
   const noteCount = session?.notes?.length ?? 0;
-  const draftSessions = sessions.filter((item) => item.state === "draft");
-  const openTaskCount = tasks.filter((t) => t.status !== "done" && !t.archived && !t.deletedAt).length;
+  const draftSessions = useMemo(
+    () => sessions.filter((item) => normalizeSession(item).state === "draft"),
+    [sessions]
+  );
+  const openTaskCount = useMemo(
+    () => tasks.filter((t) => t.status !== "done" && !t.archived && !t.deletedAt).length,
+    [tasks]
+  );
   // Same rule as the dashboard's "Today Tracked": confirmed entries that ended today.
   const today = dayBoundsFor(Date.now());
-  const todaySeconds = sessions
-    .filter((item) => item.endedAt && (item.state ?? "confirmed") === "confirmed" && item.endedAt >= today.start && item.endedAt < today.end)
-    .reduce((sum, item) => sum + item.durationSeconds, 0);
-  const loggedOnTask = session?.taskId
-    ? sessions.filter((item) => item.taskId === session.taskId && (item.state ?? "confirmed") === "confirmed")
-    : [];
+  const todaySeconds = useMemo(
+    () =>
+      sessions
+        .filter((item) => item.endedAt && normalizeSession(item).state === "confirmed" && item.endedAt >= today.start && item.endedAt < today.end)
+        .reduce((sum, item) => sum + item.durationSeconds, 0),
+    [sessions, today.start, today.end]
+  );
+  const loggedOnTask = useMemo(
+    () =>
+      session?.taskId
+        ? sessions.filter((item) => item.taskId === session.taskId && normalizeSession(item).state === "confirmed")
+        : [],
+    [sessions, session?.taskId]
+  );
   const loggedOnTaskSeconds = loggedOnTask.reduce((sum, item) => sum + item.durationSeconds, 0);
 
   /** Wide screens keep the note box in the side rail. False when it is hidden. */
@@ -319,6 +385,14 @@ export default function TimerPage() {
 
   // "Still working?" after an hour of running. Scheduled for the moment the
   // hour is up rather than checked on every tick.
+  useEffect(() => {
+    idleWarningShown.current = false;
+    setIdleVisible(false);
+    setNoteInput("");
+    setNoteWarning("");
+    setShowQuickNote(false);
+  }, [session?.id]);
+
   useEffect(() => {
     if (!session || session.state !== "running" || idleWarningShown.current) return;
     const msLeft = (IDLE_WARNING_SECONDS - elapsedForSession(session) + 1) * 1000;
@@ -362,11 +436,13 @@ export default function TimerPage() {
       return;
     }
     if (session.state === "finishing") return;
+    const idlePending = session.pendingIdleRecovery?.status === "pending";
     if (e.key === " ") {
       e.preventDefault();
-      session.state === "running" ? pauseSession() : resumeSession();
+      if (session.state === "running") pauseSession();
+      else if (!idlePending) resumeSession();
     }
-    if (e.key.toLowerCase() === "f" && (session.state === "running" || session.state === "paused")) handleFinish();
+    if (e.key.toLowerCase() === "f" && !idlePending && (session.state === "running" || session.state === "paused")) handleFinish();
     if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       if (!focusRailNote()) setShowQuickNote(true);
@@ -383,13 +459,15 @@ export default function TimerPage() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
+  const projectById = useMemo(() => indexById(projects), [projects]);
+
   const openTasks = useMemo(() => {
     const query = taskQuery.trim().toLowerCase();
     return tasks
       .filter((t) => t.status !== "done" && !t.archived && !t.deletedAt)
       .filter((t) => {
         if (!query) return true;
-        const projectName = projects.find((p) => p.id === t.projectId)?.name ?? "";
+        const projectName = (t.projectId ? projectById.get(t.projectId)?.name : undefined) ?? "";
         return t.title.toLowerCase().includes(query) || projectName.toLowerCase().includes(query);
       })
       .sort((a, b) => {
@@ -397,19 +475,38 @@ export default function TimerPage() {
         if (doing !== 0) return doing;
         return URGENCY_ORDER[a.urgency] - URGENCY_ORDER[b.urgency];
       });
-  }, [tasks, projects, taskQuery]);
+  }, [tasks, projectById, taskQuery]);
 
   // start*Session resolve to null on failure. Clicking "Start Focus" on a
   // network blip used to do nothing at all, with no explanation.
-  const warnStartFailed = () =>
+  const warnStartFailed = () => {
+    const state = useApp.getState();
+    if (isClosingSession()) {
+      notify({
+        title: "The last timer is still saving",
+        description: "Wait until it finishes, then start another.",
+        tone: "error",
+      });
+      return;
+    }
+    if (state.activeSessionId || state.sessions.some(isOpenTimer)) {
+      notify({
+        title: "A timer is already open",
+        description: "Finish or discard it before starting another.",
+        tone: "error",
+      });
+      return;
+    }
     notify({
       title: "Couldn't start the timer",
       description: "Nothing was recorded. Check your connection and try again.",
       tone: "error",
     });
+  };
 
   const handleStartDraft = async () => {
     audioReady.current = true;
+    if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
     const est = Number(estimateMin) > 0 ? Number(estimateMin) : undefined;
     if (!(await startDraftSession(projectId, billable, est))) warnStartFailed();
   };
@@ -431,6 +528,7 @@ export default function TimerPage() {
   };
 
   const handleQuickStart = async (t: Task) => {
+    if (!useApp.getState().initialLoadComplete) await useApp.getState().loadAll();
     const alreadySelected = taskId === t.id;
     handleSelectTask(t);
     audioReady.current = true;
@@ -440,12 +538,27 @@ export default function TimerPage() {
     if (!(await startSession(t.id, alreadySelected ? billable : false, chosen))) warnStartFailed();
   };
 
+  const submitNote = async () => {
+    const text = noteInput;
+    if (!text.trim()) return false;
+    const saved = await addSessionNote(text);
+    if (!saved) return false;
+    setNoteInput("");
+    setNoteWarning("");
+    setShowQuickNote(false);
+    return true;
+  };
+
+  const warnUnsavedNote = () => {
+    if (!noteInput.trim()) return false;
+    setNoteWarning("You have an unsaved note. Save it or it will be discarded.");
+    if (!focusRailNote()) setShowNotes(true);
+    return true;
+  };
+
   const handleFinish = () => {
-    if (noteInput.trim()) {
-      setNoteWarning("You have an unsaved note. Save it or it will be discarded.");
-      if (!focusRailNote()) setShowNotes(true);
-      return;
-    }
+    if (session?.pendingIdleRecovery?.status === "pending") return;
+    if (warnUnsavedNote()) return;
     finishReturnPaused.current = session?.state === "paused";
     finishSession();
   };
@@ -453,8 +566,9 @@ export default function TimerPage() {
   const handleBackToTimer = async () => {
     setSavedDraft(false);
     setAdjustEditing(false);
+    const returnPaused = finishReturnPaused.current || session?.finishFromPaused === true;
     await resumeFromFinishing();
-    if (finishReturnPaused.current) await pauseSession();
+    if (returnPaused) await pauseSession();
   };
 
   const handleDiscardActive = async (e?: React.MouseEvent) => {
@@ -489,7 +603,7 @@ export default function TimerPage() {
     includeCleanDraftReflection = false,
   }: {
     seconds: number;
-    task: Task;
+    task?: Task;
     project?: Project;
     client?: { name: string };
     completed: boolean;
@@ -510,50 +624,6 @@ export default function TimerPage() {
 
     if (!celebrate) {
       router.push("/timer");
-    } else {
-      const state = useApp.getState();
-      const banked = state.sessions.find((item) => item.id === sessionIdAtConfirm && item.state === "confirmed");
-      if (banked) {
-        // The task is marked done only once the entry is accepted, but the
-        // summary already counts it as done.
-        const tasksForLabel = completed
-          ? state.tasks.map((item) => (item.id === task.id ? { ...item, status: "done" as const } : item))
-          : state.tasks;
-        const taskSessions = state.sessions.filter(
-          (item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed"
-        );
-        setLoggedSession({
-          seconds: banked.durationSeconds,
-          taskId: task.id,
-          taskTitle: task.title,
-          projectName: project?.name,
-          clientName: client?.name,
-          totalLoggedSeconds: taskSessions.reduce((total, item) => total + item.durationSeconds, 0),
-          notesCount: notesCountSnapshot,
-          sessionCount: taskSessions.length,
-          projectProgressLabel: projectProgressLabel(task.projectId, tasksForLabel),
-          reflection: buildSessionReflection({
-            logged: banked,
-            sessions: state.sessions,
-            task,
-            project,
-            notesCount: notesCountSnapshot,
-            includeCleanDraftReflection,
-          }),
-          isCompleted: completed,
-        });
-        if (wantSites && session) {
-          const startedAt = session.startedAt;
-          void getAppUsageSummary(startedAt, Date.now()).then((spans) => {
-            if (siteSummaryGen.current !== siteGen) return;
-            const line = describeSessionSites(
-              spans.filter((span) => span.sessionId === sessionIdAtConfirm)
-            )?.line;
-            if (!line) return;
-            setLoggedSession((prev) => (prev && !prev.reflection ? { ...prev, reflection: line } : prev));
-          });
-        }
-      }
     }
 
     const logged = await confirming;
@@ -562,9 +632,55 @@ export default function TimerPage() {
       setLoggedSession(null);
       return;
     }
-    if (completed) {
-      // setTaskStatus reports its own failure; the entry is banked either way.
-      await setTaskStatus(task.id, "done").catch(() => undefined);
+    // Mark the task done only after the hours are banked. A refused status
+    // write must not leave the summary saying the task is completed.
+    let markedDone = false;
+    if (completed && task) {
+      try {
+        await setTaskStatus(task.id, "done");
+        markedDone = useApp.getState().tasks.some((item) => item.id === task.id && item.status === "done");
+      } catch {
+        markedDone = false;
+      }
+    }
+    if (celebrate) {
+      const state = useApp.getState();
+      const taskSessions = task
+        ? state.sessions.filter(
+            (item) => item.taskId === task.id && normalizeSession(item).state === "confirmed"
+          )
+        : [logged];
+      setLoggedSession({
+        seconds: logged.durationSeconds,
+        taskId: task?.id,
+        taskTitle: classifiedTimerTaskTitle(task),
+        projectName: project?.name,
+        clientName: client?.name,
+        totalLoggedSeconds: taskSessions.reduce((total, item) => total + item.durationSeconds, 0),
+        notesCount: notesCountSnapshot,
+        sessionCount: taskSessions.length,
+        projectProgressLabel: task ? projectProgressLabel(task.projectId, state.tasks) : undefined,
+        reflection: buildSessionReflection({
+          logged,
+          sessions: state.sessions,
+          task,
+          project,
+          notesCount: notesCountSnapshot,
+          includeCleanDraftReflection,
+        }),
+        isCompleted: markedDone,
+      });
+      if (wantSites && session) {
+        const startedAt = session.startedAt;
+        void getAppUsageSummary(startedAt, Date.now()).then((spans) => {
+          if (siteSummaryGen.current !== siteGen) return;
+          const line = describeSessionSites(
+            spans.filter((span) => span.sessionId === sessionIdAtConfirm)
+          )?.line;
+          if (!line) return;
+          setLoggedSession((prev) => (prev && !prev.reflection ? { ...prev, reflection: line } : prev));
+        });
+      }
     }
   };
 
@@ -573,46 +689,79 @@ export default function TimerPage() {
     completed = false,
     celebrate = true,
   }: { seconds?: number; completed?: boolean; celebrate?: boolean } = {}) => {
-    if (!activeTask) return;
+    // A deleted task leaves a classified timer with no row. Those hours still
+    // have to be loggable; only an unclassified draft needs a task first.
+    if (!canLogClassifiedTimer(session, isDraft)) return;
+    if (noteInput.trim() && !(await submitNote())) return;
     await bankAndSummarize({
       seconds,
       task: activeTask,
       project: activeProject,
       client: activeClient,
-      completed,
+      completed: completed && !!activeTask,
       celebrate,
     });
   };
+
+  // A failed confirm used to create the draft's task again on the next try.
+  const draftTaskId = useRef<string | null>(null);
+  const draftConfirming = useRef(false);
+
+  useEffect(() => {
+    draftTaskId.current = null;
+  }, [session?.id]);
 
   const handleDraftConfirm = async ({
     completed = false,
     celebrate = true,
   }: { completed?: boolean; celebrate?: boolean } = {}) => {
+    if (draftConfirming.current) return;
+    if (noteInput.trim() && !(await submitNote())) return;
     const errors: string[] = [];
-    if (!draftProjectId) errors.push("Choose a project before confirming.");
     if (!draftTaskTitle.trim()) errors.push("Add a task name before this counts in your work log.");
     if (draftBillable === null) errors.push("Choose billable or non-billable.");
     setDraftErrors(errors);
     if (errors.length > 0) return;
-    const seconds = liveElapsed();
-    const task = await addTask({
-      title: draftTaskTitle.trim(),
-      projectId: draftProjectId,
-      urgency: "normal",
-      estimateMinutes: estimateSec > 0 ? Math.round(estimateSec / 60) : undefined,
-    });
-    classifyDraftSession(task.id, draftProjectId, draftBillable ?? false);
-    const projectSnapshot = projects.find((project) => project.id === draftProjectId);
-    const clientSnapshot = projectSnapshot?.clientId ? clients.find((client) => client.id === projectSnapshot.clientId) : undefined;
-    await bankAndSummarize({
-      seconds,
-      task,
-      project: projectSnapshot,
-      client: clientSnapshot,
-      completed,
-      celebrate,
-      includeCleanDraftReflection: true,
-    });
+    draftConfirming.current = true;
+    try {
+      const seconds = liveElapsed();
+      const title = draftTaskTitle.trim();
+      const projectId = draftProjectId || null;
+      const existing = draftTaskId.current
+        ? useApp.getState().tasks.find((task) => task.id === draftTaskId.current)
+        : undefined;
+      const task =
+        existing ??
+        (await addTask({
+          title,
+          projectId,
+          urgency: "normal",
+          estimateMinutes: estimateSec > 0 ? Math.round(estimateSec / 60) : undefined,
+        }));
+      draftTaskId.current = task.id;
+      if (existing && (existing.title !== title || (existing.projectId || null) !== projectId)) {
+        await updateTask(existing.id, { title, projectId });
+      }
+      const classified = await classifyDraftSession(task.id, draftProjectId, draftBillable ?? false);
+      if (!classified) return;
+      const projectSnapshot = projects.find((project) => project.id === draftProjectId);
+      const clientSnapshot = projectSnapshot?.clientId ? clients.find((client) => client.id === projectSnapshot.clientId) : undefined;
+      await bankAndSummarize({
+        seconds,
+        task,
+        project: projectSnapshot,
+        client: clientSnapshot,
+        completed,
+        celebrate,
+        includeCleanDraftReflection: true,
+      });
+    } catch (err) {
+      setDraftErrors([
+        err instanceof Error && err.message ? err.message : "Could not save this draft.",
+      ]);
+    } finally {
+      draftConfirming.current = false;
+    }
   };
 
   const openAdjust = () => {
@@ -626,9 +775,9 @@ export default function TimerPage() {
   };
 
   const saveAdjust = async () => {
-    const start = timeInputToToday(adjustStart);
-    const end = timeInputToToday(adjustEnd);
-    const computed = Math.max(0, Math.round((end - start) / 1000));
+    const computed = session
+      ? workedSecondsBetweenClockTimes(session, adjustStart, adjustEnd)
+      : durationBetweenClockTimes(Date.now(), adjustStart, adjustEnd);
     await handleKnownLog({ seconds: Number(adjustDuration) > 0 ? Number(adjustDuration) * 60 : computed, celebrate: false });
     setAdjustEditing(false);
   };
@@ -677,8 +826,8 @@ export default function TimerPage() {
   const adjustForm = (
     <div className={panelClass({ padding: "lg", className: "flex w-full flex-col gap-lg border-border" })}>
       <div className="grid grid-cols-2 gap-md sm:grid-cols-3">
-        <LabelInput label="Started" type="time" value={adjustStart} onChange={(v) => { setAdjustStart(v); const diff = Math.max(0, timeInputToToday(adjustEnd) - timeInputToToday(v)); setAdjustDuration(String(Math.round(diff / 60000))); }} />
-        <LabelInput label="Ended" type="time" value={adjustEnd} onChange={(v) => { setAdjustEnd(v); const diff = Math.max(0, timeInputToToday(v) - timeInputToToday(adjustStart)); setAdjustDuration(String(Math.round(diff / 60000))); }} />
+        <LabelInput label="Started" type="time" value={adjustStart} onChange={(v) => { setAdjustStart(v); setAdjustDuration(String(Math.round((session ? workedSecondsBetweenClockTimes(session, v, adjustEnd) : durationBetweenClockTimes(Date.now(), v, adjustEnd)) / 60))); }} />
+        <LabelInput label="Ended" type="time" value={adjustEnd} onChange={(v) => { setAdjustEnd(v); setAdjustDuration(String(Math.round((session ? workedSecondsBetweenClockTimes(session, adjustStart, v) : durationBetweenClockTimes(Date.now(), adjustStart, v)) / 60))); }} />
         <LabelInput label="Minutes" type="number" value={adjustDuration} onChange={setAdjustDuration} />
       </div>
       <div className="flex justify-end gap-sm">
@@ -695,10 +844,14 @@ export default function TimerPage() {
       project={activeProject}
       clientName={activeClient?.name}
       isDraft={isDraft}
-      isPaused={isPaused || isFinishing}
+      isPaused={isPaused}
+      isFinishing={isFinishing}
+      billable={!!session.billable}
       projects={projects}
       tasks={tasks}
-      onClassify={classifyDraftSession}
+      onClassify={async (taskId, projectId, billable) => {
+        await classifyDraftSession(taskId, projectId, billable);
+      }}
     />
   );
   const sessionControls = !isFinishing && (
@@ -711,13 +864,22 @@ export default function TimerPage() {
             size="lg"
             variant="primary"
             className="min-h-11 flex-1 md:min-h-10"
+            disabled={isPaused && idlePending}
+            aria-label={isPaused ? (idlePending ? "Resolve idle time first" : "Resume session") : "Pause session"}
             onClick={() => { if (isPaused) resumeSession(); else pauseSession(); }}
           >
             {isPaused ? <Play size={16} /> : <Pause size={16} />}
             {isPaused ? "Resume" : "Pause"}
             <Kbd onAccent>Space</Kbd>
           </Button>
-          <Button size="lg" variant="secondary" className="min-h-11 flex-1 border-border md:min-h-10" onClick={handleFinish}>
+          <Button
+            size="lg"
+            variant="secondary"
+            className="min-h-11 flex-1 border-border md:min-h-10"
+            disabled={idlePending}
+            aria-label={idlePending ? "Resolve idle time first" : "Finish session"}
+            onClick={handleFinish}
+          >
             <CheckCircle size={16} />
             Finish
             <Kbd>F</Kbd>
@@ -741,12 +903,6 @@ export default function TimerPage() {
 
   return (
     <PageLayout>
-      {/* Above everything: an unresolved idle gap is the one thing on this page
-          that makes the ledger wrong if ignored. Renders nothing when clean. */}
-      <ErrorBoundary label="Idle time">
-        <IdleRecoveryCard />
-      </ErrorBoundary>
-
       {!session && (
         <PageHeader
           title="Focus"
@@ -831,7 +987,7 @@ export default function TimerPage() {
                 <div className="flex flex-wrap gap-sm">
                   <Button size="sm" variant="secondary" className="border-border" onClick={() => setIdleVisible(false)}>Yes, keep tracking</Button>
                   <Button size="sm" variant="secondary" className="border-border" onClick={openAdjust}>I stopped earlier</Button>
-                  <Button size="sm" variant="ghost" onClick={() => { saveSessionAsDraft(); setSavedDraft(true); }}>Save as draft</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { if (warnUnsavedNote()) return; void saveSessionAsDraft().then((saved) => { if (saved) setSavedDraft(true); }); }}>Save as draft</Button>
                 </div>
               </Panel>
             )}
@@ -883,11 +1039,12 @@ export default function TimerPage() {
               </div>
               <NotesEditor
                 inputRef={railNoteRef}
+                startedAt={session.startedAt}
                 notes={session.notes ?? []}
                 noteInput={noteInput}
                 noteWarning={noteWarning}
                 onChangeNote={(v) => { setNoteInput(v); setNoteWarning(""); }}
-                onSubmit={() => { addSessionNote(noteInput); setNoteInput(""); setNoteWarning(""); }}
+                onSubmit={() => { void submitNote(); }}
                 onEdit={updateSessionNote}
                 onDelete={deleteSessionNote}
               />
@@ -898,7 +1055,7 @@ export default function TimerPage() {
           {showQuickNote && (
             <form
               className="fixed bottom-[calc(8.5rem+env(safe-area-inset-bottom))] left-3 right-3 z-popover flex animate-dropdown-in gap-sm rounded-lg border border-border-subtle bg-surface-raised p-sm shadow-elevation-2 md:bottom-20 md:left-auto md:right-6 md:w-[280px]"
-              onSubmit={(e) => { e.preventDefault(); addSessionNote(noteInput); setNoteInput(""); setShowQuickNote(false); }}
+              onSubmit={(e) => { e.preventDefault(); void submitNote(); }}
             >
               <Input autoFocus placeholder="Add note..." value={noteInput} onChange={(e) => setNoteInput(e.target.value)} />
               <Button size="sm" variant="primary" className="h-9">Save</Button>
@@ -923,12 +1080,13 @@ export default function TimerPage() {
 
           <SessionNotesPanel
             open={showNotes}
+            startedAt={session.startedAt}
             notes={session.notes ?? []}
             noteInput={noteInput}
             noteWarning={noteWarning}
             onChangeNote={(v) => { setNoteInput(v); setNoteWarning(""); }}
             onClose={() => setShowNotes(false)}
-            onSubmit={() => { addSessionNote(noteInput); setNoteInput(""); setNoteWarning(""); }}
+            onSubmit={() => { void submitNote(); }}
             onEdit={updateSessionNote}
             onDelete={deleteSessionNote}
           />
@@ -984,8 +1142,8 @@ export default function TimerPage() {
                 : handleKnownLog({ completed: false, celebrate: true })
             }
             onSaveDraft={async () => {
-              await saveSessionAsDraft();
-              setSavedDraft(true);
+              if (warnUnsavedNote()) return;
+              if (await saveSessionAsDraft()) setSavedDraft(true);
             }}
             onDiscard={handleDiscardActive}
             onContinue={() => { void handleBackToTimer(); }}
@@ -1097,10 +1255,12 @@ function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: 
 }
 
 /** What the timer is running against, and whether it is running. */
-function SessionHeader({ task, project, clientName, isDraft, isPaused, projects, tasks, onClassify }: { task?: Task; project?: Project; clientName?: string; isDraft: boolean; isPaused: boolean; projects: Project[]; tasks: Task[]; onClassify: (taskId: string, projectId: string, billable: boolean) => void }) {
+function SessionHeader({ task, project, clientName, isDraft, isPaused, isFinishing, billable, projects, tasks, onClassify }: { task?: Task; project?: Project; clientName?: string; isDraft: boolean; isPaused: boolean; isFinishing: boolean; billable: boolean; projects: Project[]; tasks: Task[]; onClassify: (taskId: string, projectId: string, billable: boolean) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [taskId, setTaskId] = useState("");
   const [projectId, setProjectId] = useState("");
+  const [draftBillable, setDraftBillable] = useState(billable);
+  const [classifying, setClassifying] = useState(false);
   const selectedTask = tasks.find((t) => t.id === taskId);
   return (
     <header className="flex flex-col gap-md border-b border-border-subtle p-lg">
@@ -1109,15 +1269,15 @@ function SessionHeader({ task, project, clientName, isDraft, isPaused, projects,
         <div className="min-w-0 flex-1">
           <h1 className={cn(ui.sectionTitle, "truncate")} title={task?.title}>{isDraft ? "Draft session" : task?.title ?? "Untitled task"}</h1>
           <p className="truncate text-[13px] text-text-muted">
-            {isDraft ? "Not counted until it has a task and project" : [project?.name ?? "No project", clientName].filter(Boolean).join(" · ")}
+            {isDraft ? "Not counted until it has a task" : [project?.name ?? "No project", clientName].filter(Boolean).join(" · ")}
           </p>
         </div>
         {isDraft && (
           <Button size="sm" variant="secondary" className="hidden border-border sm:inline-flex" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Add task and project</Button>
         )}
-        <Badge variant={isPaused ? "default" : "success"} className="shrink-0 px-2 py-1 text-[12px]">
-          <span className={cn("h-1.5 w-1.5 rounded-full", isPaused ? "bg-text-faint" : "bg-success")} aria-hidden />
-          {isPaused ? "Paused" : "Running"}
+        <Badge variant={isPaused || isFinishing ? "default" : "success"} className="shrink-0 px-2 py-1 text-[12px]">
+          <span className={cn("h-1.5 w-1.5 rounded-full", isPaused || isFinishing ? "bg-text-faint" : "bg-success")} aria-hidden />
+          {isFinishing ? "Review" : isPaused ? "Paused" : "Running"}
         </Badge>
       </div>
       {isDraft && (
@@ -1138,7 +1298,7 @@ function SessionHeader({ task, project, clientName, isDraft, isPaused, projects,
             size="sm"
           >
             <option value="">Task</option>
-            {tasks.filter((t) => t.status !== "done").map((t) => (
+            {tasks.filter((t) => t.status !== "done" && !t.archived && !t.deletedAt).map((t) => (
               <option key={t.id} value={t.id}>{t.title}</option>
             ))}
           </Select>
@@ -1156,7 +1316,12 @@ function SessionHeader({ task, project, clientName, isDraft, isPaused, projects,
               </option>
             ))}
           </Select>
-          <Button size="sm" variant="primary" className="min-h-11 shrink-0 md:min-h-8" disabled={!taskId || !(projectId || selectedTask?.projectId)} onClick={() => onClassify(taskId, projectId || selectedTask!.projectId || "", selectedTask ? projects.find((p) => p.id === selectedTask.projectId)?.billable ?? false : false)}>Apply</Button>
+          <Switch checked={draftBillable} onChange={setDraftBillable} label="Billable" />
+          <Button size="sm" variant="primary" className="min-h-11 shrink-0 md:min-h-8" disabled={!taskId || classifying} onClick={() => {
+            const effectiveProjectId = projectId || selectedTask?.projectId || "";
+            setClassifying(true);
+            void onClassify(taskId, effectiveProjectId, draftBillable).finally(() => setClassifying(false));
+          }}>Apply</Button>
         </div>
       )}
     </header>
@@ -1221,8 +1386,8 @@ function FinishOverlay(props: {
   savedDraft: boolean;
   notes: { id: string; timestamp: number; text: string }[];
   session: Session;
-  onAddNote: (text: string) => void;
-  onDeleteNote: (id: string) => void;
+  onAddNote: (text: string) => Promise<boolean>;
+  onDeleteNote: (id: string) => Promise<boolean> | void;
   onFinished: () => void;
   onContinueLater: () => void;
   onSaveDraft: () => void;
@@ -1232,6 +1397,27 @@ function FinishOverlay(props: {
 }) {
   const [finishNote, setFinishNote] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const logging = useRef(false);
+
+  const flushFinishNote = async () => {
+    const text = finishNote.trim();
+    if (!text) return true;
+    const saved = await props.onAddNote(text);
+    if (saved) setFinishNote("");
+    return saved;
+  };
+
+  const logSession = async (completed: boolean) => {
+    if (logging.current) return;
+    logging.current = true;
+    try {
+      if (!(await flushFinishNote())) return;
+      if (completed) props.onFinished();
+      else props.onContinueLater();
+    } finally {
+      logging.current = false;
+    }
+  };
 
   if (props.savedDraft) {
     return (
@@ -1251,8 +1437,10 @@ function FinishOverlay(props: {
           <h3 className="text-[22px] font-semibold tracking-[-0.01em] text-text-primary">Log this session?</h3>
           <p className="text-[13px] text-text-muted">
             {props.isDraft
-              ? `You worked ${formatDuration(props.elapsed)}. Add a project and task name to log it.`
-              : "Logging keeps the task open unless you mark it done."}
+              ? `You worked ${formatDuration(props.elapsed)}. Add a task name to log it.`
+              : props.task
+                ? "Logging keeps the task open unless you mark it done."
+                : "Logging keeps these hours in your work log."}
           </p>
         </div>
       </div>
@@ -1283,7 +1471,7 @@ function FinishOverlay(props: {
                 className="w-full"
                 size="lg"
               >
-                <option value="">Choose project</option>
+                <option value="">No project</option>
                 {props.projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     <ProjectOptionLabel project={p} />
@@ -1306,12 +1494,14 @@ function FinishOverlay(props: {
       ) : (
         <div className="flex flex-col gap-sm">
           <div className="flex flex-col gap-sm sm:flex-row">
-            <Button size="lg" variant="primary" className="min-h-11 sm:min-h-10 sm:flex-1" onClick={props.onContinueLater}>
+            <Button size="lg" variant="primary" className="min-h-11 sm:min-h-10 sm:flex-1" onClick={() => { void logSession(false); }}>
               Log time
             </Button>
-            <Button size="lg" variant="secondary" className="min-h-11 border-border sm:min-h-10 sm:flex-1" onClick={props.onFinished}>
-              <CheckCircle size={16} />Log and mark done
-            </Button>
+            {props.task && (
+              <Button size="lg" variant="secondary" className="min-h-11 border-border sm:min-h-10 sm:flex-1" onClick={() => { void logSession(true); }}>
+                <CheckCircle size={16} />Log and mark done
+              </Button>
+            )}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-xs">
             <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={props.onContinue}>Back to timer</Button>
@@ -1359,10 +1549,7 @@ function FinishOverlay(props: {
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                if (finishNote.trim()) {
-                  props.onAddNote(finishNote.trim());
-                  setFinishNote("");
-                }
+                if (finishNote.trim()) void flushFinishNote();
               }
             }}
           />
@@ -1371,10 +1558,7 @@ function FinishOverlay(props: {
             variant="secondary"
             className="h-11 border-border md:h-9"
             disabled={!finishNote.trim()}
-            onClick={() => {
-              props.onAddNote(finishNote.trim());
-              setFinishNote("");
-            }}
+            onClick={() => { void flushFinishNote(); }}
           >
             Add
           </Button>
@@ -1385,18 +1569,19 @@ function FinishOverlay(props: {
 }
 
 type NotesEditorProps = {
+  startedAt: number;
   notes: { id: string; timestamp: number; text: string }[];
   noteInput: string;
   noteWarning: string;
   onChangeNote: (v: string) => void;
   onSubmit: () => void;
-  onEdit: (id: string, text: string) => void;
-  onDelete: (id: string) => void;
+  onEdit: (id: string, text: string) => Promise<boolean> | void;
+  onDelete: (id: string) => Promise<boolean> | void;
   inputRef?: React.Ref<HTMLTextAreaElement>;
 };
 
 /** Composer and list. Shared by the side rail and the narrow-screen sheet. */
-function NotesEditor({ notes, noteInput, noteWarning, onChangeNote, onSubmit, onEdit, onDelete, inputRef }: NotesEditorProps) {
+function NotesEditor({ startedAt, notes, noteInput, noteWarning, onChangeNote, onSubmit, onEdit, onDelete, inputRef }: NotesEditorProps) {
   return (
     <>
       <form className="flex flex-col gap-sm" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
@@ -1431,7 +1616,7 @@ function NotesEditor({ notes, noteInput, noteWarning, onChangeNote, onSubmit, on
       ) : (
         <div className="flex max-h-[320px] flex-col gap-sm overflow-y-auto">
           {notes.map((note) => (
-            <NoteRow key={note.id} note={note} onEdit={onEdit} onDelete={onDelete} />
+            <NoteRow key={note.id} note={note} startedAt={startedAt} onEdit={onEdit} onDelete={onDelete} />
           ))}
         </div>
       )}
@@ -1457,18 +1642,22 @@ function SessionNotesPanel({ open, onClose, ...editor }: NotesEditorProps & { op
  */
 function NoteRow({
   note,
+  startedAt,
   onEdit,
   onDelete,
 }: {
   note: { id: string; timestamp: number; text: string };
-  onEdit: (id: string, text: string) => void;
-  onDelete: (id: string) => void;
+  startedAt: number;
+  onEdit: (id: string, text: string) => Promise<boolean> | void;
+  onDelete: (id: string) => Promise<boolean> | void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(note.text);
 
-  const save = () => {
-    if (draft.trim()) onEdit(note.id, draft);
+  const save = async () => {
+    if (!draft.trim()) return;
+    const saved = await onEdit(note.id, draft);
+    if (saved === false) return;
     setEditing(false);
   };
 
@@ -1477,7 +1666,7 @@ function NoteRow({
       <form
         className="flex flex-col gap-2 rounded-lg p-3"
         style={{ background: "var(--surface-mid)", border: "1px solid var(--border)" }}
-        onSubmit={(e) => { e.preventDefault(); save(); }}
+        onSubmit={(e) => { e.preventDefault(); void save(); }}
       >
         <Textarea
           autoFocus
@@ -1486,7 +1675,7 @@ function NoteRow({
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Escape") { e.stopPropagation(); setDraft(note.text); setEditing(false); }
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save();
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void save();
           }}
         />
         <div className="flex justify-end gap-sm">
@@ -1500,7 +1689,7 @@ function NoteRow({
   return (
     <div className="group rounded-lg p-3" style={{ background: "var(--surface-mid)", border: "1px solid var(--border-subtle)" }}>
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[12px] text-text-primary"><span className="font-mono text-text-faint">{formatHMS(note.timestamp)}</span> — {note.text}</p>
+        <p className="text-[12px] text-text-primary"><span className="font-mono text-text-faint">{formatHMS(noteElapsedSeconds(note.timestamp, startedAt))}</span> — {note.text}</p>
         <div className="flex gap-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
           <button className="rounded-xs text-text-muted hover:text-text-primary focus-ring" onClick={() => { setDraft(note.text); setEditing(true); }} aria-label="Edit note"><PencilSimple size={13} /></button>
           <button className="rounded-xs text-text-muted hover:text-error focus-ring" onClick={() => onDelete(note.id)} aria-label="Delete note"><Trash size={13} /></button>

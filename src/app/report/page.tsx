@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   CheckCircle,
@@ -22,9 +23,9 @@ import { useNotification } from "@/components/ui/notification";
 import { cn } from "@/lib/utils";
 import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
-import { getMonthRange, getWeekRange, getYearRange } from "@/lib/report-dates";
+import { getMonthRange, getWeekRange, getYearRange, parseReportCursor, parseReportYear, rangeDayCount, reportOffsetIsUsable } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
-import { buildReportData, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
+import { buildReportData, buildTimeLog, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
 import type { ReportFilterState } from "@/components/report/ReportFilterBar";
 import { ReportFilterBar } from "@/components/report/ReportFilterBar";
@@ -40,10 +41,6 @@ import { AddTimeLogDialog } from "@/components/report/AddTimeLogDialog";
 import { getProjectColor } from "@/lib/constants";
 import { HATCH, INK, PatternSwatch } from "@/components/report/charts/chart-theme";
 import { useAnalog } from "@/lib/use-analog";
-import { TimeSeriesChart } from "@/components/report/charts/TimeSeriesChart";
-import { DistributionDonut } from "@/components/report/charts/DistributionDonut";
-import { HourOfDayChart } from "@/components/report/charts/HourOfDayChart";
-import { WeekdayChart } from "@/components/report/charts/WeekdayChart";
 import { AppUsageCard } from "@/components/report/AppUsageCard";
 import { isDesktop, getAppUsageSummary } from "@/lib/desktop";
 import {
@@ -54,6 +51,23 @@ import {
 import { getPublicShareOrigin } from "@/lib/supabase";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 
+const TimeSeriesChart = dynamic(
+  () => import("@/components/report/charts/TimeSeriesChart").then((mod) => mod.TimeSeriesChart),
+  { ssr: false }
+);
+const DistributionDonut = dynamic(
+  () => import("@/components/report/charts/DistributionDonut").then((mod) => mod.DistributionDonut),
+  { ssr: false }
+);
+const HourOfDayChart = dynamic(
+  () => import("@/components/report/charts/HourOfDayChart").then((mod) => mod.HourOfDayChart),
+  { ssr: false }
+);
+const WeekdayChart = dynamic(
+  () => import("@/components/report/charts/WeekdayChart").then((mod) => mod.WeekdayChart),
+  { ssr: false }
+);
+
 type ReportTab = "overview" | "projects" | "tags" | "logs";
 
 const TABS: { id: ReportTab; label: string }[] = [
@@ -62,8 +76,6 @@ const TABS: { id: ReportTab; label: string }[] = [
   { id: "tags", label: "Tags & Productivity" },
   { id: "logs", label: "Time Logs" },
 ];
-
-const DAY_MS = 86_400_000;
 
 export default function ReportPage() {
   const analog = useAnalog();
@@ -76,7 +88,6 @@ export default function ReportPage() {
     (s) => s.preferences?.weeklyTargetHours ?? DEFAULT_WEEKLY_TARGET_HOURS
   );
   const appUsageTrackingEnabled = useApp((s) => s.preferences?.appUsageTrackingEnabled === true);
-  const activeSessionId = useApp((s) => s.activeSessionId);
   const { notify } = useNotification();
 
   const [activeTab, setActiveTab] = useState<ReportTab>("overview");
@@ -106,15 +117,23 @@ export default function ReportPage() {
     if (!window.location.search) return;
     const params = new URLSearchParams(window.location.search);
     const mode = params.get("mode");
-    const cursor = Number(params.get("cursor") ?? "0");
+    const rawCursor = params.get("cursor");
+    const cursor = parseReportCursor(rawCursor);
+    const year = parseReportYear(rawCursor);
     const tab = params.get("tab");
     setFilters((f) => ({
       ...f,
       periodMode: mode === "week" || mode === "month" || mode === "year" ? mode : f.periodMode,
       cursors: {
         ...f.cursors,
-        ...(mode === "week" || mode === "month" ? { [mode]: cursor } : {}),
-        ...(mode === "year" && cursor > 2000 ? { year: cursor } : {}),
+        ...(mode === "week" || mode === "month"
+          ? reportOffsetIsUsable(mode, cursor)
+            ? { [mode]: cursor }
+            : {}
+          : {}),
+        // A broken year cursor is not the week/month fallback of 0. That
+        // fallback is year 0, so "foo" used to leave this year.
+        ...(mode === "year" && year != null ? { year } : {}),
       },
       projectId: params.get("project"),
       clientId: params.get("client"),
@@ -159,14 +178,21 @@ export default function ReportPage() {
     [range, filters.projectId, filters.clientId, filters.tag, filters.billable, filters.billed]
   );
 
+  const reportCore = useMemo(
+    () => buildReportData(source, reportFilters),
+    [source, reportFilters]
+  );
   const data = useMemo(
-    () => buildReportData(source, reportFilters, timeLogSort),
-    [source, reportFilters, timeLogSort]
+    () => ({ ...reportCore, timeLog: buildTimeLog(reportCore.rows, timeLogSort) }),
+    [reportCore, timeLogSort]
   );
 
   const olderUnbilled = useMemo(
-    () => summarizeOlderUnbilled(source, reportFilters),
-    [source, reportFilters]
+    () =>
+      activeTab === "overview"
+        ? summarizeOlderUnbilled(source, reportFilters)
+        : { sessionCount: 0, seconds: 0, earningsCents: 0 },
+    [activeTab, source, reportFilters]
   );
 
   useEffect(() => {
@@ -196,14 +222,17 @@ export default function ReportPage() {
     };
   }, [desktopAvailable, range, activeTab]);
 
+  const liveSessionId = useApp((s) => {
+    if (!s.activeSessionId) return null;
+    const live = s.sessions.find((session) => session.id === s.activeSessionId);
+    return live && live.state === "running" && !live.paused ? live.id : null;
+  });
+
   const appUsageSlices = useMemo(() => {
     const allowed = new Set(data.rows.map((r) => r.session.id));
-    const live = sessions.find((s) => s.id === activeSessionId);
-    if (live && live.state === "running" && !live.paused) {
-      allowed.add(live.id);
-    }
+    if (liveSessionId) allowed.add(liveSessionId);
     return aggregateAppUsage(filterSpansBySessionIds(appSpans, allowed));
-  }, [appSpans, data.rows, sessions, activeSessionId]);
+  }, [appSpans, data.rows, liveSessionId]);
 
   const tagOptions = useMemo(
     () => Array.from(new Set(tasks.flatMap((t) => t.tags ?? []))).sort(),
@@ -213,10 +242,7 @@ export default function ReportPage() {
   const totals = data.totals;
 
   // Utilization: tracked time vs the weekly target scaled to the period length.
-  const weeksInRange = Math.max(
-    1 / 7,
-    (range.end.getTime() - range.start.getTime()) / (7 * DAY_MS)
-  );
+  const weeksInRange = Math.max(1 / 7, rangeDayCount(range) / 7);
   const targetSeconds = weeklyTargetHours * 3600 * weeksInRange;
   const utilizationPct = targetSeconds > 0 ? (totals.totalSeconds / targetSeconds) * 100 : 0;
 
@@ -242,7 +268,10 @@ export default function ReportPage() {
       range: overrideRange ?? range,
     });
 
-  const handleShare = () => setShareOpen(true);
+  const handleShare = () => {
+    if (!initialLoadComplete) return;
+    setShareOpen(true);
+  };
 
   const invoiceHref = filters.clientId
     ? `/invoices?client=${encodeURIComponent(filters.clientId)}`
@@ -297,11 +326,26 @@ export default function ReportPage() {
                   Invoice
                 </Link>
               </Button>
-              <Button size="sm" variant="secondary" className="gap-1.5" onClick={handleShare}>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="gap-1.5"
+                disabled={!initialLoadComplete}
+                onClick={handleShare}
+              >
                 <ShareNetwork size={14} />
                 Share
               </Button>
-              <Button size="sm" variant="primary" className="gap-1.5" onClick={() => setExportOpen(true)}>
+              <Button
+                size="sm"
+                variant="primary"
+                className="gap-1.5"
+                disabled={!initialLoadComplete}
+                onClick={() => {
+                  if (!initialLoadComplete) return;
+                  setExportOpen(true);
+                }}
+              >
                 <Download size={14} />
                 Export
               </Button>

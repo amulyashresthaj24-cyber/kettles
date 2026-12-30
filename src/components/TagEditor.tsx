@@ -5,6 +5,7 @@ import { X, Plus } from "@/components/ui/icon";
 import { AnchoredOverlay } from "@/components/ui/anchored-overlay";
 import { useApp } from "@/lib/store-supabase";
 import type { Task } from "@/lib/types";
+import { useNotification } from "@/components/ui/notification";
 
 const SUGGESTED_TAGS = ["Design", "Planning", "Marketing", "Review", "Bug Fix", "Research", "Dev", "QA"];
 
@@ -14,6 +15,7 @@ interface TagEditorProps {
 
 export function TagEditor({ task }: TagEditorProps) {
   const updateTask = useApp((s) => s.updateTask);
+  const { notify } = useNotification();
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
   const anchorRef = useRef<HTMLButtonElement>(null);
@@ -24,12 +26,24 @@ export function TagEditor({ task }: TagEditorProps) {
   function addTag(tag: string) {
     const trimmed = tag.trim();
     if (!trimmed || tags.includes(trimmed)) return;
-    updateTask(task.id, { tags: [...tags, trimmed] });
+    void updateTask(task.id, { tags: [...tags, trimmed] }).catch((err) =>
+      notify({
+        tone: "error",
+        title: "Couldn't add the tag",
+        description: err instanceof Error && err.message ? err.message : `"${trimmed}" was not saved.`,
+      })
+    );
     setSearch("");
   }
 
   function removeTag(tag: string) {
-    updateTask(task.id, { tags: tags.filter((t) => t !== tag) });
+    void updateTask(task.id, { tags: tags.filter((t) => t !== tag) }).catch((err) =>
+      notify({
+        tone: "error",
+        title: "Couldn't remove the tag",
+        description: err instanceof Error && err.message ? err.message : `"${tag}" is still on the task.`,
+      })
+    );
   }
 
   const available = SUGGESTED_TAGS.filter(

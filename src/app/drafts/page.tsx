@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Archive, Clock } from "@/components/ui/icon";
 import { AuthGuard } from "@/components/AuthGuard";
@@ -12,7 +12,9 @@ import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { useApp } from "@/lib/store-supabase";
 import { formatDate, formatDuration } from "@/lib/format";
+import { indexById } from "@/lib/collections";
 import { draftExpiresAt, draftReferenceTime } from "@/lib/draft-sessions";
+import { normalizeSession } from "@/lib/store/model";
 import type { Session } from "@/lib/types";
 
 function DraftsContent() {
@@ -24,6 +26,7 @@ function DraftsContent() {
   const reviewDraftSession = useApp((s) => s.reviewDraftSession);
   const deleteDraftSession = useApp((s) => s.deleteDraftSession);
   const pruneExpiredDrafts = useApp((s) => s.pruneExpiredDrafts);
+  const reviewing = useRef(false);
 
   useEffect(() => {
     if (initialLoadComplete) void pruneExpiredDrafts();
@@ -32,11 +35,13 @@ function DraftsContent() {
   const drafts = useMemo(
     () =>
       sessions
-        .filter((session) => session.state === "draft")
+        .filter((session) => normalizeSession(session).state === "draft")
         .slice()
         .sort((a, b) => draftReferenceTime(b) - draftReferenceTime(a)),
     [sessions]
   );
+  const taskById = useMemo(() => indexById(tasks), [tasks]);
+  const projectById = useMemo(() => indexById(projects), [projects]);
 
   if (!initialLoadComplete) {
     return (
@@ -46,9 +51,15 @@ function DraftsContent() {
     );
   }
 
-  const review = (draft: Session) => {
-    reviewDraftSession(draft.id);
-    router.push("/timer");
+  const review = async (draft: Session) => {
+    if (reviewing.current) return;
+    reviewing.current = true;
+    try {
+      if (!(await reviewDraftSession(draft.id))) return;
+      router.push("/timer");
+    } finally {
+      reviewing.current = false;
+    }
   };
 
   return (
@@ -82,8 +93,8 @@ function DraftsContent() {
             style={{ background: "var(--surface)", border: "1px solid var(--border-subtle)" }}
           >
             {drafts.map((draft, index) => {
-              const task = tasks.find((item) => item.id === draft.taskId);
-              const project = projects.find((item) => item.id === draft.projectId);
+              const task = taskById.get(draft.taskId);
+              const project = projectById.get(draft.projectId);
               const expires = draftExpiresAt(draft);
               return (
                 <div key={draft.id}>

@@ -12,9 +12,16 @@ export interface PendingUpdate {
   install: (onProgress?: (percent: number | null) => void) => Promise<void>;
 }
 
+export type DesktopUpdateCheckResult =
+  | { kind: "unavailable" }
+  | { kind: "current" }
+  | { kind: "available"; update: PendingUpdate }
+  | { kind: "failed"; message: string };
+
 /**
  * Ask the release feed (GitHub Releases `latest.json`) whether a newer desktop
- * build exists. Resolves to null when there is nothing to install.
+ * build exists. Distinguishes "nothing to install" from a failed check so an
+ * explicit Check for updates cannot claim the install is current after an error.
  *
  * This deliberately does NOT install. The previous version checked once on
  * mount and immediately ran downloadAndInstall() + relaunch() — and because the
@@ -22,47 +29,56 @@ export interface PendingUpdate {
  * simply vanished with no warning. Deciding when to interrupt is the caller's
  * job; see useDesktopUpdatePrompt.
  */
-export async function checkForDesktopUpdate(): Promise<PendingUpdate | null> {
-  if (!isDesktop() || !updaterEnabled()) return null;
+export async function checkForDesktopUpdate(): Promise<DesktopUpdateCheckResult> {
+  if (!isDesktop() || !updaterEnabled()) return { kind: "unavailable" };
 
   try {
     const { check } = await import("@tauri-apps/plugin-updater");
     const update = await check();
-    if (!update) return null;
+    if (!update) return { kind: "current" };
 
     return {
-      version: update.version,
-      currentVersion: update.currentVersion,
-      notes: update.body,
-      date: update.date,
-      install: async (onProgress) => {
-        // DownloadEvent is Started { contentLength? } | Progress { chunkLength }
-        // | Finished. contentLength is optional, so percent can legitimately be
-        // unknown — report null rather than faking a number.
-        let total = 0;
-        let received = 0;
-        await update.downloadAndInstall((event) => {
-          if (event.event === "Started") {
-            total = event.data.contentLength ?? 0;
-            onProgress?.(total > 0 ? 0 : null);
-          } else if (event.event === "Progress") {
-            received += event.data.chunkLength;
-            onProgress?.(total > 0 ? Math.min(100, (received / total) * 100) : null);
-          } else if (event.event === "Finished") {
-            onProgress?.(100);
-          }
-        });
+      kind: "available",
+      update: {
+        version: update.version,
+        currentVersion: update.currentVersion,
+        notes: update.body,
+        date: update.date,
+        install: async (onProgress) => {
+          // DownloadEvent is Started { contentLength? } | Progress { chunkLength }
+          // | Finished. contentLength is optional, so percent can legitimately be
+          // unknown — report null rather than faking a number.
+          let total = 0;
+          let received = 0;
+          await update.downloadAndInstall((event) => {
+            if (event.event === "Started") {
+              total = event.data.contentLength ?? 0;
+              onProgress?.(total > 0 ? 0 : null);
+            } else if (event.event === "Progress") {
+              received += event.data.chunkLength;
+              onProgress?.(total > 0 ? Math.min(100, (received / total) * 100) : null);
+            } else if (event.event === "Finished") {
+              onProgress?.(100);
+            }
+          });
 
-        // Windows NSIS exits the app itself, so this is only reached on
-        // platforms where the process survives the install.
-        const { relaunch } = await import("@tauri-apps/plugin-process");
-        await relaunch();
+          // Windows NSIS exits the app itself, so this is only reached on
+          // platforms where the process survives the install.
+          const { relaunch } = await import("@tauri-apps/plugin-process");
+          await relaunch();
+        },
       },
     };
   } catch (err) {
     // Never block startup on updater failures (offline, rate limit, unsigned).
     console.warn("Desktop update check failed:", err);
-    return null;
+    return {
+      kind: "failed",
+      message:
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not check for updates. Try again when you are online.",
+    };
   }
 }
 

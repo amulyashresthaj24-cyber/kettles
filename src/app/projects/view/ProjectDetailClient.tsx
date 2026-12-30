@@ -24,7 +24,7 @@ export default function ProjectDetailClient() {
   );
 
   const projectTasks = useMemo(
-    () => tasks.filter((t) => t.projectId === projectId && !t.archived),
+    () => tasks.filter((t) => t.projectId === projectId && !t.archived && !t.deletedAt),
     [tasks, projectId]
   );
 

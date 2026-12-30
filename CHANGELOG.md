@@ -2,6 +2,206 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The dashboard shows the project on a draft timer that was started without a task.
+- Finishing a draft keeps the project and billing choice already on that timer.
+- Pausing or resuming from the companion extension saves a working note first.
+- Game Mode, analytics, reports, invoices, and shares leave out a finished draft that never stored a confirmed state.
+- Reloading the app repairs that same finished draft before the pet or Analog day strip can count it.
+- A report link with a broken period cursor opens the current week or month instead of an empty range.
+- A report link for the year 2000 opens that year, and a year the calendar cannot represent stays on this year.
+- A broken year link stays on this year instead of opening year 0.
+- A leftover Finish link no longer finishes the next timer started on that page.
+- The desktop app says when a system shortcut could not be registered.
+- Reloading after an estimate alarm puts the extend and finish prompt back, and Resume can ring again.
+- Opening Finish while the timer is already in review no longer finishes it again after Continue.
+- A later Finish link on the same timer page still opens review.
+- Going back from a paused timer's review stays paused, including after a reload.
+- The name saved in onboarding shows in Settings, the sidebar, the dashboard, and invoice drafts.
+- Reloading onboarding keeps the name saved on the first step instead of writing the old sign-in name back.
+- A Finish link, draft save, or log no longer drops a note that was typed and not saved.
+- Creating or updating a share link returns 400 for invalid JSON instead of 500.
+- Opening the desktop app sends an unfinished account to onboarding instead of the dashboard.
+- Reviewing an agent draft from the pet opens the timer so the hours can be named.
+- Pet break reminders wait for the configured interval instead of firing in the first seconds of a timer.
+- An invoice draft uses today's date when it is copied or emailed, even if the page stayed open overnight.
+- The companion extension disables Start timer when there is no project, instead of ignoring the click.
+- The companion extension still shows a live timer when that row has a leftover end time, and will not start a second one.
+- A live timer with a leftover end time still blocks a second timer, including on the server.
+- A share password that is too long says so, instead of calling it too short.
+- Clearing the end time of an older confirmed session is refused even when that row never stored a state.
+- Logging a finished timer still works after the task was deleted.
+- The companion extension no longer resumes a timer waiting for review, rewrite its start time, or bank unclassified hours.
+- Starting a timer checks the server first, so a clock opened in the extension or on another device is kept instead of running a second one.
+- Reviewing a draft also checks for a timer already open on the server.
+- The signed-in app refreshes sessions while it is open, so a timer paused or ended in the extension does not keep running on screen.
+- A session refresh updates the open timer immediately, and a timer discarded on another device drops off even if it was still the open clock here.
+- Retrying a timer create no longer reopens hours that were already confirmed.
+- A session refresh no longer reopens a timer another device already confirmed, and overlapping refreshes no longer put an older clock back on screen.
+- The companion extension reloads the timer before pause, resume, or end, and a confirmed session can no longer be reopened by a stale resume.
+- Closing the companion popup saves a working note that was still waiting on the debounce.
+- A timer waiting for review is labelled as review on the timer, Analog home, and the session banner.
+- Tray Start Timer opens the timer when nothing is running, and Review Timer opens a session waiting to be logged.
+- The dashboard and task detail no longer call a paused timer running.
+- A failed desktop update check no longer says the install is up to date.
+- Replacing a share link waits for recent edits to reach the server, and refuses if they have not.
+- Reloading a running timer drops a leftover pause stamp, so Stop logs the real end instead of that old pause.
+- A timer paused on reload because it ran too long, or because another timer was already open, is saved to the server instead of starting again on the next load.
+- Restoring a project clears its completion day, matching a project moved back to active.
+- A display name stays unchanged when the account name cannot be saved, so a reload does not bring the old name back over a new profile.
+- Editing a time log puts the task name and project back if the hours themselves fail to save.
+- A refused daily archive puts the finished work back and says so, instead of failing only in the console.
+- Reviewing a draft waits until the open timer is finished or discarded, so that timer cannot keep counting off screen.
+- Reviewing a draft waits until the hours are stored, so a refused save does not open an empty timer.
+- A Finish link no longer retries forever after the server refuses to finish the timer.
+- Confirming a timer shows the logged summary only after the hours are stored.
+- Starting a timer while another one is already open says so, instead of blaming the connection.
+- Turning share export on or off reports a failed save.
+- A queued idle pause no longer reopens a gap another device already resolved.
+- The desktop pet no longer says a timer is ready to review when finishing it was refused.
+- The desktop pet and the site summary no longer say a note was saved when the server refused it.
+- Failed saves now show an error instead of looking like they succeeded.
+- A timer note stays in the box if the server refuses it, and a leftover note does not carry onto the next session.
+- Logging a finished timer keeps a note that was typed but not added yet.
+- Editing a timer note stays open if the server refuses the change.
+- Starting another timer waits until a confirm, stop, or draft save has finished, so a refused close cannot leave two clocks open.
+- The dashboard and calendar wait for the workspace load, and a failed load shows a retry instead of stale or empty hours.
+- The desktop pet says so when confirming a timer is refused.
+- Starting a timer while the last one is still saving says so, instead of blaming the connection.
+- Settings waits for the workspace before listing projects or clients, and export waits too instead of downloading an empty backup.
+- Report export and share wait for the workspace load, so a partial cache cannot be saved or linked as the full report.
+- Invoice copy and mark billed wait for the workspace load, so hours are not closed against missing projects.
+- A refused project description, tag, or visibility change puts the old value back and says so.
+- Clearing a project description or a client's company, email, phone, or notes now sticks after a reload.
+- A refused billed-through date, project rate, or calendar complete puts the old value back and says so.
+- A session edit that the server refuses on reload now shows an error instead of failing only in the console.
+- Clearing a time-log description now removes the note instead of leaving the old text.
+- Saving a new project again after a logo upload fails can unlink the client chosen on the first save.
+- The desktop pet no longer says a finish, estimate, or new task succeeded when the server refused it.
+- A refused task tag change says so instead of failing only in the console.
+- Confirming a draft says so when the task cannot be created or renamed.
+- The logged summary says the task is completed only after that status is stored.
+- Creating a share link still shows the URL when the clipboard copy fails.
+- Creating a share link waits for recent edits to reach the server, and refuses if they have not.
+- The desktop pet says so when a note, idle answer, agent-draft review, finish, or discard is refused.
+- A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
+- Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
+- Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.
+- Starting a timer, or adding a task, right after reconnecting waits until the offline parent has a server id instead of failing with an invalid id.
+- Reloading Game Mode no longer drops XP and gold that were awarded before the task or session reached the server.
+- A task, project, or client created offline stays on screen after a reload while its create is still queued.
+- A Game Mode award that reaches the server after midnight stays on the day it was first granted.
+- A reload keeps the Game Mode ledger, so the daily reward cap still counts awards the server has not stored yet.
+- A session deleted on another device drops off this device even when another session was created at the same time.
+- Loading the workspace waits for task, project, and client writes that are still on the wire.
+- A task, project, or client edit stays queued until the server stores it, so a reload during that save no longer drops it.
+- Reloading while a timer create is still on the wire no longer leaves a second copy of that timer, and a timer the server never stored is queued again.
+- Retrying a create whose response was lost returns the row already stored instead of inserting a second one.
+- A timer left running past the stale cap is paused on the server too, so another device stops counting that stretch.
+- A note or pause added while a timer create is still on the wire stays after a reload, even when the duration still matches the server row.
+- A shared report includes hours whose stored end time drifted away from the session column.
+- A session duration edited in the stored record is used even when the duration column was left behind.
+- Confirming, stopping, or adjusting a session keeps the repaired hours instead of putting a stale duration column back on screen.
+- The calendar list no longer marks undated tasks, or finished tasks, as overdue.
+- Report utilization and the daily chart cutoff count local calendar days, so a week that crosses a daylight-saving change is still seven days.
+- Going back to the timer from a reviewed draft clears that draft's end time, so the hours stay on the timer instead of disappearing after a reload.
+- Retrying onboarding after a failed save reuses the project and task already created instead of adding them again.
+- Dashboard task counts leave out archived tasks.
+- Retrying a draft confirm reuses the task already created for that draft.
+- A shared report charts days, weekdays, hours, the time log, and exports in the owner's timezone.
+- Confirming a timer that was saved as a draft keeps the original task instead of asking for a new one.
+- Saving a classified timer as a draft keeps it classified, including after the task was deleted, and a reload no longer turns that timer back into an unclassified draft.
+- Dashboard completed tasks are the ones finished today, even when they were due on another day.
+- Retrying a manual time log after the hours failed to save reuses the task already created for that log.
+- Confirming or stopping a paused timer keeps the pause as the end time, including after a long break.
+- A legacy timer confirmed long after a pause still has its end pulled back to the logged duration.
+- Saving a timer as a draft waits until an idle gap is resolved.
+- Discarding a timer during idle recovery clears the idle prompt instead of leaving the rest of the app locked.
+- Finish stays unavailable until an idle gap is resolved, and a Finish link opened during that gap still finishes after the answer.
+- A shared report expires on the same local clock time after the chosen number of days, including across a daylight-saving change.
+- Google Calendar keeps reading events past the first eight pages.
+- Marking a project completed stamps the completion day, so it archives the next day like a finished task.
+- Reloading Game Mode keeps XP and gold from an award that synced, even when a later retry is still waiting.
+- A resolved idle gap stays resolved after a reload, even when this device still thought the pause had not been acknowledged.
+- Adjusting a paused timer from the clock fields logs the worked time, not the break.
+- Project billing counts hours that already carry a session billed-through cutoff.
+- Saving a timer as a draft reports success only when the draft was actually stored.
+- Stopping a timer clears the pause stamp on the server as well as on screen.
+- A wardrobe save is not overwritten by a character reload that started earlier.
+- Desktop idle pause and the timer shortcut read the live session instead of a stale render.
+- A refused idle return no longer leaves the gap marked as answered on this device.
+- The desktop agent bridge and Linux D-Bus stack use patched `tiny_http`, `zbus`, and `zvariant` releases.
+- Confirming a timer draft waits until the task is stored, so a refused classify cannot bank unclassified hours.
+- Deleting a project on the server copies its billed-through cutoff onto the closed hours, so those hours stay off the invoice.
+- A Game Mode award retry still lands when the original day is more than a day old.
+- A custom reward stays on screen if Game Mode reloads before the create returns.
+- Google Calendar lists calendars past the first 250.
+- Finish, confirm, and stop wait until a draft classify has landed, so a refused classify cannot strip the task off hours that were already closed.
+- An agent draft, or a draft split off by idle recovery, stays on screen when the server refuses to store it.
+- Mark billed keeps closing the rest of a loose invoice line when one hour's stamp is refused.
+- A session list that hits the paging ceiling fails instead of dropping the older hours.
+- Resuming a timer clears the pause stamp on the server, so a reload cannot put that old pause back on a running clock.
+- Idle "Finish there" parks an unclassified draft instead of banking hours with no task.
+- Idle "Finish there" grants the same Game Mode reward as confirming the timer.
+- Game Mode no longer retries awards that already synced just because the bootstrap ledger stopped at the latest 100 rows.
+- A finished task with no completion stamp still archives the next day.
+- Clearing a task or session field on the server drops that key instead of storing an empty value.
+- Saving a finished draft from the desktop pet opens the timer so the hours can be given a task.
+- A refused resume puts the paused timer back, including the pause stamp.
+- Stopping an unclassified draft no longer banks those hours.
+- Stopping a timer keeps notes the server response left out.
+- The desktop pet no longer says hours are logged when the timer is only waiting for review.
+- A timer whose create never finished still uploads when another task started in the same millisecond.
+- A refused discard or draft delete puts the timer back on screen.
+- An estimate alarm stops ringing if the auto-pause is refused, and the completion can fire again.
+- A timer edit still finds the row after a queued create remaps its id.
+- Game Mode session awards use the repaired duration, not a stale column.
+- A shared report still reads hours whose end lives only in JSONB after the dated page fills up.
+- Creating a client that already exists stores the retry key on that row.
+- Updating a missing task, project, or client returns 404 instead of 500.
+- The owner's share list pages past the first 1,000 links.
+- Finished tasks no longer sit under Overdue when the task list is grouped by due date.
+- The report project filter hides a project archived by status alone.
+- A failed Google Calendar connect no longer lands on Settings as if the link succeeded.
+- A failed Google Calendar refresh clears the stale overlay and says the refresh failed.
+- Onboarding waits for a successful profile read, so a failed check cannot create a second project and task.
+- Saving a display name in Settings also updates the profile name Game Mode reads.
+- Sign-in sends a first-time account to onboarding, including Google sign-in.
+- Opening onboarding on an account that already has work no longer creates another starter project and task.
+- Starting a timer waits for the workspace load, and a second open timer is paused instead of left running unseen.
+- A reminder whose minute passed while the window was hidden still fires when the window comes back.
+- Starting a timer retries moving a to-do task to doing if the first status write is refused.
+- Reading a missing task, project, client, or session returns 404 instead of 500.
+- Editing a reminder cannot create a second copy of the same text at the same time.
+- A refused timer classify no longer deletes the hours just because the task or project is missing.
+- A shared report no longer fails just because the account has many open timers, drafts, or older JSONB-only ends outside the period.
+- A complete session read at the 50,000-row ceiling still drops hours deleted on another device.
+- Updating a missing Game Mode reward returns 404 instead of 500.
+- Google Calendar stops with an error instead of silently dropping events past the overlay ceiling.
+- Analytics task counts leave out archived and deleted tasks.
+- A Game Mode award retry that finds the hours already banked drops the local pending ledger row.
+- The calendar list marks a task overdue from today, even after the list window has moved.
+- Classifying a running draft keeps the billable choice already on that timer, and the header can change it.
+- A pet note saved as a task uses the selected live project instead of the first project in the list.
+- Invoice draft notes that did not fit say they are in Kettles, matching the copied draft.
+
+### Changed
+
+- The wardrobe loads on demand, so `/character` does not ship that screen on first load.
+- The project workspace loads the kanban board only when the Board tab is open.
+- The projects list groups sessions by project once instead of scanning every hour for every project.
+- The calendar groups Google events by day once instead of scanning the overlay for every cell.
+- Budget alerts group sessions by project once instead of scanning every hour for every budgeted project.
+- The report overview is the only tab that scans unbilled hours from before the period.
+- Changing the report time-log sort no longer rebuilds the rest of the report.
+- The dashboard classifies today, drafts, and the week in one pass over sessions.
+- Timer search, the command palette, and drafts look up projects and tasks by id.
+- Game Mode awards no longer scan every task and session to compute momentum.
+- Task actions look up selected rows by id instead of scanning the list for each one.
+- The timer counts open tasks once per task-list change.
+- The dashboard and calendar show a loading state until the workspace arrives.
+
 ## [1.1.13] - 2026-12-23
 
 Analog mode is redesigned around a kettle that heats up as you work.

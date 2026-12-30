@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Archive,
   ArrowClockwise,
@@ -23,7 +24,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AddTaskModal } from "@/components/AddTaskModal";
 import { EditProjectModal } from "@/components/EditProjectModal";
-import { KanbanBoard } from "@/components/KanbanBoard";
 import { TaskList } from "@/components/TaskList";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Menu } from "@/components/ui/menu";
@@ -35,6 +35,11 @@ import { summarizeProjectBilled } from "@/lib/billed";
 import { isProjectArchived } from "@/lib/projects-list";
 import { panelClass, ui } from "@/components/ui/system";
 import { Stat } from "@/components/ui/panel";
+
+const KanbanBoard = dynamic(
+  () => import("@/components/KanbanBoard").then((mod) => mod.KanbanBoard),
+  { ssr: false }
+);
 
 type TabId = "overview" | "tasks" | "board" | "settings";
 
@@ -78,7 +83,7 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
   const [isDeleting, setIsDeleting] = useState(false);
   const menuAnchorRef = useRef<HTMLButtonElement>(null);
 
-  const projectTasks = useMemo(() => tasks.filter((t) => !t.archived), [tasks]);
+  const projectTasks = useMemo(() => tasks.filter((t) => !t.archived && !t.deletedAt), [tasks]);
   const client = useMemo(
     () => clients.find((c) => !!project.clientId && c.id === project.clientId),
     [clients, project.clientId]
@@ -127,7 +132,15 @@ export function ProjectWorkspace({ project, tasks, onBack }: ProjectWorkspacePro
     const nextTags = nextPrivate
       ? currentTags.filter((tag) => tag !== "public")
       : Array.from(new Set([...currentTags, "public"]));
-    await updateProject(project.id, { tags: nextTags });
+    try {
+      await updateProject(project.id, { tags: nextTags });
+    } catch (err) {
+      notify({
+        title: "Couldn't change visibility",
+        description: err instanceof Error ? err.message : `"${project.name}" is unchanged.`,
+        tone: "error",
+      });
+    }
   };
 
   const handleArchiveToggle = async () => {
@@ -358,8 +371,12 @@ function ProjectOverview({
   onUpdateProject: (id: string, patch: Partial<Omit<Project, "id">>) => Promise<void>;
 }) {
   const sessions = useApp((s) => s.sessions);
-  const confirmedSessions = sessions.filter(
-    (session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed"
+  const confirmedSessions = useMemo(
+    () =>
+      sessions.filter(
+        (session) => session.projectId === project.id && session.isDraft !== true && (session.state ?? "confirmed") === "confirmed"
+      ),
+    [sessions, project.id]
   );
   const summary = summarizeProjectBilled(confirmedSessions, project, client);
   const trackedSeconds = summary.billedSeconds + summary.unbilledSeconds;
@@ -527,18 +544,53 @@ function ProjectSettings({
   onUpdateProject: (id: string, patch: Partial<Omit<Project, "id">>) => Promise<void>;
 }) {
   const sessions = useApp((s) => s.sessions);
-  const confirmedSessions = sessions.filter(
-    (session) => session.projectId === project.id && (session.state ?? "confirmed") === "confirmed"
+  const { notify } = useNotification();
+  const confirmedSessions = useMemo(
+    () =>
+      sessions.filter(
+        (session) => session.projectId === project.id && session.isDraft !== true && (session.state ?? "confirmed") === "confirmed"
+      ),
+    [sessions, project.id]
   );
   const [newTag, setNewTag] = useState("");
+  const [description, setDescription] = useState(project.description || "");
   const visibleTags = (project.tags ?? []).filter((tag) => tag !== "public");
+
+  useEffect(() => {
+    setDescription(project.description || "");
+  }, [project.id, project.description]);
+
+  const saveDescription = async () => {
+    const next = description;
+    const previous = project.description || "";
+    if (next === previous) return;
+    try {
+      await onUpdateProject(project.id, { description: next.trim() || null });
+    } catch (err) {
+      setDescription(previous);
+      notify({
+        title: "Couldn't save the description",
+        description: err instanceof Error ? err.message : `"${project.name}" is unchanged.`,
+        tone: "error",
+      });
+    }
+  };
 
   const handleAddTag = async () => {
     const trimmed = newTag.trim();
     if (!trimmed) return;
     const currentTags = project.tags ?? [];
     if (!currentTags.includes(trimmed)) {
-      await onUpdateProject(project.id, { tags: [...currentTags, trimmed] });
+      try {
+        await onUpdateProject(project.id, { tags: [...currentTags, trimmed] });
+      } catch (err) {
+        notify({
+          title: "Couldn't add the tag",
+          description: err instanceof Error ? err.message : `"${trimmed}" was not saved.`,
+          tone: "error",
+        });
+        return;
+      }
     }
     setNewTag("");
   };
@@ -580,8 +632,9 @@ function ProjectSettings({
           <textarea
             placeholder="Add context, scope, or handoff notes"
             className="min-h-[112px] w-full resize-none rounded-md border border-border-subtle bg-canvas px-sm py-sm text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-            defaultValue={project.description || ""}
-            onBlur={(event) => onUpdateProject(project.id, { description: event.currentTarget.value })}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            onBlur={() => void saveDescription()}
           />
         </section>
 
@@ -692,6 +745,7 @@ function RateEditor({
       setEditing(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the rate");
+      setDraft(project.hourlyRate != null && project.hourlyRate > 0 ? String(project.hourlyRate) : "");
     } finally {
       setSaving(false);
     }

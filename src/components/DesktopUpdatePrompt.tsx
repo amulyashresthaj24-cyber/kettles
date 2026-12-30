@@ -22,21 +22,20 @@ import { listen } from "@/lib/desktop";
  */
 export function DesktopUpdatePrompt() {
   const { notify } = useNotification();
-  const activeSessionId = useApp((s) => s.activeSessionId);
-  const sessions = useApp((s) => s.sessions);
   const [pending, setPending] = useState<PendingUpdate | null>(null);
   const offered = useRef(false);
 
-  const active = sessions.find((s) => s.id === activeSessionId);
   // "finishing" still owns the screen — wait for a real resting state.
-  const sessionBusy =
-    Boolean(activeSessionId) &&
-    (active?.state === "running" || active?.state === "paused" || active?.state === "finishing");
+  const sessionBusy = useApp((s) => {
+    if (!s.activeSessionId) return false;
+    const active = s.sessions.find((session) => session.id === s.activeSessionId);
+    return active?.state === "running" || active?.state === "paused" || active?.state === "finishing";
+  });
 
   useEffect(() => {
     let cancelled = false;
-    checkForDesktopUpdate().then((update) => {
-      if (!cancelled && update) setPending(update);
+    checkForDesktopUpdate().then((result) => {
+      if (!cancelled && result.kind === "available") setPending(result.update);
     });
     return () => {
       cancelled = true;
@@ -49,11 +48,23 @@ export function DesktopUpdatePrompt() {
     let cancelled = false;
 
     const applyExplicit = async () => {
-      const update = await checkForDesktopUpdate();
+      const result = await checkForDesktopUpdate();
       if (cancelled) return;
-      if (update) {
+      if (result.kind === "available") {
         offered.current = false;
-        setPending(update);
+        setPending(result.update);
+      } else if (result.kind === "failed") {
+        notify({
+          title: "Could not check for updates",
+          description: result.message,
+          tone: "error",
+        });
+      } else if (result.kind === "unavailable") {
+        notify({
+          title: "Updates aren't available",
+          description: "This build cannot check for desktop updates.",
+          tone: "info",
+        });
       } else {
         notify({
           title: "You're up to date",

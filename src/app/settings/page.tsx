@@ -22,6 +22,8 @@ import {
 import { PetSprite } from "@/components/PetSprite";
 import { Digits } from "@/components/lcd/parts";
 import { setAnalog, setStill, useAnalog, useStill } from "@/lib/use-analog";
+import { toLocalDateString } from "@/lib/billed";
+import { accountDisplayName } from "@/lib/format";
 import { useApp } from "@/lib/store-supabase";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -37,11 +39,14 @@ import { useNotification } from "@/components/ui/notification";
 import { AuthGuard } from "@/components/AuthGuard";
 import { KettleLoader } from "@/components/KettleLoader";
 import { getSupabaseClient } from "@/lib/supabase";
-import { isDesktop, clearAppUsage, getAppVersion } from "@/lib/desktop";
+import { isDesktop, clearAppUsage, getAppVersion, invoke } from "@/lib/desktop";
+import { describeFailedShortcuts } from "@/lib/shortcuts";
 import { announceDesktopUpdate, checkForDesktopUpdate } from "@/lib/updater";
 import { ALARM_SOUNDS, GOOGLE_CALENDAR_ENABLED } from "@/lib/constants";
 import type { Client, Project } from "@/lib/types";
 import { ProjectMark } from "@/components/ProjectMark";
+import { WorkspaceLoading } from "@/components/WorkspaceLoading";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import {
   backLabel,
   filterSettingsIndex,
@@ -104,6 +109,7 @@ function SettingsContent() {
   const [query, setQuery] = useState("");
   const [desktopAvailable, setDesktopAvailable] = useState(false);
   const [desktopKnown, setDesktopKnown] = useState(false);
+  const [failedShortcuts, setFailedShortcuts] = useState<string[]>([]);
 
   const screen: SettingsScreen =
     requested === "pet" && desktopKnown && !desktopAvailable ? "root" : requested;
@@ -137,6 +143,7 @@ function SettingsContent() {
 
   const user = useApp((s) => s.user);
   const setUser = useApp((s) => s.setUser);
+  const saveProfile = useApp((s) => s.saveProfile);
   const preferences = useApp((s) => s.preferences);
   const setPreferences = useApp((s) => s.setPreferences);
   const clients = useApp((s) => s.clients);
@@ -144,13 +151,13 @@ function SettingsContent() {
   const updateClient = useApp((s) => s.updateClient);
   const deleteClient = useApp((s) => s.deleteClient);
   const projects = useApp((s) => s.projects);
+  const initialLoadComplete = useApp((s) => s.initialLoadComplete);
+  const profile = useApp((s) => s.profile);
+  const savedName = accountDisplayName(user?.name, profile?.fullName);
   const deleteProject = useApp((s) => s.deleteProject);
   const archiveProject = useApp((s) => s.archiveProject);
   const restoreProject = useApp((s) => s.restoreProject);
-  const sessions = useApp((s) => s.sessions);
-  const tasks = useApp((s) => s.tasks);
-
-  const [displayName, setDisplayName] = useState(user?.name || "");
+  const [displayName, setDisplayName] = useState(savedName);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -177,12 +184,19 @@ function SettingsContent() {
     void getAppVersion().then((version) => {
       if (version) setAppVersion(version);
     });
+    if (isDesktop()) {
+      void invoke<string[]>("get_failed_shortcuts").then((failed) => {
+        if (failed) setFailedShortcuts(failed);
+      });
+    }
     return () => observer.disconnect();
   }, []);
 
+  const savedNameRef = useRef(savedName);
   useEffect(() => {
-    if (user?.name) setDisplayName(user.name);
-  }, [user]);
+    setDisplayName((current) => (current.trim() === savedNameRef.current ? savedName : current));
+    savedNameRef.current = savedName;
+  }, [savedName]);
 
   const [openAddProject, setOpenAddProject] = useState(false);
   const [openEditProject, setOpenEditProject] = useState(false);
@@ -227,11 +241,26 @@ function SettingsContent() {
     }
     setProfileLoading(true);
     try {
-      const supabase = getSupabaseClient();
-      const { error } = await supabase.auth.updateUser({
-        data: { name: displayName.trim() },
-      });
-      if (error) throw error;
+      // Profile first: Game Mode reads fullName, and a failed profile write
+      // must leave the form dirty so Save stays available.
+      const previousFullName = useApp.getState().profile?.fullName ?? user?.name ?? "";
+      await saveProfile({ fullName: displayName.trim() });
+      try {
+        const supabase = getSupabaseClient();
+        const { error } = await supabase.auth.updateUser({
+          data: { name: displayName.trim() },
+        });
+        if (error) throw error;
+      } catch (authError) {
+        // Keep the profile and the signed-in name together. A saved profile
+        // with a stale account name used to come back after a reload.
+        try {
+          await saveProfile({ fullName: previousFullName });
+        } catch {
+          // The form still compares against the signed-in name, so Save stays.
+        }
+        throw authError;
+      }
 
       setUser({
         name: displayName.trim(),
@@ -333,10 +362,10 @@ function SettingsContent() {
         await updateClient(editingClient.id, {
           name: clientName.trim(),
           hourlyRate: Number(clientHourlyRate),
-          company: clientCompany.trim() || undefined,
-          email: clientEmail.trim() || undefined,
-          phone: clientPhone.trim() || undefined,
-          notes: clientNotes.trim() || undefined,
+          company: clientCompany.trim() || null,
+          email: clientEmail.trim() || null,
+          phone: clientPhone.trim() || null,
+          notes: clientNotes.trim() || null,
         });
         notify({
           title: "Client updated",
@@ -420,21 +449,33 @@ function SettingsContent() {
   };
 
   const handleExportData = () => {
+    if (!useApp.getState().initialLoadComplete) {
+      const failed = !!useApp.getState().initialLoadError;
+      notify({
+        title: failed ? "Workspace didn't load" : "Workspace still loading",
+        description: failed
+          ? "Retry the workspace load, then export again."
+          : "Wait until your tasks and hours finish loading, then export again.",
+        tone: "warning",
+      });
+      return;
+    }
     try {
+      const snapshot = useApp.getState();
       const payload = {
         exportedAt: new Date().toISOString(),
-        user: { name: user?.name, email: user?.email },
-        clients,
-        projects,
-        tasks,
-        sessions,
-        preferences,
+        user: { name: savedName, email: user?.email },
+        clients: snapshot.clients,
+        projects: snapshot.projects,
+        tasks: snapshot.tasks,
+        sessions: snapshot.sessions,
+        preferences: snapshot.preferences,
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `flowmate-backup-${new Date().toISOString().split("T")[0]}.json`;
+      link.download = `flowmate-backup-${toLocalDateString(new Date())}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -471,9 +512,21 @@ function SettingsContent() {
     if (!desktopAvailable || updateChecking) return;
     setUpdateChecking(true);
     try {
-      const update = await checkForDesktopUpdate();
-      if (update) {
-        announceDesktopUpdate(update);
+      const result = await checkForDesktopUpdate();
+      if (result.kind === "available") {
+        announceDesktopUpdate(result.update);
+      } else if (result.kind === "failed") {
+        notify({
+          title: "Could not check for updates",
+          description: result.message,
+          tone: "error",
+        });
+      } else if (result.kind === "unavailable") {
+        notify({
+          title: "Updates aren't available",
+          description: "This build cannot check for desktop updates.",
+          tone: "info",
+        });
       } else {
         notify({
           title: "You're up to date",
@@ -488,7 +541,7 @@ function SettingsContent() {
     }
   };
 
-  const nameDirty = displayName.trim() !== (user?.name || "").trim();
+  const nameDirty = displayName.trim() !== savedName;
   const activeMascot = mascotChoice(preferences?.activeMascot);
   const filtered = filterSettingsIndex(query, { includeDesktop: desktopAvailable });
   const sections = groupSettingsRows(filtered.rows);
@@ -547,7 +600,7 @@ function SettingsContent() {
                   {filtered.account ? (
                     <SettingsGroup>
                       <AccountRow
-                        name={user?.name || ""}
+                        name={savedName}
                         email={user?.email || ""}
                         onClick={() => openScreen("account")}
                       />
@@ -849,6 +902,11 @@ function SettingsContent() {
                         <ActionRow tone="danger" label="Clear local history" onClick={() => setClearAppUsageOpen(true)} />
                       </SettingsGroup>
                     ) : null}
+                    {describeFailedShortcuts(failedShortcuts) ? (
+                      <SettingsGroup footer="Another app already owns that combination, so Kettles cannot use it system-wide.">
+                        <ValueRow label="Unavailable shortcuts" value={failedShortcuts.join(", ")} />
+                      </SettingsGroup>
+                    ) : null}
                     <SettingsGroup
                       footer={
                         desktopAvailable
@@ -879,7 +937,13 @@ function SettingsContent() {
                   />
                 )}
 
-                {screen === "projects" && (
+                {screen === "projects" && !initialLoadComplete && (
+                  <WorkspaceLoading>
+                    <SkeletonRows rows={4} rowClassName="h-12" />
+                  </WorkspaceLoading>
+                )}
+
+                {screen === "projects" && initialLoadComplete && (
                   <div className="flex flex-col">
                     <SettingsGroup
                       inset="icon"
@@ -916,7 +980,13 @@ function SettingsContent() {
                   </div>
                 )}
 
-                {screen === "clients" && (
+                {screen === "clients" && !initialLoadComplete && (
+                  <WorkspaceLoading>
+                    <SkeletonRows rows={4} rowClassName="h-12" />
+                  </WorkspaceLoading>
+                )}
+
+                {screen === "clients" && initialLoadComplete && (
                   <SettingsGroup footer={clients.length === 0 ? "Add a client to set an hourly rate for billing." : undefined}>
                     <ActionRow label="Add client" onClick={handleOpenAddClient} />
                     {clients.map((client) => (

@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import {
   isDesktop,
   listen,
   invoke,
+  exitMiniMode,
+  showFromTray,
   setIdleDetectionEnabled,
   setIdleThresholdSeconds,
   setAppUsageEnabled,
@@ -18,6 +21,11 @@ import { petSignal, onPetPoke, onPetControl, petTracking } from "@/lib/pet";
 import { formatDuration, formatHMS } from "@/lib/format";
 import { getSyncEngine } from "@/lib/sync-engine";
 import { elapsedSecondsFor, idleGapSeconds } from "@/lib/session-timeline";
+import { needsDraftClassify } from "@/lib/store/model";
+import { trayTimerAction, trayTimerState } from "@/lib/tray-timer";
+import { describeFailedShortcuts } from "@/lib/shortcuts";
+import { breakIntervalSeconds, shouldFireBreakReminder } from "@/lib/break-reminder";
+import { projectIdForQuickTask } from "@/lib/projects-list";
 import {
   agentDisplayName,
   closeSegment,
@@ -75,10 +83,17 @@ const PET_STATUS_HEARTBEAT_MS = 5000;
  * Renders nothing visible; purely side-effect driven.
  */
 export function DesktopShell() {
+  const router = useRouter();
   const { notify } = useNotification();
   const activeSessionId = useApp((s) => s.activeSessionId);
-  const sessions = useApp((s) => s.sessions);
-  const tasks = useApp((s) => s.tasks);
+  const activeSession = useApp((s) =>
+    s.activeSessionId ? s.sessions.find((session) => session.id === s.activeSessionId) : undefined
+  );
+  const alarmSession = useApp((s) =>
+    s.completionAlarmSessionId
+      ? s.sessions.find((session) => session.id === s.completionAlarmSessionId)
+      : undefined
+  );
   const agentRuns = useApp((s) => s.agentRuns);
   const pauseSession = useApp((s) => s.pauseSession);
   const resumeSession = useApp((s) => s.resumeSession);
@@ -96,8 +111,6 @@ export function DesktopShell() {
   const completionAlarmSessionId = useApp((s) => s.completionAlarmSessionId);
   const unlistenRefs = useRef<Array<() => void>>([]);
   const prevPhaseRef = useRef<PetPhase>("none");
-
-  const activeSession = sessions.find((s) => s.id === activeSessionId);
 
   // -----------------------------------------------------------------------
   // Global timer completion — single owner of detection, auto-pause, alarm
@@ -120,7 +133,9 @@ export function DesktopShell() {
   useEffect(() => {
     if (!activeSession || activeSession.state !== "running" || activeSession.paused) return;
 
-    const task = activeSession.taskId ? tasks.find((t) => t.id === activeSession.taskId) : undefined;
+    const task = activeSession.taskId
+      ? useApp.getState().tasks.find((t) => t.id === activeSession.taskId)
+      : undefined;
     const estimateMinutes = activeSession.estimateMinutes ?? task?.estimateMinutes;
     if (!estimateMinutes || estimateMinutes <= 0) return;
     // Latch: this target already alarmed (e.g. user chose "Keep going").
@@ -158,12 +173,27 @@ export function DesktopShell() {
 
       // Global auto-pause: freezes durationSeconds at the estimate.
       await pauseSession();
+      const live = useApp.getState().sessions.find((session) => session.id === activeSession.id)
+        ?? useApp.getState().sessions.find((session) => session.id === useApp.getState().activeSessionId);
+      // A refused pause rolls the timer back to running. Leaving the alarm
+      // latched would ring forever and never fire the completion again.
+      if (!live || live.state === "running") {
+        useApp.setState({
+          sessions: useApp.getState().sessions.map((session) =>
+            session.id === activeSession.id || session.id === live?.id
+              ? { ...session, completionAckMinutes: activeSession.completionAckMinutes }
+              : session
+          ),
+        });
+        useApp.getState().dismissCompletionAlarm();
+        fired = false;
+      }
     };
 
     checkCompletion();
     const intervalId = window.setInterval(checkCompletion, 1000);
     return () => window.clearInterval(intervalId);
-  }, [activeSession, tasks, pauseSession]);
+  }, [activeSession, pauseSession]);
 
   // Looping alarm audio — rings until the alarm is dismissed from any surface.
   useEffect(() => {
@@ -183,7 +213,7 @@ export function DesktopShell() {
       alarmEngagedRef.current = false;
       return;
     }
-    const s = sessions.find((x) => x.id === completionAlarmSessionId);
+    const s = alarmSession;
     const isActive = !!s && activeSessionId === completionAlarmSessionId;
 
     if (isActive && s!.state === "paused") {
@@ -195,7 +225,7 @@ export function DesktopShell() {
     }
     alarmEngagedRef.current = false;
     useApp.getState().dismissCompletionAlarm();
-  }, [completionAlarmSessionId, sessions, activeSessionId]);
+  }, [completionAlarmSessionId, alarmSession, activeSessionId]);
 
   // -----------------------------------------------------------------------
   // Global shortcut handler (from Rust backend)
@@ -203,14 +233,28 @@ export function DesktopShell() {
   const handleShortcut = useCallback(
     async (action: string) => {
       switch (action) {
-        case "toggle_timer":
-          if (!activeSession) return;
-          if (activeSession.paused || activeSession.state === "paused") {
+        case "toggle_timer": {
+          const state = useApp.getState();
+          const live = state.activeSessionId
+            ? state.sessions.find((session) => session.id === state.activeSessionId)
+            : undefined;
+          const timerAction = trayTimerAction(trayTimerState(live));
+          if (timerAction === "open") {
+            // Tray labels this Start Timer when idle, and Review Timer while a
+            // finish is waiting. Resume would no-op on a finishing session.
+            await exitMiniMode();
+            await showFromTray();
+            router.push("/timer");
+            return;
+          }
+          if (timerAction === "resume") {
+            if (live?.pendingIdleRecovery?.status === "pending") return;
             await resumeSession();
           } else {
             await pauseSession();
           }
           break;
+        }
 
         // No "toggle_mini_mode" case: Rust calls the command directly on
         // Alt+Shift+T and never emits that action.
@@ -221,7 +265,7 @@ export function DesktopShell() {
           break;
       }
     },
-    [activeSession, pauseSession, resumeSession]
+    [pauseSession, resumeSession, router]
   );
 
   // -----------------------------------------------------------------------
@@ -229,17 +273,21 @@ export function DesktopShell() {
   // -----------------------------------------------------------------------
   const handleIdle = useCallback(
     async (idleSeconds: number) => {
-      if (!autoPauseOnIdleEnabled) return;
-      if (!activeSession) return;
-      if (activeSession.state !== "running") return;
+      const state = useApp.getState();
+      if (state.preferences?.autoPauseOnIdleEnabled === false) return;
+      const live = state.activeSessionId
+        ? state.sessions.find((session) => session.id === state.activeSessionId)
+        : undefined;
+      if (!live) return;
+      if (live.state !== "running") return;
 
       // Pause at the moment input stopped, not at detection, and leave the gap
       // open. The old behavior froze the timer at `now` and told the user after
       // the fact — which silently billed the idle stretch as work and gave them
       // nothing to correct.
-      await useApp.getState().pauseSessionForIdle(idleSeconds);
+      await state.pauseSessionForIdle(idleSeconds);
     },
-    [activeSession, autoPauseOnIdleEnabled]
+    []
   );
 
   /**
@@ -557,7 +605,18 @@ export function DesktopShell() {
       /** Apply an idle answer and say what it did. */
       const confirmIdle = async (action: IdleRecoveryAction) => {
         const summary = await useApp.getState().resolveIdleRecovery(action);
-        if (!summary) return; // already resolved — stay quiet rather than lie
+        if (!summary) {
+          // A refused write puts the prompt back. Stay quiet only when the gap
+          // was already answered.
+          if (useApp.getState().pendingIdleRecoverySessionId) {
+            void petSignal({
+              quote: "That idle gap wasn't saved.",
+              quoteKind: "chat",
+              state: "failed",
+            });
+          }
+          return;
+        }
         void petSignal({ quote: summary, quoteKind: "chat", state: "review" });
       };
 
@@ -577,15 +636,65 @@ export function DesktopShell() {
           case "extend":
             await useApp.getState().extendSession(payload.minutes ?? 5);
             break;
-          case "complete":
+          case "complete": {
+            const live = useApp.getState();
+            const current = live.sessions.find((session) => session.id === live.activeSessionId);
+            if (!current) break;
             await finishSession();
+            const after = useApp.getState().sessions.find(
+              (session) => session.id === current.id || session.id === live.activeSessionId
+            );
+            // A refused finish puts the timer back. Stay quiet about a review
+            // that never opened.
+            if (after?.state !== "finishing") {
+              void petSignal({
+                quote: "Those hours weren't finished.",
+                quoteKind: "chat",
+                state: "failed",
+              });
+            }
             break;
-          case "confirm":
-            await confirmSession();
+          }
+          case "confirm": {
+            // Confirm refuses an unclassified draft. Open the timer so the
+            // hours can be given a task instead of leaving Save as a no-op.
+            const live = useApp.getState();
+            const current = live.sessions.find((session) => session.id === live.activeSessionId);
+            if (current && needsDraftClassify(current)) {
+              await invoke("exit_mini_mode");
+              router.push("/timer");
+              break;
+            }
+            const banked = await confirmSession();
+            if (!banked) {
+              void petSignal({
+                quote: "Those hours weren't logged.",
+                quoteKind: "chat",
+                state: "failed",
+              });
+            }
             break;
-          case "discard":
+          }
+          case "discard": {
+            const live = useApp.getState();
+            const currentId = live.activeSessionId;
             await discardSession();
+            const after = useApp.getState();
+            // A refused discard puts the timer back. Stay quiet only when
+            // there was nothing to throw away.
+            if (
+              currentId &&
+              (after.activeSessionId === currentId ||
+                after.sessions.some((session) => session.id === currentId))
+            ) {
+              void petSignal({
+                quote: "Those hours weren't discarded.",
+                quoteKind: "chat",
+                state: "failed",
+              });
+            }
             break;
+          }
           case "openApp":
             await invoke("exit_mini_mode");
             break;
@@ -594,11 +703,24 @@ export function DesktopShell() {
             // re-register every listener each time the session ticks.
             const live = useApp.getState();
             const current = live.sessions.find((s) => s.id === live.activeSessionId);
-            const logged = current ? sessionElapsed(current) : 0;
+            if (!current) break;
+            const logged = sessionElapsed(current);
             await finishSession();
+            const after = useApp.getState();
+            const finished = after.sessions.find((session) => session.id === after.activeSessionId);
+            // A refused finish puts the timer back. Saying the hours are ready
+            // to review would send the user to a clock that is still running.
+            if (finished?.state !== "finishing") {
+              void petSignal({
+                quote: "Those hours weren't finished.",
+                quoteKind: "chat",
+                state: "failed",
+              });
+              break;
+            }
             resolveOutcome(payload.interventionKey, "acted");
             void petSignal({
-              quote: `Finished. ${formatDuration(logged)} logged.`,
+              quote: `Ready to review. ${formatDuration(logged)} on the clock.`,
               quoteKind: "chat",
               state: "review",
             });
@@ -619,7 +741,16 @@ export function DesktopShell() {
             }
 
             const next = Math.round(estimateMinutes);
-            await state.updateTask(taskId, { estimateMinutes: next });
+            try {
+              await state.updateTask(taskId, { estimateMinutes: next });
+            } catch {
+              void petSignal({
+                quote: "The estimate wasn't saved.",
+                quoteKind: "chat",
+                state: "failed",
+              });
+              break;
+            }
             resolveOutcome(payload.interventionKey, "acted");
             void petSignal({
               quote: `Estimate is now ${next}m.`,
@@ -662,10 +793,17 @@ export function DesktopShell() {
                   s.isDraft &&
                   (!runId || s.agentSegments?.some((g) => g.runId === runId))
               );
-            if (draft) {
-              state.reviewDraftSession(draft.id);
+            if (!draft) break;
+            if (await state.reviewDraftSession(draft.id)) {
               await invoke("exit_mini_mode");
+              router.push("/timer");
+              break;
             }
+            void petSignal({
+              quote: useApp.getState().error || "Those hours couldn't be opened.",
+              quoteKind: "chat",
+              state: "failed",
+            });
             break;
           }
           case "agentRunDismiss":
@@ -707,20 +845,40 @@ export function DesktopShell() {
         
         const currentActive = useApp.getState().activeSessionId;
         if (currentActive) {
-          useApp.getState().addSessionNote(text);
+          const saved = await useApp.getState().addSessionNote(text);
+          if (!saved) {
+            petSignal({
+              event: "hover" as any,
+              quote: "That note wasn't saved.",
+              quoteKind: "chat",
+              state: "failed",
+            });
+            return;
+          }
           petSignal({
             event: "hover" as any,
             quote: "Note saved to this session.",
             notify: { title: "Note Captured", body: `"${text}" added to focus session.` }
           });
         } else {
-          const activeProj = useApp.getState().projects[0]?.id || "unassigned";
-          await useApp.getState().addTask({
-            title: text,
-            projectId: activeProj,
-            urgency: "normal",
-            status: "todo"
-          });
+          const state = useApp.getState();
+          const activeProj = projectIdForQuickTask(state.projects, state.selectedProjectId);
+          try {
+            await state.addTask({
+              title: text,
+              projectId: activeProj,
+              urgency: "normal",
+              status: "todo"
+            });
+          } catch {
+            petSignal({
+              event: "hover" as any,
+              quote: "That task wasn't saved.",
+              quoteKind: "chat",
+              state: "failed",
+            });
+            return;
+          }
           petSignal({
             event: "hover" as any,
             quote: "Saved as a new task.",
@@ -748,6 +906,7 @@ export function DesktopShell() {
     finishSession,
     confirmSession,
     discardSession,
+    router,
   ]);
 
   // -----------------------------------------------------------------------
@@ -801,17 +960,12 @@ export function DesktopShell() {
     if (!isDesktop()) return;
 
     const push = () => {
-      const state =
-        activeSession?.state === "running"
-          ? "running"
-          : activeSession && (activeSession.paused || activeSession.state === "paused")
-            ? "paused"
-            : "idle";
+      const state = trayTimerState(activeSession);
 
       const task =
         state === "idle"
           ? undefined
-          : tasks.find((t) => t.id === activeSession?.taskId)?.title ?? "Focus session";
+          : useApp.getState().tasks.find((t) => t.id === activeSession?.taskId)?.title ?? "Focus session";
       const elapsed =
         state === "idle" || !activeSession ? undefined : formatHMS(sessionElapsed(activeSession));
 
@@ -828,7 +982,7 @@ export function DesktopShell() {
     if (!activeSession || activeSession.state === "confirmed") return;
     const id = window.setInterval(push, 1000);
     return () => window.clearInterval(id);
-  }, [activeSession, tasks]);
+  }, [activeSession]);
 
   // Personal app-usage capture: only accrue while a timer is actually running.
   useEffect(() => {
@@ -847,7 +1001,7 @@ export function DesktopShell() {
     const prev = prevPhaseRef.current;
     if (next === prev) return;
 
-    const taskTitle = tasks.find((t) => t.id === activeSession?.taskId)?.title;
+    const taskTitle = useApp.getState().tasks.find((t) => t.id === activeSession?.taskId)?.title;
 
     if (prev === "none" && next === "running") {
       petSignal({ event: "timerStart", phase: "running", source: taskTitle || "Focus session", detail: "00:00:00" });
@@ -867,7 +1021,7 @@ export function DesktopShell() {
     // finishing → none: silent — timerFinish already signalled
 
     prevPhaseRef.current = next;
-  }, [activeSession, tasks, completionAlarmSessionId]);
+  }, [activeSession, completionAlarmSessionId]);
 
   // -----------------------------------------------------------------------
   // Proactive ledger warnings.
@@ -976,11 +1130,8 @@ export function DesktopShell() {
       // 1. Break Reminders Trigger Check
       if (prefs?.petBreakRemindersEnabled && isRunning && activeSession) {
         const elapsed = sessionElapsed(activeSession);
-        // Guard against a 0/NaN preference silently killing reminders, and use
-        // a 2s fire window so a skipped tick can't miss the exact second.
-        const intervalMin = Number(prefs.petBreakIntervalMinutes);
-        const breakIntervalSec = (Number.isFinite(intervalMin) && intervalMin >= 1 ? intervalMin : 45) * 60;
-        if (elapsed > 0 && elapsed % breakIntervalSec < 2 && now - lastBreakTriggerTimeRef.current > 60000) {
+        const breakIntervalSec = breakIntervalSeconds(prefs.petBreakIntervalMinutes);
+        if (shouldFireBreakReminder(elapsed, breakIntervalSec, now, lastBreakTriggerTimeRef.current)) {
           lastBreakTriggerTimeRef.current = now;
           customMessageRef.current = "Break time. Back in 5m.";
           messageTimeRef.current = now;
@@ -1062,7 +1213,7 @@ export function DesktopShell() {
               : "ok";
 
       if (!activeSession) {
-        const doingCount = tasks.filter((task) => task.status === "doing").length;
+        const doingCount = useApp.getState().tasks.filter((task) => task.status === "doing").length;
         // M2: with no session, surface agent presence on the clock card.
         sendPetStatus({
           phase: agentActive ? "running" : "idle",
@@ -1084,7 +1235,7 @@ export function DesktopShell() {
         return;
       }
 
-      const task = tasks.find((t) => t.id === activeSession.taskId);
+      const task = useApp.getState().tasks.find((t) => t.id === activeSession.taskId);
       const alarmRinging = completionAlarmSessionId === activeSession.id;
       const isComplete = activeSession.state === "finishing" || alarmRinging;
       const isPaused = activeSession.paused || activeSession.state === "paused";
@@ -1124,7 +1275,35 @@ export function DesktopShell() {
     syncPetStatus();
     const intervalId = window.setInterval(syncPetStatus, 1000);
     return () => window.clearInterval(intervalId);
-  }, [activeSession, tasks, completionAlarmSessionId, agentRuns]);
+  }, [activeSession, completionAlarmSessionId, agentRuns]);
+
+  // A global shortcut the OS refused used to fail only in the desktop log.
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    const announced = new Set<string>();
+    const show = (failed: string[] | null) => {
+      const names = (failed ?? []).filter((name) => name && !announced.has(name));
+      const description = describeFailedShortcuts(names);
+      if (cancelled || !description) return;
+      for (const name of names) announced.add(name);
+      notify({
+        title: "A system shortcut could not be registered",
+        description,
+        tone: "warning",
+      });
+    };
+    void invoke<string[]>("get_failed_shortcuts").then(show);
+    void listen<string[]>("shortcut-registration-failed", show).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [notify]);
 
   // Pending break-end/snooze nudges survive session re-renders; clear on unmount.
   useEffect(() => () => {

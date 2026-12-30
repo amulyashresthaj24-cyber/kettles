@@ -96,7 +96,11 @@ export const createCalendarSlice = (set: SetState, get: GetState): CalendarSlice
           googleCalendarError: "reconnect_required",
         });
       } else {
+        // Keep the last successful window off the grid. A failed refresh used
+        // to leave yesterday's events on screen with no error banner.
         set({
+          googleEvents: [],
+          googleEventsRange: undefined,
           googleEventsLoading: false,
           googleCalendarError: "failed",
         });
@@ -131,6 +135,7 @@ export const createCalendarSlice = (set: SetState, get: GetState): CalendarSlice
         googleEvents: [],
         googleEventsRange: undefined,
       });
+      return connection.connected === true;
     } catch (error) {
       console.error("Failed to complete Google Calendar connect:", error);
       if (error instanceof GoogleCalendarReconnectError) {
@@ -138,6 +143,7 @@ export const createCalendarSlice = (set: SetState, get: GetState): CalendarSlice
       } else {
         set({ googleCalendarError: "failed" });
       }
+      return false;
     }
   },
 

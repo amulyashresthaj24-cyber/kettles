@@ -66,6 +66,14 @@ export function goToHref(key: string): string | undefined {
   return Object.keys(GO_TO_KEYS).find((href) => GO_TO_KEYS[href] === pressed);
 }
 
+/** Copy for a desktop global shortcut the OS refused to register. */
+export function describeFailedShortcuts(failed: string[]): string | null {
+  const names = failed.map((name) => name.trim()).filter(Boolean);
+  if (names.length === 0) return null;
+  if (names.length === 1) return `${names[0]} is already used by another app.`;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are already used by another app.`;
+}
+
 export const SHORTCUTS: ShortcutDef[] = [
   // Registered in src-tauri/src/lib.rs. Registration is best-effort: another
   // app may already own the combination.

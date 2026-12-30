@@ -117,36 +117,40 @@ export interface State {
   finishSession: () => Promise<void>;
   resumeFromFinishing: () => Promise<void>;
   confirmSession: (adjustedSeconds?: number) => Promise<Session | null>;
-  saveSessionAsDraft: () => Promise<void>;
-  reviewDraftSession: (id: string) => void;
+  saveSessionAsDraft: () => Promise<boolean>;
+  reviewDraftSession: (id: string) => Promise<boolean>;
   discardSession: () => Promise<void>;
   /** Delete a banked draft without making it the active session. */
   deleteDraftSession: (id: string) => Promise<void>;
   /** Drop banked drafts older than seven days. */
   pruneExpiredDrafts: () => Promise<void>;
-  classifyDraftSession: (taskId: string, projectId: string, billable: boolean) => void;
-  addSessionNote: (text: string) => void;
-  updateSessionNote: (noteId: string, text: string) => void;
-  deleteSessionNote: (noteId: string) => void;
+  classifyDraftSession: (taskId: string, projectId: string, billable: boolean) => Promise<boolean>;
+  addSessionNote: (text: string) => Promise<boolean>;
+  updateSessionNote: (noteId: string, text: string) => Promise<boolean>;
+  deleteSessionNote: (noteId: string) => Promise<boolean>;
   stopSession: () => Promise<Session | null>;
   adjustSessionDuration: (id: string, seconds: number) => Promise<void>;
   /** Create a confirmed past time entry without running the timer. */
   addManualSession: (input: {
     taskId?: string;
     taskTitle?: string;
-    projectId: string;
+    /** Empty when the hours have no project. */
+    projectId?: string | null;
     startedAt: number;
     endedAt: number;
     billable?: boolean;
     description?: string;
   }) => Promise<Session | null>;
   /** Edit an existing confirmed time log. */
+  /** Close confirmed sessions that no longer have a project to bill against. */
+  markSessionsBilledThrough: (sessionIds: string[], billedThrough: string) => Promise<void>;
   updateManualSession: (
     id: string,
     input: {
       taskId?: string;
       taskTitle?: string;
-      projectId: string;
+      /** Empty when the hours have no project. */
+      projectId?: string | null;
       startedAt: number;
       endedAt: number;
       billable?: boolean;
@@ -209,7 +213,7 @@ export interface State {
   loadGoogleEvents: (startMs: number, endMs: number) => Promise<void>;
   /** Returns the OAuth URL; the caller performs the redirect. */
   connectGoogleCalendar: () => Promise<string>;
-  completeGoogleCalendarConnect: (code: string, state: string) => Promise<void>;
+  completeGoogleCalendarConnect: (code: string, state: string) => Promise<boolean>;
   setGoogleCalendars: (ids: string[]) => Promise<void>;
   disconnectGoogleCalendar: () => Promise<void>;
 
@@ -229,6 +233,7 @@ export interface State {
   updateCharacterCustomization: (patch: CharacterProfileUpdatePatch) => Promise<CharacterProfile | null>;
   awardTaskCompletion: (task: Task) => Promise<AwardOutcome | null>;
   awardSessionConfirmation: (session: Session, isManual?: boolean) => Promise<AwardOutcome | null>;
+  retryCharacterAward: (idempotencyKey: string) => Promise<boolean>;
   purchaseCatalogItem: (itemId: string, autoEquip?: boolean) => Promise<boolean>;
   addCustomReward: (input: CustomRewardCreateInput) => Promise<CustomReward | null>;
   updateCustomReward: (id: string, patch: CustomRewardUpdatePatch) => Promise<CustomReward | null>;
@@ -251,6 +256,8 @@ export type PersistedState = Pick<
   | "character"
   | "customRewards"
   | "characterAwardedKeys"
+  | "characterLedger"
+  | "completionAlarmSessionId"
 >;
 
 export type RemapSlice = Pick<
@@ -264,6 +271,8 @@ export type RemapSlice = Pick<
   | "completionAlarmSessionId"
   | "selectedProjectId"
   | "selectedTaskId"
+  | "characterAwardedKeys"
+  | "characterLedger"
 >;
 
 /** `set` as the slices receive it. */

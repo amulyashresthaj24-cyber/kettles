@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CalendarBlank } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
+import { useApp } from "@/lib/store-supabase";
 
 interface BilledThroughSectionProps {
   project: Project;
@@ -54,6 +55,8 @@ export function BilledThroughSection({
       setDraft(next ?? "");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save billed-through date");
+      const current = useApp.getState().projects.find((row) => row.id === project.id);
+      setDraft(parseBilledThrough(current?.billedThrough) ?? "");
     } finally {
       setSaving(false);
     }

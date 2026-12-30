@@ -2,11 +2,25 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { getSupabaseClient } from '../_shared/supabase.ts';
 import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
 import {
+  formatEntityResponse,
   publicErrorMessage,
+  isMissingRow,
   readJsonBody,
   validateRequired,
   validateUUID,
 } from '../_shared/validators.ts';
+import { fetchAllPages } from '../_shared/paging.ts';
+import {
+  advanceStreak,
+  calculateSessionReward,
+  calculateTaskReward,
+  awardSessionActiveAt,
+  awardTaskCompletedAt,
+  isAwardableConfirmedSession,
+  isAwardActiveDate,
+  levelBonusForAward,
+  momentumAttributeForAward,
+} from '../_shared/character-rewards.ts';
 import {
   MAX_SINGLE_AWARD_GOLD,
   MAX_SINGLE_AWARD_XP,
@@ -164,7 +178,7 @@ serve(withCors(async (req) => {
 
       const profileRow = await ensureProfileRow(supabase, user.id, displayName);
 
-      const [{ data: ledgerRows, error: ledgerErr }, { data: rewardRows, error: rewardsErr }] =
+      const [{ data: ledgerRows, error: ledgerErr }, { data: rewardRows, error: rewardsErr }, keyRows] =
         await Promise.all([
           supabase
             .from('character_ledger')
@@ -178,6 +192,15 @@ serve(withCors(async (req) => {
             .eq('user_id', user.id)
             .eq('archived', false)
             .order('created_at', { ascending: false }),
+          fetchAllPages((from, to) =>
+            supabase
+              .from('character_ledger')
+              .select('idempotency_key')
+              .eq('user_id', user.id)
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: true })
+              .range(from, to)
+          ),
         ]);
 
       if (ledgerErr) throw ledgerErr;
@@ -188,7 +211,9 @@ serve(withCors(async (req) => {
         profile: mapProfileRow(profileRow),
         ledger,
         customRewards: (rewardRows || []).map(mapCustomRewardRow),
-        awardedKeys: ledger.map((e: { idempotencyKey: string }) => e.idempotencyKey),
+        awardedKeys: keyRows
+          .map((row: { idempotency_key?: string }) => row.idempotency_key)
+          .filter((key: string | undefined): key is string => !!key),
       });
     }
 
@@ -319,64 +344,168 @@ serve(withCors(async (req) => {
       if (typeof body.eventType !== 'string' || !VALID_AWARD_EVENT_TYPES.has(body.eventType)) {
         return jsonResponse({ error: 'Invalid eventType' }, 400);
       }
-
-      const xpDelta = Math.floor(Number(body.xpDelta ?? 0));
-      const goldDelta = Math.floor(Number(body.goldDelta ?? 0));
-      const levelBonusGold = Math.floor(Number(body.levelBonusGold ?? 0));
-
-      if (!Number.isFinite(xpDelta) || xpDelta < 0 || xpDelta > MAX_SINGLE_AWARD_XP) {
-        return jsonResponse({ error: 'Invalid xpDelta' }, 400);
+      if (body.eventType === 'milestone_claim') {
+        return jsonResponse({ error: 'Milestone claims are not available' }, 400);
       }
-      if (!Number.isFinite(goldDelta) || goldDelta < 0 || goldDelta > MAX_SINGLE_AWARD_GOLD) {
-        return jsonResponse({ error: 'Invalid goldDelta' }, 400);
-      }
-      if (
-        !Number.isFinite(levelBonusGold) ||
-        levelBonusGold < 0 ||
-        levelBonusGold > MAX_SINGLE_LEVEL_BONUS_GOLD
-      ) {
-        return jsonResponse({ error: 'Invalid levelBonusGold' }, 400);
+      if (typeof body.sourceId !== 'string' || !validateUUID(body.sourceId)) {
+        return jsonResponse({ error: 'Invalid sourceId' }, 400);
       }
 
-      let itemId: string | null = null;
-      if (body.itemId !== undefined && body.itemId !== null && body.itemId !== '') {
-        if (typeof body.itemId !== 'string') {
-          return jsonResponse({ error: 'Invalid itemId' }, 400);
-        }
-        const entry = SERVER_CATALOG_BY_ID.get(body.itemId);
-        if (!entry || (entry.acquisition !== 'drop' && entry.acquisition !== 'milestone')) {
-          return jsonResponse({ error: 'Invalid itemId for award' }, 400);
-        }
-        itemId = entry.id;
+      const expectedKey =
+        body.eventType === 'task_complete' ? `task:${body.sourceId}` : `session:${body.sourceId}`;
+      if (body.idempotencyKey !== expectedKey) {
+        return jsonResponse({ error: 'Invalid idempotencyKey' }, 400);
       }
 
       const activeDate =
         typeof body.activeDate === 'string' && DATE_KEY_RE.test(body.activeDate)
           ? body.activeDate
           : new Date().toISOString().slice(0, 10);
+      const profileRow = await ensureProfileRow(supabase, user.id);
+      const profile = mapProfileRow(profileRow);
+      const streak = advanceStreak(
+        {
+          streakDays: profile.streakDays,
+          longestStreakDays: profile.longestStreakDays,
+          lastActiveDate: profile.lastActiveDate,
+          streakGraceTokens: profile.streakGraceTokens,
+        },
+        activeDate
+      );
+      // Match the client: reward math uses the streak already on the profile.
+      // The advanced streak is what gets stored after this award.
+      const momentumAttribute = momentumAttributeForAward({
+        streakDays: profile.streakDays,
+        archetype: profile.archetype,
+        equipped: profile.equipped,
+      });
+
+      // Daily caps count awards on `activeDate`. A retry can arrive after the
+      // usual three-day window, so the read has to reach that day as well.
+      const activeDayStart = Date.parse(`${activeDate}T00:00:00.000Z`);
+      const ledgerSince = new Date(
+        Math.min(Date.now() - 3 * 24 * 60 * 60 * 1000, activeDayStart - 24 * 60 * 60 * 1000)
+      ).toISOString();
+      const ledgerRows = await fetchAllPages((from, to) =>
+        supabase
+          .from('character_ledger')
+          .select('event_type, metadata, created_at')
+          .eq('user_id', user.id)
+          .gte('created_at', ledgerSince)
+          .order('created_at', { ascending: false })
+          .range(from, to)
+      );
+
+      let computed: { xpDelta: number; goldDelta: number; droppedItemId: string | null; blocksAwarded: number };
+      if (body.eventType === 'task_complete') {
+        const { data: taskRow, error: taskErr } = await supabase
+          .from('tasks')
+          .select('*')
+          .eq('id', body.sourceId)
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (taskErr) throw taskErr;
+        if (!taskRow) return jsonResponse({ error: 'Task not found' }, 404);
+        const taskData = taskRow.data && typeof taskRow.data === 'object' ? taskRow.data : {};
+        if (taskData.status !== 'done') {
+          return jsonResponse({ error: 'Task is not complete' }, 400);
+        }
+        if (!isAwardActiveDate(activeDate, awardTaskCompletedAt(taskRow))) {
+          return jsonResponse({ error: 'Invalid activeDate' }, 400);
+        }
+        const tasksRewardedToday = ledgerRows.filter((entry: { event_type?: string; metadata?: { activeDate?: string }; created_at?: string }) => {
+          if (entry.event_type !== 'task_complete') return false;
+          const entryDate =
+            typeof entry.metadata?.activeDate === 'string'
+              ? entry.metadata.activeDate
+              : String(entry.created_at ?? '').slice(0, 10);
+          return entryDate === activeDate;
+        }).length;
+        computed = calculateTaskReward({
+          taskId: body.sourceId,
+          urgency: typeof taskData.urgency === 'string' ? taskData.urgency : 'normal',
+          estimateMinutes: Number(taskData.estimateMinutes) || 0,
+          streakDays: profile.streakDays,
+          tasksRewardedToday,
+          ownedItemIds: profile.ownedItemIds,
+          momentumAttribute,
+        });
+      } else {
+        const { data: sessionRow, error: sessionErr } = await supabase
+          .from('sessions')
+          .select('*')
+          .eq('id', body.sourceId)
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (sessionErr) throw sessionErr;
+        if (!sessionRow) return jsonResponse({ error: 'Session not found' }, 404);
+        const sessionData = sessionRow.data && typeof sessionRow.data === 'object' ? sessionRow.data : {};
+        if (!isAwardActiveDate(activeDate, awardSessionActiveAt(sessionRow))) {
+          return jsonResponse({ error: 'Invalid activeDate' }, 400);
+        }
+        if (!isAwardableConfirmedSession(sessionRow)) {
+          return jsonResponse({ error: 'Session is not confirmed' }, 400);
+        }
+        const isManual = body.eventType === 'manual_session' || sessionData.source === 'manual';
+        if (body.eventType === 'session_confirm' && sessionData.source === 'manual') {
+          return jsonResponse({ error: 'Invalid eventType for this session' }, 400);
+        }
+        let focusBlocksRewardedToday = 0;
+        for (const entry of ledgerRows as Array<{ event_type?: string; metadata?: { activeDate?: string; blocksAwarded?: number }; created_at?: string }>) {
+          if (entry.event_type !== 'session_confirm' && entry.event_type !== 'manual_session') continue;
+          const entryDate =
+            typeof entry.metadata?.activeDate === 'string'
+              ? entry.metadata.activeDate
+              : String(entry.created_at ?? '').slice(0, 10);
+          if (entryDate !== activeDate) continue;
+          const blocks = Number(entry.metadata?.blocksAwarded ?? 0);
+          if (Number.isFinite(blocks) && blocks > 0) focusBlocksRewardedToday += blocks;
+        }
+        const repairedDuration = Number(formatEntityResponse(sessionRow)?.durationSeconds);
+        computed = calculateSessionReward({
+          sessionId: body.sourceId,
+          durationSeconds: Number.isFinite(repairedDuration) ? repairedDuration : 0,
+          estimateMinutes: Number(sessionData.estimateMinutes) || 0,
+          isManual,
+          streakDays: profile.streakDays,
+          focusBlocksRewardedToday,
+          ownedItemIds: profile.ownedItemIds,
+          momentumAttribute,
+        });
+      }
+
+      const xpDelta = computed.xpDelta;
+      const goldDelta = computed.goldDelta;
+      const levelBonusGold = levelBonusForAward(profile.totalXp, xpDelta);
+      const itemId = computed.droppedItemId;
+      if (xpDelta > MAX_SINGLE_AWARD_XP || goldDelta > MAX_SINGLE_AWARD_GOLD || levelBonusGold > MAX_SINGLE_LEVEL_BONUS_GOLD) {
+        return jsonResponse({ error: 'Award exceeds the allowed amount' }, 400);
+      }
+      if (itemId) {
+        const entry = SERVER_CATALOG_BY_ID.get(itemId);
+        if (!entry || entry.acquisition !== 'drop') {
+          return jsonResponse({ error: 'Invalid itemId for award' }, 400);
+        }
+      }
+
+      const metadata =
+        body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata)
+          ? { ...body.metadata, activeDate, blocksAwarded: computed.blocksAwarded }
+          : { activeDate, blocksAwarded: computed.blocksAwarded };
 
       const { data: rpcResult, error: rpcErr } = await supabase.rpc('award_character_reward', {
         p_idempotency_key: body.idempotencyKey,
         p_event_type: body.eventType,
-        p_source_id: typeof body.sourceId === 'string' ? body.sourceId.slice(0, 128) : null,
+        p_source_id: body.sourceId,
         p_xp_delta: xpDelta,
         p_gold_delta: goldDelta,
         p_level_bonus_gold: levelBonusGold,
         p_item_id: itemId,
         p_active_date: activeDate,
-        p_streak_days: Number.isFinite(Number(body.streakDays))
-          ? Math.max(0, Math.floor(Number(body.streakDays)))
-          : null,
-        p_longest_streak_days: Number.isFinite(Number(body.longestStreakDays))
-          ? Math.max(0, Math.floor(Number(body.longestStreakDays)))
-          : null,
-        p_streak_grace_tokens: Number.isFinite(Number(body.streakGraceTokens))
-          ? Math.min(2, Math.max(0, Math.floor(Number(body.streakGraceTokens))))
-          : 0,
-        p_metadata:
-          body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata)
-            ? body.metadata
-            : {},
+        p_streak_days: streak.streakDays,
+        p_longest_streak_days: streak.longestStreakDays,
+        p_streak_grace_tokens: streak.streakGraceTokens,
+        p_metadata: metadata,
       });
 
       if (rpcErr) throw rpcErr;
@@ -530,7 +659,10 @@ serve(withCors(async (req) => {
         .select('*')
         .single();
 
-      if (error) throw error;
+      if (error) {
+        if (isMissingRow(error)) return jsonResponse({ error: 'Reward not found' }, 404);
+        throw error;
+      }
       return jsonResponse({ reward: mapCustomRewardRow(data) });
     }
 

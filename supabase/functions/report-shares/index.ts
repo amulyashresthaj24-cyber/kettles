@@ -8,7 +8,12 @@ import {
   budgetDollars as resolveBudgetDollars,
   canonicalLogoPath,
   PROJECT_LOGO_BUCKET,
+  formatEntityResponse,
+  publicErrorMessage,
 } from '../_shared/validators.ts';
+import { currentPeriodKey } from '../_shared/current-period-key.ts';
+import { SESSION_ENDED_AT_MISSING, missingEndInWindow, sessionEndedInWindowOr } from '../_shared/session-end-window.ts';
+import { fetchAllPages } from '../_shared/paging.ts';
 
 // ─── Constants (keep in sync with src/lib/report/share-types.ts) ─────────────
 
@@ -325,22 +330,28 @@ function firstDefined(...values: any[]) {
   return values.find((v) => v !== undefined && v !== null);
 }
 
-function isConfirmedSession(row: any): boolean {
-  if (!row.ended_at) return false;
-  const d = getData(row);
-  const state = d.state;
-  // Exclude in-progress / draft / discarded. Everything else with ended_at is reportable
-  // (matches owner report: state defaults to "confirmed" when ended).
-  if (
-    state === 'draft' ||
-    state === 'discarded' ||
-    state === 'running' ||
-    state === 'paused' ||
-    state === 'finishing'
-  ) {
-    return false;
+function endedAtIso(row: any): string | null {
+  const repaired = formatEntityResponse(row)?.endedAt;
+  if (typeof repaired === 'number' && Number.isFinite(repaired)) {
+    return new Date(repaired).toISOString();
   }
-  return true;
+  if (row?.ended_at) return row.ended_at;
+  const ended = getData(row).endedAt;
+  if (typeof ended === 'number' && Number.isFinite(ended)) return new Date(ended).toISOString();
+  if (typeof ended === 'string' && ended) {
+    const ms = Date.parse(ended);
+    if (!Number.isNaN(ms)) return new Date(ms).toISOString();
+  }
+  return null;
+}
+
+function isConfirmedSession(row: any): boolean {
+  if (!endedAtIso(row)) return false;
+  const d = getData(row);
+  // Same rule as the owner report: missing state counts as confirmed, anything
+  // else (including "") stays out.
+  if (d.isDraft === true) return false;
+  return (d.state ?? 'confirmed') === 'confirmed';
 }
 
 function billableLabel(billable: string) {
@@ -470,42 +481,97 @@ async function assertFilterOwnership(supabase: any, userId: string, filters: any
   return null;
 }
 
+async function fetchSessionPages(
+  build: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: unknown }>,
+  keep?: (row: any) => boolean
+) {
+  const rows: any[] = [];
+  let from = 0;
+  let scanned = 0;
+  // Missing-end reads also see open timers and drafts. Count only rows that
+  // can appear on the share, and keep scanning past those other rows.
+  const scanCap = keep ? 50_000 : MAX_SESSIONS;
+  while (scanned < scanCap) {
+    const { data, error } = await build(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    const batch = data || [];
+    scanned += batch.length;
+    for (const row of batch) {
+      if (!keep || keep(row)) rows.push(row);
+    }
+    if (batch.length < PAGE_SIZE) return rows;
+    from += PAGE_SIZE;
+    if (rows.length >= MAX_SESSIONS) {
+      throw new Error('SESSION_LIMIT');
+    }
+  }
+  const extra = await build(scanCap, scanCap);
+  if (extra.error) throw extra.error;
+  if ((extra.data || []).length > 0) {
+    throw new Error('SESSION_LIMIT');
+  }
+  return rows;
+}
+
 async function fetchSessionsPaginated(
   service: ReturnType<typeof getServiceRoleClient>,
   userId: string,
   startIso: string,
   endIso: string,
+  startMs: number,
+  endMs: number,
   filters: ReturnType<typeof parseShareData>['filters']
 ) {
-  const rows: any[] = [];
-  let from = 0;
-  while (rows.length < MAX_SESSIONS) {
-    let query = service
-      .from('sessions')
-      .select('*')
-      .eq('user_id', userId)
-      .not('ended_at', 'is', null)
-      .gte('ended_at', startIso)
-      .lte('ended_at', endIso)
-      .order('ended_at', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
-
+  const applyFilters = (query: any) => {
     if (filters.projectId) query = query.eq('project_id', filters.projectId);
     if (filters.billable === 'billable') query = query.eq('billable', true);
     if (filters.billable === 'non-billable') query = query.eq('billable', false);
+    return query;
+  };
 
-    const { data, error } = await query;
-    if (error) throw error;
-    const batch = data || [];
-    rows.push(...batch);
-    if (batch.length < PAGE_SIZE) break;
-    from += PAGE_SIZE;
-    if (rows.length >= MAX_SESSIONS && batch.length === PAGE_SIZE) {
-      throw new Error('SESSION_LIMIT');
+  // Dated and JSONB-window rows page on their own. Open timers and JSONB-only
+  // ends used to share that 5,000-row cap and, ordered last, never got read.
+  const dated = await fetchSessionPages((from, to) =>
+    applyFilters(
+      service
+        .from('sessions')
+        .select('*')
+        .eq('user_id', userId)
+        .or(sessionEndedInWindowOr(startIso, endIso, startMs, endMs))
+        .order('ended_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
+  );
+  const missingEnd = await fetchSessionPages(
+    (from, to) =>
+      applyFilters(
+        service
+          .from('sessions')
+          .select('*')
+          .eq('user_id', userId)
+          .or(SESSION_ENDED_AT_MISSING)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+    (row) => isConfirmedSession(row) && missingEndInWindow(endedAtIso(row), startIso, endIso)
+  );
+
+  const seen = new Set<string>();
+  const rows: any[] = [];
+  for (const row of [...dated, ...missingEnd]) {
+    if (typeof row?.id === 'string') {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
     }
+    rows.push(row);
   }
-  return rows.filter(isConfirmedSession);
+  return rows.filter((row) => {
+    if (!isConfirmedSession(row)) return false;
+    const ended = endedAtIso(row);
+    if (!ended) return false;
+    return ended >= startIso && ended <= endIso;
+  });
 }
 
 async function chunkById<T extends { id: string }>(
@@ -529,9 +595,37 @@ async function buildPublicSource(
   startMs: number,
   endMs: number
 ) {
-  const startIso = new Date(startMs).toISOString();
-  const endIso = new Date(endMs).toISOString();
-  let sessions = await fetchSessionsPaginated(service, userId, startIso, endIso, filters);
+  // Column ended_at can drift from JSONB on legacy rows. Fetch a padded window,
+  // repair bounds the same way the owner session list does, then keep only
+  // sessions whose reconciled endedAt falls in the requested period.
+  const PAD_MS = 14 * 24 * 60 * 60 * 1000;
+  const paddedStartMs = startMs - PAD_MS;
+  const paddedEndMs = endMs + PAD_MS;
+  const startIso = new Date(paddedStartMs).toISOString();
+  const endIso = new Date(paddedEndMs).toISOString();
+  let sessions = await fetchSessionsPaginated(service, userId, startIso, endIso, paddedStartMs, paddedEndMs, filters);
+  sessions = sessions
+    .map((row) => {
+      const formatted = formatEntityResponse(row);
+      return {
+        ...row,
+        started_at: formatted?.startedAt != null ? new Date(formatted.startedAt).toISOString() : row.started_at,
+        ended_at: formatted?.endedAt != null ? new Date(formatted.endedAt).toISOString() : endedAtIso(row),
+        duration_seconds: formatted?.durationSeconds ?? row.duration_seconds,
+        data: {
+          ...getData(row),
+          ...(formatted?.startedAt != null ? { startedAt: formatted.startedAt } : {}),
+          ...(formatted?.endedAt != null ? { endedAt: formatted.endedAt } : {}),
+          ...(formatted?.durationSeconds != null ? { durationSeconds: formatted.durationSeconds } : {}),
+          ...(Array.isArray(formatted?.notes) ? { notes: formatted.notes } : {}),
+        },
+      };
+    })
+    .filter((row) => {
+      if (!row.ended_at) return false;
+      const ended = new Date(row.ended_at).getTime();
+      return ended >= startMs && ended <= endMs;
+    });
 
   // Client filter via project.client_id
   let projects = await chunkById(
@@ -762,6 +856,12 @@ async function handleView(req: Request) {
   if (!periodKey) {
     periodKey = parsedEarly.options.defaultPeriodKey || '';
   }
+  if (!['week', 'month', 'year'].includes(periodMode)) {
+    periodMode = 'month';
+  }
+  if (!periodKey) {
+    periodKey = currentPeriodKey(periodMode, share.timezone || 'UTC');
+  }
   if (!['week', 'month', 'year'].includes(periodMode) || !periodKey) {
     return err(400, 'invalid_period', 'Invalid period');
   }
@@ -868,12 +968,15 @@ serve(withCors(async (req) => {
     const service = getServiceRoleClient();
 
     if (req.method === 'GET' && !head) {
-      const { data, error } = await supabase
-        .from('report_shares')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
+      const data = await fetchAllPages((from, to) =>
+        supabase
+          .from('report_shares')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
       const shares = [];
       for (const row of data || []) {
         const views = await countViews(service, row.id);
@@ -885,7 +988,12 @@ serve(withCors(async (req) => {
     if (req.method === 'POST' && !head) {
       const text = await req.text();
       if (text.length > MAX_BODY_BYTES) return err(413, 'payload_too_large', 'Request too large');
-      const body = JSON.parse(text || '{}');
+      let body: any;
+      try {
+        body = JSON.parse(text || '{}');
+      } catch {
+        return err(400, 'validation_error', 'Invalid JSON');
+      }
 
       const name = typeof body.name === 'string' ? body.name.trim() : '';
       if (!name || name.length > 120) return err(400, 'validation_error', 'Name required');
@@ -1034,7 +1142,12 @@ serve(withCors(async (req) => {
     if (req.method === 'PATCH' && !action) {
       const text = await req.text();
       if (text.length > MAX_BODY_BYTES) return err(413, 'payload_too_large', 'Request too large');
-      const body = JSON.parse(text || '{}');
+      let body: any;
+      try {
+        body = JSON.parse(text || '{}');
+      } catch {
+        return err(400, 'validation_error', 'Invalid JSON');
+      }
       const parsed = parseShareData(existing.data);
       const nextData: any = {
         schema_version: SCHEMA_VERSION,
@@ -1046,10 +1159,12 @@ serve(withCors(async (req) => {
               ? body.displayName.trim().slice(0, 80) || undefined
               : parsed.displayName,
         filters: parsed.filters,
-        options: {
-          ...parsed.options,
-          ...(body.options && typeof body.options === 'object' ? body.options : {}),
-        },
+        options: parseShareData({
+          options: {
+            ...parsed.options,
+            ...(body.options && typeof body.options === 'object' ? body.options : {}),
+          },
+        }).options,
       };
       const oErr = validateOptions(nextData.options);
       if (oErr) return err(400, 'validation_error', oErr);
@@ -1099,6 +1214,6 @@ serve(withCors(async (req) => {
     return err(405, 'validation_error', 'Method not allowed');
   } catch (e: any) {
     console.error('report-shares error', e);
-    return err(500, 'validation_error', e?.message || 'Internal error');
+    return err(500, 'validation_error', publicErrorMessage(e, 'Internal error'));
   }
 }));

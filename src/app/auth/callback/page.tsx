@@ -3,6 +3,7 @@
 import { useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
+import { resolvePathAfterAuth } from "@/lib/resolve-path-after-auth";
 import { KettleLoader } from "@/components/KettleLoader";
 
 function oauthErrorMessage(error: string, description: string | null): string {
@@ -38,7 +39,7 @@ function AuthCallbackContent() {
 
         const { data: existing } = await supabase.auth.getSession();
         if (existing.session) {
-          router.replace("/dashboard");
+          router.replace(await resolvePathAfterAuth());
           return;
         }
 
@@ -58,7 +59,7 @@ function AuthCallbackContent() {
         }
 
         if (data.session) {
-          router.replace("/dashboard");
+          router.replace(await resolvePathAfterAuth());
         } else {
           console.warn("Auth callback: No session returned from exchangeCodeForSession");
           router.replace("/auth?error=no_session");

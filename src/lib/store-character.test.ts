@@ -120,7 +120,10 @@ vi.mock("./sync-engine", () => ({
     getPendingUpdates: () => new Map<string, Record<string, unknown>>(),
     hasPendingCreate: () => false,
     enqueue: () => undefined,
+    beginDirectWrite: () => undefined,
+    finishDirectWrite: () => undefined,
     subscribeIdRemaps: () => () => undefined,
+    subscribeSyncSuccess: () => () => undefined,
   }),
 }));
 
@@ -259,6 +262,371 @@ describe("useApp Game Mode character slice", () => {
     expect(useApp.getState().lastRewardEvent).toBeNull();
   });
 
+  it("keeps a local award when the source task is still waiting for a server id", async () => {
+    const localTask = makeTask({ id: "localtask1", status: "done" });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [localTask],
+      character: localProfile,
+      characterAwardedKeys: ["task:localtask1"],
+      characterLedger: [
+        {
+          id: "local_waiting",
+          idempotencyKey: "task:localtask1",
+          eventType: "task_complete",
+          sourceId: localTask.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: Date.now(),
+        },
+      ],
+      characterLoaded: true,
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).not.toHaveBeenCalled();
+    expect(useApp.getState().character?.totalXp).toBe(40);
+    expect(useApp.getState().character?.gold).toBe(22);
+  });
+
+  it("retries a local award once the source task has a server id", async () => {
+    const task = makeTask({ status: "done" });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    const serverProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      character: localProfile,
+      characterAwardedKeys: [`task:${task.id}`],
+      characterLedger: [
+        {
+          id: "local_retry",
+          idempotencyKey: `task:${task.id}`,
+          eventType: "task_complete",
+          sourceId: task.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: Date.now(),
+        },
+      ],
+      characterLoaded: true,
+    });
+    characterAward.mockResolvedValue({
+      applied: true,
+      profile: serverProfile,
+      entry: {
+        id: "srv-retry",
+        idempotencyKey: `task:${task.id}`,
+        eventType: "task_complete",
+        xpDelta: 40,
+        goldDelta: 22,
+        createdAt: Date.now(),
+      },
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().character).toEqual(serverProfile);
+  });
+
+  it("retries a local award on the day the task was completed", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 23, 12, 0, 0));
+    const completedAt = new Date(2026, 11, 22, 18, 0, 0).getTime();
+    const task = makeTask({ status: "done", completedAt });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      character: localProfile,
+      characterAwardedKeys: [`task:${task.id}`],
+      characterLedger: [
+        {
+          id: "local_award",
+          idempotencyKey: `task:${task.id}`,
+          eventType: "task_complete",
+          sourceId: task.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: completedAt,
+          metadata: { activeDate: "2026-12-22" },
+        },
+      ],
+      characterLoaded: true,
+    });
+    characterAward.mockResolvedValue({
+      applied: true,
+      profile: localProfile,
+      entry: {
+        id: "srv-retry-day",
+        idempotencyKey: `task:${task.id}`,
+        eventType: "task_complete",
+        xpDelta: 40,
+        goldDelta: 22,
+        createdAt: Date.now(),
+      },
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).toHaveBeenCalledWith(
+      expect.objectContaining({ activeDate: "2026-12-22" })
+    );
+    expect(useApp.getState().characterLedger.some((entry) => entry.id === "local_award")).toBe(false);
+  });
+
+  it("retries a session award on the day it was confirmed, not the day it ended", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 23, 12, 0, 0));
+    const endedAt = new Date(2026, 11, 22, 23, 30, 0).getTime();
+    const confirmedAt = new Date(2026, 11, 23, 0, 15, 0).getTime();
+    const session = makeFinishingSession({
+      state: "confirmed",
+      endedAt,
+      updatedAt: confirmedAt,
+      durationSeconds: 3600,
+    });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 24, gold: 12 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      sessions: [session],
+      character: localProfile,
+      characterAwardedKeys: [`session:${session.id}`],
+      characterLedger: [
+        {
+          id: "local_session_award",
+          idempotencyKey: `session:${session.id}`,
+          eventType: "session_confirm",
+          sourceId: session.id,
+          xpDelta: 24,
+          goldDelta: 12,
+          createdAt: confirmedAt,
+          metadata: { activeDate: "2026-12-23" },
+        },
+      ],
+      characterLoaded: true,
+    });
+    characterAward.mockResolvedValue({
+      applied: true,
+      profile: localProfile,
+      entry: {
+        id: "srv-session-retry",
+        idempotencyKey: `session:${session.id}`,
+        eventType: "session_confirm",
+        xpDelta: 24,
+        goldDelta: 12,
+        createdAt: Date.now(),
+      },
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).toHaveBeenCalledWith(
+      expect.objectContaining({ activeDate: "2026-12-23" })
+    );
+  });
+
+  it("keeps an unsynced local ledger row while the source task has no server id", async () => {
+    const localTask = makeTask({ id: "localtask1", status: "done", completedAt: Date.now() });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [localTask],
+      character: localProfile,
+      characterAwardedKeys: ["task:localtask1"],
+      characterLedger: [
+        {
+          id: "local_pending",
+          idempotencyKey: "task:localtask1",
+          eventType: "task_complete",
+          sourceId: localTask.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: Date.now(),
+        },
+      ],
+      characterLoaded: true,
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(useApp.getState().characterLedger.map((entry) => entry.id)).toContain("local_pending");
+  });
+
+  it("does not retry an older award just because the bootstrap ledger stopped at 100", async () => {
+    const task = makeTask({ status: "done" });
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      character: createDefaultCharacterProfile("Amulya"),
+      characterAwardedKeys: [`task:${task.id}`, "task:older-award"],
+      characterLedger: [
+        {
+          id: "srv-recent",
+          idempotencyKey: `task:${task.id}`,
+          eventType: "task_complete",
+          sourceId: task.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: Date.now(),
+        },
+      ],
+      characterLoaded: true,
+    });
+    characterGet.mockResolvedValue({
+      profile: createDefaultCharacterProfile("Amulya"),
+      ledger: [
+        {
+          id: "srv-recent",
+          idempotencyKey: `task:${task.id}`,
+          eventType: "task_complete",
+          sourceId: task.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: Date.now(),
+        },
+      ],
+      customRewards: [],
+      awardedKeys: [`task:${task.id}`],
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).not.toHaveBeenCalled();
+  });
+
+  it("keeps a successful award retry when a later retry is still blocked", async () => {
+    const task = makeTask({ status: "done" });
+    const localSession = makeFinishingSession({
+      id: "localsession1",
+      state: "confirmed",
+      endedAt: 1_700_001_800_000,
+    });
+    const staleLocal = { ...createDefaultCharacterProfile("Amulya"), totalXp: 10, gold: 5 };
+    const afterTask = { ...staleLocal, totalXp: 50, gold: 27 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      sessions: [localSession],
+      character: staleLocal,
+      characterAwardedKeys: [`task:${task.id}`, `session:${localSession.id}`],
+      characterLedger: [
+        {
+          id: "local_task_partial",
+          idempotencyKey: `task:${task.id}`,
+          eventType: "task_complete",
+          sourceId: task.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: Date.now(),
+        },
+        {
+          id: "local_session_partial",
+          idempotencyKey: `session:${localSession.id}`,
+          eventType: "session_confirm",
+          sourceId: localSession.id,
+          xpDelta: 10,
+          goldDelta: 5,
+          createdAt: Date.now(),
+        },
+      ],
+      characterLoaded: true,
+    });
+    characterGet.mockResolvedValue({
+      profile: staleLocal,
+      ledger: [],
+      customRewards: [],
+      awardedKeys: [],
+    });
+    characterAward.mockResolvedValue({
+      applied: true,
+      profile: afterTask,
+      entry: {
+        id: "srv-task-partial",
+        idempotencyKey: `task:${task.id}`,
+        eventType: "task_complete",
+        xpDelta: 40,
+        goldDelta: 22,
+        createdAt: Date.now(),
+      },
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().character?.totalXp).toBe(50);
+    expect(useApp.getState().character?.gold).toBe(27);
+  });
+
+  it("keeps a custom reward whose create is still on the wire", async () => {
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      character: createDefaultCharacterProfile("Amulya"),
+      customRewards: [],
+      characterLoaded: true,
+    });
+    let releaseCreate!: (value: unknown) => void;
+    characterCreateReward.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseCreate = resolve;
+      })
+    );
+    const creating = useApp.getState().addCustomReward({ title: "Coffee walk", costGold: 20 });
+    await flushMicrotasks();
+    expect(useApp.getState().customRewards).toHaveLength(1);
+
+    await useApp.getState().loadCharacter();
+    expect(useApp.getState().customRewards.map((reward) => reward.title)).toEqual(["Coffee walk"]);
+
+    releaseCreate({
+      reward: {
+        id: "77777777-7777-4777-8777-777777777777",
+        title: "Coffee walk",
+        costGold: 20,
+        icon: "Gift",
+        redeemCount: 0,
+        archived: false,
+        createdAt: Date.now(),
+      },
+    });
+    await creating;
+    expect(useApp.getState().customRewards.map((reward) => reward.id)).toEqual([
+      "77777777-7777-4777-8777-777777777777",
+    ]);
+  });
+
+  it("keeps a wardrobe save that landed while the character read was in flight", async () => {
+    const stale = { ...createDefaultCharacterProfile("Amulya"), displayName: "Old", updatedAt: 10 };
+    const saved = { ...stale, displayName: "New", updatedAt: 20 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      character: stale,
+      characterLoaded: true,
+    });
+    let releaseGet!: (value: unknown) => void;
+    characterGet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseGet = resolve;
+      })
+    );
+    characterUpdateProfile.mockResolvedValueOnce({ profile: saved });
+
+    const loading = useApp.getState().loadCharacter();
+    await useApp.getState().updateCharacterCustomization({ displayName: "New" });
+    releaseGet({
+      profile: stale,
+      ledger: [],
+      customRewards: [],
+      awardedKeys: [],
+    });
+    await loading;
+
+    expect(useApp.getState().character?.displayName).toBe("New");
+  });
+
   it("loads the character profile when Game Mode is enabled", async () => {
     useApp.getState().setPreferences({ gameModeEnabled: true });
     await flushMicrotasks();
@@ -352,6 +720,47 @@ describe("useApp Game Mode character slice", () => {
     expect(useApp.getState().lastRewardEvent).toBeNull();
   });
 
+  it("drops the local pending ledger row when a retry finds the award already banked", async () => {
+    const task = makeTask({ status: "done", completedAt: Date.now() });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    const serverProfile = { ...localProfile, totalXp: 40, gold: 22 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      character: localProfile,
+      characterAwardedKeys: [`task:${task.id}`],
+      characterLedger: [
+        {
+          id: "local_task_retry",
+          idempotencyKey: `task:${task.id}`,
+          eventType: "task_complete",
+          sourceId: task.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: Date.now(),
+        },
+      ],
+      characterLoaded: true,
+    });
+    characterGet.mockResolvedValue({
+      profile: serverProfile,
+      ledger: [],
+      customRewards: [],
+      awardedKeys: [],
+    });
+    characterAward.mockResolvedValue({
+      applied: false,
+      profile: serverProfile,
+      entry: null,
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().characterLedger.some((entry) => entry.id.startsWith("local_"))).toBe(false);
+    expect(useApp.getState().characterAwardedKeys).toContain(`task:${task.id}`);
+  });
+
   it("never breaks task completion if character reward persistence fails", async () => {
     const task = makeTask();
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -371,6 +780,59 @@ describe("useApp Game Mode character slice", () => {
     expect(useApp.getState().tasks[0].status).toBe("done");
     expect(useApp.getState().character?.totalXp).toBe(40);
     consoleSpy.mockRestore();
+  });
+
+  it("awards a classified session finished from idle recovery", async () => {
+    const project = makeProject();
+    const task = makeTask({ status: "doing" });
+    const idleStartedAt = Date.now() - 5 * 60_000;
+    const liveSession = makeFinishingSession({
+      state: "paused",
+      paused: true,
+      durationSeconds: 30 * 60,
+      frozenAt: idleStartedAt,
+      pendingIdleRecovery: {
+        id: "idle-1",
+        detectedAt: Date.now(),
+        idleStartedAt,
+        idleSeconds: 300,
+        returnedAt: Date.now(),
+        status: "pending",
+      },
+    });
+    sessionsUpdate.mockResolvedValue({
+      ...liveSession,
+      state: "confirmed",
+      paused: true,
+      endedAt: idleStartedAt,
+      isDraft: false,
+    });
+    characterAward.mockImplementation(async () => ({
+      applied: true,
+      profile: useApp.getState().character!,
+      entry: null,
+    }));
+
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      projects: [project],
+      tasks: [task],
+      sessions: [liveSession],
+      activeSessionId: liveSession.id,
+      pendingIdleRecoverySessionId: liveSession.id,
+      character: createDefaultCharacterProfile("Amulya"),
+      characterLoaded: true,
+    });
+
+    await useApp.getState().resolveIdleRecovery("finish_at_idle");
+    await flushMicrotasks();
+
+    expect(characterAward).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventType: "session_confirm",
+        sourceId: liveSession.id,
+      })
+    );
   });
 
   it("awards confirmed sessions at full weight and manual sessions at 50% weight", async () => {

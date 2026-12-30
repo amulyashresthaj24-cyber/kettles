@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { KettleDisplay } from "./KettleDisplay";
 import { Blocks, Digits } from "./parts";
 
-type ClockProps = { session: Session; plannedSeconds: number; paused: boolean };
+type ClockProps = { session: Session; plannedSeconds: number; paused: boolean; finishing?: boolean };
 
 /**
  * The running timer in Analog: the kettle stands on the hob and heats with the
@@ -34,7 +34,7 @@ export function AnalogTimer({
     >
       <TimerKettle {...clock}>{header}</TimerKettle>
       <div className="lcd-hob">
-        <HobClock {...clock} />
+        <HobClock {...clock} finishing={finishing} />
         {controls}
       </div>
     </section>
@@ -59,7 +59,7 @@ function TimerKettle({ session, plannedSeconds, paused, children }: ClockProps &
 }
 
 /** The one part of the page that re-renders every second. */
-function HobClock({ session, plannedSeconds, paused }: ClockProps) {
+function HobClock({ session, plannedSeconds, paused, finishing }: ClockProps) {
   const now = useNow(1000, session.state === "running");
   const elapsed = elapsedSecondsFor(session, now);
   const planned = plannedSeconds > 0;
@@ -71,12 +71,12 @@ function HobClock({ session, plannedSeconds, paused }: ClockProps) {
   return (
     <div className="lcd-clock">
       <p className="lcd-clock-note">
-        <strong data-flag={over || paused ? "" : undefined}>
-          {paused ? "Paused" : over ? "Over" : planned ? "Left" : "No limit"}
+        <strong data-flag={over || paused || finishing ? "" : undefined}>
+          {finishing ? "Review" : paused ? "Paused" : over ? "Over" : planned ? "Left" : "No limit"}
         </strong>
         <span className="tabular-nums">
           {planned ? `${formatMinSec(elapsed)} ${over ? "total" : "worked"}` : `Since ${formatWallTime(session.startedAt)}`}
-          {planned && !over && !paused && `, ends ${formatWallTime(now + (plannedSeconds - elapsed) * 1000)}`}
+          {planned && !over && !paused && !finishing && `, ends ${formatWallTime(now + (plannedSeconds - elapsed) * 1000)}`}
         </span>
       </p>
       <Blocks lit={lit} total={60} className="lcd-ruler" />

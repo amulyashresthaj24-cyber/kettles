@@ -3,7 +3,8 @@
  * fallbacks, project patch rules, id remaps. No network, no store access.
  */
 
-import { parseBilledThrough } from "../billed";
+import { parseBilledThrough, toLocalDateString } from "../billed";
+import { normalizeDueDay } from "../task-dates";
 import { applyProjectClientPatch } from "../clients";
 import { activeSince, elapsedSecondsFor } from "../session-timeline";
 import type { IdRemap } from "../sync-engine";
@@ -11,7 +12,17 @@ import type { Project, Session, Task, TaskStatus, Urgency } from "../types";
 import type { RemapSlice, TaskPatch } from "./types";
 
 export function normalizeSession(session: Session): Session {
-  const state = session.state ?? (session.endedAt ? "confirmed" : session.paused ? "paused" : "running");
+  // A finished draft can still carry `isDraft` and an end time with no state.
+  // Treating that end time as confirmed would bill unclassified hours.
+  const state =
+    session.state ??
+    (session.endedAt && session.isDraft === true
+      ? "draft"
+      : session.endedAt
+        ? "confirmed"
+        : session.paused
+          ? "paused"
+          : "running");
   return {
     ...session,
     taskId: session.taskId ?? "",
@@ -19,7 +30,11 @@ export function normalizeSession(session: Session): Session {
     paused: state === "paused" || state === "finishing" || session.paused === true,
     state,
     notes: session.notes ?? [],
-    isDraft: session.isDraft ?? (state === "draft" || !session.taskId || !session.projectId),
+    // A missing task used to mean "draft". After the task is deleted the hours
+    // stay classified, including older rows that never stored `isDraft`.
+    isDraft:
+      session.isDraft ??
+      (state === "draft" || (!session.taskId && state !== "confirmed" && !session.endedAt)),
     estimateMinutes: session.estimateMinutes,
   };
 }
@@ -41,6 +56,116 @@ export function elapsedFor(session: Session) {
 // (app was killed / machine slept) and freeze it instead of letting elapsed
 // balloon into hours or days on the next open.
 export const STALE_RUNNING_THRESHOLD_MS = 4 * 60 * 60 * 1000; // 4 hours
+
+/**
+ * A live timer cannot also be ended. Reopening a banked draft used to leave
+ * `endedAt` in place, so the next load treated the row as finished and the
+ * hours disappeared from both the timer and the drafts list.
+ */
+export function reopenEndedTimers(sessions: Session[]): Session[] {
+  return sessions.map((session) => {
+    if (!session.endedAt) return session;
+    const state = normalizeSession(session).state;
+    if (state !== "running" && state !== "paused" && state !== "finishing") return session;
+    const next = { ...session };
+    delete next.endedAt;
+    return next;
+  });
+}
+
+/**
+ * A running timer cannot still be frozen at the last pause. Resume used to
+ * drop `frozenAt` only on this device, so a later load put the pause stamp
+ * back and Adjust treated that old pause as the end of the live stretch.
+ */
+export function clearRunningFrozenAt(sessions: Session[]): Session[] {
+  return sessions.map((session) => {
+    if (session.frozenAt == null) return session;
+    if (normalizeSession(session).state !== "running") return session;
+    const next = { ...session };
+    delete next.frozenAt;
+    return next;
+  });
+}
+
+/**
+ * A timer that already has a task, or that stayed classified after the task
+ * was deleted, is not waiting for a name. Saving it as a draft used to stamp
+ * `isDraft`, and a later reload treated the running timer as unclassified.
+ */
+export function isClassifiedSession(session: Pick<Session, "taskId" | "isDraft">): boolean {
+  return !!session.taskId || session.isDraft === false;
+}
+
+/** A finishing timer that still needs a task before the hours can be banked. */
+export function needsDraftClassify(
+  session: Pick<Session, "taskId" | "isDraft" | "state" | "endedAt" | "paused">
+): boolean {
+  const normalized = normalizeSession(session as Session);
+  return (
+    normalized.state === "finishing" &&
+    !isClassifiedSession(normalized) &&
+    (normalized.isDraft === true || session.state === "draft")
+  );
+}
+
+/** Clear a stale draft flag on a live timer that is already classified. */
+export function repairClassifiedTimers(sessions: Session[]): Session[] {
+  return sessions.map((session) => {
+    const state = normalizeSession(session).state;
+    if (state !== "running" && state !== "paused" && state !== "finishing") return session;
+    if (!session.taskId || session.isDraft !== true) return session;
+    return { ...session, isDraft: false };
+  });
+}
+
+/** A timer that is still on the clock: running, paused, or waiting for review. */
+export function isOpenTimer(session: Session): boolean {
+  // A leftover end stamp does not close a timer whose state is still live.
+  // Load clears that stamp; until then the clock is still open.
+  const state = normalizeSession(session).state;
+  return state === "running" || state === "paused" || state === "finishing";
+}
+
+/**
+ * Keep one open timer. A second device, or a start that raced the first load,
+ * used to leave another running row with no `endedAt`. Prefer the timer this
+ * device already had open; otherwise keep the newest start. Extra running
+ * timers are paused so they stop accruing.
+ */
+export function reconcileOpenTimers(
+  sessions: Session[],
+  preferredId?: string | null,
+  now = Date.now()
+): { sessions: Session[]; activeSessionId: string | null } {
+  const open = sessions.filter(isOpenTimer);
+  if (open.length === 0) return { sessions, activeSessionId: null };
+
+  const preferred = preferredId ? open.find((session) => session.id === preferredId) : undefined;
+  const keep =
+    preferred ??
+    open.slice().sort((a, b) => b.startedAt - a.startedAt || b.id.localeCompare(a.id))[0];
+
+  if (open.length === 1) return { sessions, activeSessionId: keep.id };
+
+  return {
+    activeSessionId: keep.id,
+    sessions: sessions.map((session) => {
+      if (session.id === keep.id || !isOpenTimer(session)) return session;
+      const normalized = normalizeSession(session);
+      if (normalized.state !== "running") {
+        return { ...session, paused: true, state: normalized.state === "finishing" ? "finishing" : "paused" };
+      }
+      return {
+        ...session,
+        state: "paused" as const,
+        paused: true,
+        durationSeconds: elapsedFor(normalized),
+        frozenAt: now,
+      };
+    }),
+  };
+}
 
 export function freezeStaleRunning(sessions: Session[]): Session[] {
   const now = Date.now();
@@ -85,6 +210,71 @@ export function repairStaleResumedAt(sessions: Session[]): Session[] {
   });
 }
 
+/**
+ * Repairs that have to run on a cached timer list before it is shown.
+ * Load and rehydrate used to drift: a running row could keep an old pause
+ * stamp after a reload, and Stop then logged that pause as the end time.
+ */
+export function repairCachedSessions(sessions: Session[]): Session[] {
+  return repairClassifiedTimers(
+    clearRunningFrozenAt(reopenEndedTimers(repairStaleResumedAt(sessions.map(normalizeSession))))
+  );
+}
+
+/**
+ * The alarm id used to live only in memory. After a reload the timer stayed
+ * paused at its estimate, and Resume skipped the prompt because the latch
+ * on the session was still set.
+ */
+export function restoreCompletionAlarm(
+  sessions: Session[],
+  activeSessionId: string | null
+): string | null {
+  if (!activeSessionId) return null;
+  const active = sessions.find((session) => session.id === activeSessionId);
+  if (!active || normalizeSession(active).state !== "paused") return null;
+  // Keep going resumes the timer, so a paused row that already acknowledged
+  // its estimate is still waiting on the extend/finish prompt.
+  const acknowledged = active.completionAckMinutes ?? 0;
+  if (acknowledged <= 0) return null;
+  if (active.estimateMinutes != null && acknowledged < active.estimateMinutes) return null;
+  return active.id;
+}
+
+function sessionRepairChanged(prior: Session, session: Session): boolean {
+  // Filling in a missing state is not a repair the server has to store.
+  // Comparing the raw row would mark every legacy timer unacked on reload.
+  const before = normalizeSession(prior);
+  return (
+    (before.state ?? "") !== (session.state ?? "") ||
+    !!before.paused !== !!session.paused ||
+    (prior.frozenAt ?? null) !== (session.frozenAt ?? null) ||
+    (prior.endedAt ?? null) !== (session.endedAt ?? null) ||
+    !!before.isDraft !== !!session.isDraft ||
+    (prior.durationSeconds ?? 0) !== (session.durationSeconds ?? 0) ||
+    (prior.resumedAt ?? null) !== (session.resumedAt ?? null)
+  );
+}
+
+/**
+ * A cache repair is a local edit the server has not stored. Without the
+ * unacked stamp, a later merge can keep the repaired row (newer local clock)
+ * and skip the persist that compares running → paused, leaving the server
+ * timer running.
+ */
+export function ackLocalSessionRepairs(
+  before: Session[],
+  after: Session[],
+  now = Date.now()
+): Session[] {
+  const previous = new Map(before.map((session) => [session.id, session]));
+  return after.map((session) => {
+    const prior = previous.get(session.id);
+    if (!prior || !sessionRepairChanged(prior, session)) return session;
+    return { ...session, updatedAt: now, unacked: true };
+  });
+}
+
 export function withTaskDisplayFallbacks(tasks: Task[]) {
   return tasks.map((task) => ({
     ...task,
@@ -92,6 +282,7 @@ export function withTaskDisplayFallbacks(tasks: Task[]) {
     projectId: task.projectId || null,
     urgency: task.urgency || "normal",
     status: task.status || "todo",
+    dateRange: normalizeDueDay(task.dateRange) ?? task.dateRange,
   }));
 }
 
@@ -136,7 +327,7 @@ export function reconcileSessionTasks(
         projectId: session.projectId,
         urgency: "normal" as Urgency,
         status: "todo" as TaskStatus,
-        dateRange: new Date(session.startedAt).toISOString().split("T")[0],
+        dateRange: toLocalDateString(new Date(session.startedAt)),
         createdAt: session.startedAt,
         updatedAt: session.endedAt ?? session.startedAt,
       };
@@ -147,8 +338,8 @@ export function reconcileSessionTasks(
 
 /**
  * Re-apply the fields of a project patch whose empty value means "clear":
- * client, billed-through date and logo. Run after anything else is merged in,
- * so a response that omits a cleared field cannot bring it back.
+ * client, billed-through date, logo and description. Run after anything else
+ * is merged in, so a response that omits a cleared field cannot bring it back.
  */
 export function applyProjectPatchFields(project: Project, patch: Partial<Omit<Project, "id">>): Project {
   let next = project;
@@ -178,6 +369,16 @@ export function applyProjectPatchFields(project: Project, patch: Partial<Omit<Pr
   } else if (typeof patch.logoPath === "string") {
     next = { ...next, logoPath: patch.logoPath };
   }
+  if (patch.completedAt === null) {
+    const cleared = { ...next };
+    delete cleared.completedAt;
+    next = cleared;
+  }
+  if (patch.description === null || patch.description === "") {
+    const cleared = { ...next };
+    delete cleared.description;
+    next = cleared;
+  }
   return next;
 }
 
@@ -199,6 +400,20 @@ export function taskUpdatePayload(current: Task | undefined, patch: TaskPatch) {
  * If the server copy was already loaded under the remote id, it is dropped in
  * favour of the local row, which carries any edits made since the create.
  */
+function remapLedgerKeys(
+  ledger: RemapSlice["characterLedger"] | undefined,
+  localKey: string,
+  remoteKey: string,
+  remoteId: string
+) {
+  if (!ledger?.some((entry) => entry.idempotencyKey === localKey)) return ledger ?? [];
+  return ledger.map((entry) =>
+    entry.idempotencyKey === localKey
+      ? { ...entry, idempotencyKey: remoteKey, sourceId: remoteId }
+      : entry
+  );
+}
+
 export function remapStoreIds(state: RemapSlice, remap: IdRemap): Partial<RemapSlice> {
   const { entity, localId, remoteId } = remap;
   const swap = <T extends string | null | undefined>(value: T): T =>
@@ -217,12 +432,20 @@ export function remapStoreIds(state: RemapSlice, remap: IdRemap): Partial<RemapS
         activeSessionId: swap(state.activeSessionId),
         pendingIdleRecoverySessionId: swap(state.pendingIdleRecoverySessionId),
         completionAlarmSessionId: swap(state.completionAlarmSessionId),
+        characterAwardedKeys: (state.characterAwardedKeys ?? []).map((key) =>
+          key === `session:${localId}` ? `session:${remoteId}` : key
+        ),
+        characterLedger: remapLedgerKeys(state.characterLedger, `session:${localId}`, `session:${remoteId}`, remoteId),
       };
     case "tasks":
       return {
         tasks: rename(state.tasks),
         sessions: state.sessions.map((s) => (s.taskId === localId ? { ...s, taskId: remoteId } : s)),
         selectedTaskId: swap(state.selectedTaskId),
+        characterAwardedKeys: (state.characterAwardedKeys ?? []).map((key) =>
+          key === `task:${localId}` ? `task:${remoteId}` : key
+        ),
+        characterLedger: remapLedgerKeys(state.characterLedger, `task:${localId}`, `task:${remoteId}`, remoteId),
       };
     case "projects":
       return {

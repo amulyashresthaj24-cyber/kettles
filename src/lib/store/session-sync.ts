@@ -5,9 +5,42 @@
 
 import { api } from "../supabase";
 import { getSyncEngine } from "../sync-engine";
-import type { Session, Task } from "../types";
+import type { Session } from "../types";
 import { isRemoteId, normalizeSession } from "./model";
+
+function isLiveTimerState(session: Session): boolean {
+  const state = normalizeSession(session).state;
+  return state === "running" || state === "paused" || state === "finishing";
+}
 import type { State } from "./types";
+
+function applyPendingParentDeletes(session: Session, local?: Session): Session {
+  const engine = getSyncEngine();
+  const pendingProjects = engine.getPendingDeletes("projects");
+  const pendingTasks = engine.getPendingDeletes("tasks");
+  const projectGone = !!session.projectId && pendingProjects.has(session.projectId);
+  const taskGone = !!session.taskId && pendingTasks.has(session.taskId);
+  if (!projectGone && !taskGone && !(local?.billedThrough && !session.billedThrough)) {
+    return session;
+  }
+
+  const next = { ...session };
+  if (projectGone) {
+    next.projectId = "";
+    next.taskId = "";
+  } else if (taskGone) {
+    next.taskId = "";
+  }
+  if ((projectGone || taskGone) && normalizeSession(next).state !== "draft") {
+    next.isDraft = false;
+  }
+  // The billed-through stamp is copied onto the session when its project is
+  // deleted. Keep that local cutoff if the server row has not stored it yet.
+  if (local?.billedThrough && !next.billedThrough) {
+    next.billedThrough = local.billedThrough;
+  }
+  return next;
+}
 
 export function mergeSessionLists(remoteSessions: Session[], localSessions: Session[]) {
   const localSessionsMap = new Map(localSessions.map((s) => [s.id, s]));
@@ -15,50 +48,130 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
   const pendingUpdates = getSyncEngine().getPendingUpdates("sessions");
 
   const mergedRemote = remoteSessions.map((remote) => {
+    const local = localSessionsMap.get(remote.id);
     const pending = pendingUpdates.get(remote.id);
     if (pending) {
-      return normalizeSession({ ...remote, ...(pending as Partial<Session>) });
+      const pendingIdle =
+        (pending as Partial<Session>).pendingIdleRecovery ?? local?.pendingIdleRecovery;
+      // A queued idle pause can still be waiting when another device has
+      // already resolved that same gap. Overlaying the queued pending row
+      // would reopen a prompt the user already answered.
+      const remoteIdleResolved =
+        pendingIdle?.status === "pending" &&
+        !!remote.pendingIdleRecovery &&
+        remote.pendingIdleRecovery.status !== "pending" &&
+        remote.pendingIdleRecovery.id === pendingIdle.id;
+      if (remoteIdleResolved) {
+        return applyPendingParentDeletes(remote, local);
+      }
+      const overlaid = normalizeSession({ ...remote, ...(pending as Partial<Session>) });
+      // A queued resume can still be waiting after another device confirmed
+      // the hours. Overlaying it would reopen the timer on the next load.
+      if (
+        normalizeSession(remote).state === "confirmed" &&
+        isLiveTimerState(overlaid)
+      ) {
+        return applyPendingParentDeletes(remote, local);
+      }
+      return applyPendingParentDeletes(overlaid, local);
     }
 
-    const local = localSessionsMap.get(remote.id);
-    if (!local) return remote;
+    if (!local) return applyPendingParentDeletes(remote);
 
-    // Prefer a newer local edit (offline / pre-sync) over a stale remote row.
+    // Another device, or the companion extension, can confirm or draft a timer
+    // while this device still has an unacked open copy. Keeping that copy
+    // would reopen the hours, and a later load would clear `endedAt` on the
+    // server. A leftover `endedAt` on a still-live server row is different:
+    // that drift is repaired after the merge.
+    if (isLiveTimerState(local) && !isLiveTimerState(remote)) {
+      return applyPendingParentDeletes(remote, local);
+    }
+
+    // A queued idle pause can land, then another device can resolve the gap
+    // before this device clears `unacked`. Keeping the local pending row would
+    // reopen a prompt the user already answered.
+    const remoteIdleResolved =
+      local.pendingIdleRecovery?.status === "pending" &&
+      !!remote.pendingIdleRecovery &&
+      remote.pendingIdleRecovery.status !== "pending" &&
+      remote.pendingIdleRecovery.id === local.pendingIdleRecovery.id;
+
+    // Prefer a local edit the server has not acknowledged, or one whose local
+    // stamp is newer. Clock comparison alone loses the edit when this device
+    // is behind the server.
     const localUpdated = local.updatedAt ?? 0;
     const remoteUpdated = remote.updatedAt ?? 0;
-    if (localUpdated > remoteUpdated) {
-      return normalizeSession({
-        ...remote,
-        ...local,
-        estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
-        completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
-      });
+    if (!remoteIdleResolved && (local.unacked || localUpdated > remoteUpdated)) {
+      return applyPendingParentDeletes(
+        normalizeSession({
+          ...remote,
+          ...local,
+          estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
+          completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
+          finishFromPaused: local.finishFromPaused ?? remote.finishFromPaused,
+        }),
+        local
+      );
     }
 
-    if (local.estimateMinutes || local.completionAckMinutes) {
-      return {
-        ...remote,
-        estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
-        completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
-      };
+    const keptIdleReturn =
+      local.pendingIdleRecovery?.returnedAt &&
+      remote.pendingIdleRecovery?.status === "pending" &&
+      !remote.pendingIdleRecovery.returnedAt
+        ? local.pendingIdleRecovery
+        : undefined;
+
+    if (local.estimateMinutes || local.completionAckMinutes || local.finishFromPaused || keptIdleReturn) {
+      return applyPendingParentDeletes(
+        {
+          ...remote,
+          estimateMinutes: local.estimateMinutes ?? remote.estimateMinutes,
+          completionAckMinutes: local.completionAckMinutes ?? remote.completionAckMinutes,
+          finishFromPaused: local.finishFromPaused ?? remote.finishFromPaused,
+          ...(keptIdleReturn ? { pendingIdleRecovery: keptIdleReturn } : {}),
+        },
+        local
+      );
     }
-    return remote;
+    return applyPendingParentDeletes(remote, local);
   });
 
   // Repair for rows left behind before id remaps were applied: a replayed
   // offline create reached the server, but its local copy kept the local id and
-  // was billed again beside the server row. A local id with nothing queued or
-  // parked, whose start (to the millisecond) and duration match a server row,
-  // is that copy. Duration has to match too: a local row that differs is not a
-  // duplicate, and dropping it would lose the hours it holds.
+  // was billed again beside the server row. Drop that copy only when the server
+  // row already holds the same hours, state, and notes. A note or pause added
+  // while the create was on the wire can leave duration unchanged, and dropping
+  // that local row would lose the edit.
   const replayKey = (session: Session) => `${session.startedAt}:${session.durationSeconds ?? 0}`;
-  const remoteKeys = new Set(remoteSessions.map(replayKey));
+  const remoteByReplay = new Map<string, Session[]>();
+  for (const row of remoteSessions) {
+    const key = replayKey(row);
+    const list = remoteByReplay.get(key);
+    if (list) list.push(row);
+    else remoteByReplay.set(key, [row]);
+  }
   const parked = new Set(getSyncEngine().getDeadLetters().map((op) => op.entityId));
-  const isReplayedCopy = (session: Session) =>
-    !isRemoteId(session.id) &&
-    !pendingUpdates.has(session.id) &&
-    !parked.has(session.id) &&
-    remoteKeys.has(replayKey(session));
+  const sameNotes = (left: Session["notes"], right: Session["notes"]) => {
+    const a = left ?? [];
+    const b = right ?? [];
+    if (a.length !== b.length) return false;
+    return a.every(
+      (note, index) =>
+        note.id === b[index]?.id && note.text === b[index]?.text && note.timestamp === b[index]?.timestamp
+    );
+  };
+  const isReplayedCopy = (session: Session) => {
+    if (isRemoteId(session.id) || pendingUpdates.has(session.id) || parked.has(session.id) || session.unacked) {
+      return false;
+    }
+    const matches = remoteByReplay.get(replayKey(session)) ?? [];
+    return matches.some(
+      (remote) =>
+        (session.state ?? "confirmed") === (remote.state ?? "confirmed") &&
+        !!session.paused === !!remote.paused &&
+        sameNotes(session.notes, remote.notes)
+    );
+  };
 
   // Keep local-only sessions (including confirmed offline entries) until the
   // server list includes them. Dropping confirmed locals made time logs vanish.
@@ -67,7 +180,29 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
     (session) =>
       !remoteIds.has(session.id) && !pendingDeletes.has(session.id) && !isReplayedCopy(session)
   );
-  return [...mergedRemote, ...localOnly].map(normalizeSession);
+  return [
+    ...mergedRemote,
+    ...localOnly.map((session) => applyPendingParentDeletes(session, session)),
+  ].map(normalizeSession);
+}
+
+/**
+ * A timer whose create reached the server, then the tab reloaded before the
+ * local id was swapped. Duration can differ if the timer was paused in that
+ * window, so start time is the match. Two server rows with the same start are
+ * left alone.
+ */
+/** Same start, and the tasks do not prove these are two different timers. */
+export function orphanStartCollides(local: Session, row: Session): boolean {
+  if (row.startedAt !== local.startedAt) return false;
+  if (!local.taskId || !row.taskId || local.taskId === row.taskId) return true;
+  return !isRemoteId(local.taskId) || !isRemoteId(row.taskId);
+}
+
+export function matchOrphanLocalSession(local: Session, remote: Session[]): Session | null {
+  if (isRemoteId(local.id)) return null;
+  const matches = remote.filter((row) => orphanStartCollides(local, row));
+  return matches.length === 1 ? matches[0] : null;
 }
 
 /** A complete read happens at least this often, whatever the counts say. */
@@ -79,7 +214,7 @@ export const FULL_SESSION_SYNC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
  */
 export const SESSION_CURSOR_OVERLAP_MS = 5 * 60 * 1000;
 
-/** The server's paging ceiling; a list this long may be cut short. */
+/** Matches the server list ceiling. A successful complete read is never truncated. */
 export const MAX_REMOTE_SESSIONS = 50_000;
 
 export type RemoteSessions = {
@@ -114,13 +249,18 @@ export async function fetchRemoteSessions(state: State): Promise<RemoteSessions>
 
   if (cursor !== undefined && checkedRecently && cached.length > 0) {
     const delta = await api.sessions.list({ updatedSince: Math.max(0, cursor - SESSION_CURSOR_OVERLAP_MS) });
-    if (typeof delta.total !== "number") {
+    if (typeof delta.total !== "number" && !Array.isArray(delta.ids)) {
       // A server without delta support answered with the whole list.
       return { sessions: (delta.sessions ?? []).map(normalizeSession), complete: true, startedAt };
     }
     const byId = new Map(cached.map((s) => [s.id, s]));
     for (const row of delta.sessions ?? []) byId.set(row.id, normalizeSession(row));
-    if (byId.size === delta.total) {
+    // A matching count is not enough: one session deleted elsewhere and one
+    // created elsewhere leaves the total unchanged and the deleted row cached.
+    const idsMatch = Array.isArray(delta.ids)
+      ? delta.ids.length === byId.size && delta.ids.every((id) => byId.has(id))
+      : byId.size === delta.total;
+    if (idsMatch) {
       return { sessions: Array.from(byId.values()), complete: false, startedAt };
     }
   }
@@ -133,11 +273,13 @@ export async function fetchRemoteSessions(state: State): Promise<RemoteSessions>
  * After a complete read, drop cached sessions the server no longer has: they
  * were deleted on another device. They used to stay in the cache, and in the
  * reports, forever. Never dropped: local rows not created yet, rows with a
- * queued or parked write, the open timer, and anything written in the last
- * minute (its create may have landed after the read began).
+ * queued or parked write, and anything written in the last minute (its create
+ * may have landed after the read began). The open timer is not kept just
+ * because it is active: a discard on another device has to drop it too.
  */
-export function dropDeletedElsewhere(merged: Session[], remote: RemoteSessions, activeId: string | null): Session[] {
-  if (!remote.complete || remote.sessions.length >= MAX_REMOTE_SESSIONS) return merged;
+export function dropDeletedElsewhere(merged: Session[], remote: RemoteSessions, _activeId?: string | null): Session[] {
+  void _activeId;
+  if (!remote.complete) return merged;
   const remoteIds = new Set(remote.sessions.map((s) => s.id));
   const engine = getSyncEngine();
   const pending = engine.getPendingUpdates("sessions");
@@ -149,7 +291,6 @@ export function dropDeletedElsewhere(merged: Session[], remote: RemoteSessions, 
       remoteIds.has(s.id) ||
       pending.has(s.id) ||
       parked.has(s.id) ||
-      s.id === activeId ||
       (s.updatedAt ?? 0) >= recent
   );
 }
@@ -161,13 +302,4 @@ export function sessionSyncMarks(remote: RemoteSessions): Partial<State> {
     ...(newest > 0 ? { sessionsCursor: newest } : {}),
     ...(remote.complete ? { sessionsFullSyncAt: remote.startedAt } : {}),
   };
-}
-
-export function applyPendingTaskUpdates(tasks: Task[]): Task[] {
-  const pending = getSyncEngine().getPendingUpdates("tasks");
-  if (pending.size === 0) return tasks;
-  return tasks.map((task) => {
-    const patch = pending.get(task.id);
-    return patch ? ({ ...task, ...(patch as Partial<Task>) } as Task) : task;
-  });
 }

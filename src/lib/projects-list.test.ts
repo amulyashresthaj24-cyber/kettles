@@ -3,9 +3,11 @@ import {
   ALL_CLIENTS_KEY,
   NO_CLIENT_KEY,
   buildProjectListRow,
+  buildProjectListRows,
   filterProjectRows,
   groupProjectRowsByClient,
   isProjectArchived,
+  projectIdForQuickTask,
 } from "./projects-list";
 import type { Client, Project, Session } from "./types";
 
@@ -107,6 +109,19 @@ describe("buildProjectListRow", () => {
     const row = buildProjectListRow(project({ billable: false, hourlyRate: null }), [], []);
     expect(row.missingRate).toBe(false);
   });
+
+  it("counts each project's hours without mixing another project's sessions", () => {
+    const rows = buildProjectListRows(
+      [project({ id: "p1" }), project({ id: "p2", name: "Other" })],
+      [],
+      [
+        session({ id: "a", projectId: "p1", durationSeconds: HOUR }),
+        session({ id: "b", projectId: "p2", durationSeconds: 2 * HOUR }),
+        session({ id: "loose", projectId: "", durationSeconds: 3 * HOUR }),
+      ]
+    );
+    expect(rows.map((row) => row.trackedSeconds)).toEqual([HOUR, 2 * HOUR]);
+  });
 });
 
 describe("filterProjectRows", () => {
@@ -172,5 +187,19 @@ describe("groupProjectRowsByClient", () => {
 
     expect(groups.map((group) => group.label)).toEqual(["Acme Studio", "Beta Co", "No client"]);
     expect(groups[0].rows.map((row) => row.project.name)).toEqual(["Alpha", "Later"]);
+  });
+});
+
+describe("projectIdForQuickTask", () => {
+  it("prefers the selected live project and skips archived ones", () => {
+    const projects = [
+      project({ id: "archived", archived: true }),
+      project({ id: "live", name: "Live" }),
+      project({ id: "other", name: "Other" }),
+    ];
+    expect(projectIdForQuickTask(projects, "other")).toBe("other");
+    expect(projectIdForQuickTask(projects, "archived")).toBe("live");
+    expect(projectIdForQuickTask(projects, null)).toBe("live");
+    expect(projectIdForQuickTask([project({ id: "gone", status: "archived" })], null)).toBe("unassigned");
   });
 });
