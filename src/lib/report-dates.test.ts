@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eachDayOf, getMonthRange, getWeekRange, getYearRange, parseReportCursor, rangeDayCount } from "./report-dates";
+import { eachDayOf, getMonthRange, getWeekRange, getYearRange, parseReportCursor, rangeDayCount, reportOffsetIsUsable, reportYearIsUsable } from "./report-dates";
 
 describe("getWeekRange", () => {
   it("starts Monday when the reference day is Sunday", () => {
@@ -35,6 +35,19 @@ describe("parseReportCursor", () => {
     expect(parseReportCursor("foo")).toBe(0);
     expect(parseReportCursor("1.5")).toBe(0);
     expect(parseReportCursor(null)).toBe(0);
+  });
+});
+
+describe("report period bounds", () => {
+  it("opens year 2000 and rejects a year the calendar cannot represent", () => {
+    expect(reportYearIsUsable(2000)).toBe(true);
+    expect(reportYearIsUsable(2026)).toBe(true);
+    expect(reportYearIsUsable(999999)).toBe(false);
+  });
+
+  it("keeps a week or month offset only when the range is a real date", () => {
+    expect(reportOffsetIsUsable("week", -2)).toBe(true);
+    expect(reportOffsetIsUsable("month", 0)).toBe(true);
   });
 });
 

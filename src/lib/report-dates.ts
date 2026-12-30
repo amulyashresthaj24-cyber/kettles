@@ -64,6 +64,20 @@ export function parseReportCursor(raw: string | null, fallback = 0): number {
   return Number.isInteger(value) ? value : fallback;
 }
 
+/** A year the report can actually open. Out-of-range years become Invalid Date. */
+export function reportYearIsUsable(year: number): boolean {
+  if (!Number.isInteger(year)) return false;
+  const range = getYearRange(year);
+  return Number.isFinite(range.start.getTime()) && Number.isFinite(range.end.getTime());
+}
+
+/** A week or month offset whose range is a real calendar span. */
+export function reportOffsetIsUsable(mode: "week" | "month", offset: number): boolean {
+  if (!Number.isInteger(offset)) return false;
+  const range = mode === "week" ? getWeekRange(offset) : getMonthRange(offset);
+  return Number.isFinite(range.start.getTime()) && Number.isFinite(range.end.getTime());
+}
+
 export function getYearRange(year: number): DateRange {
   const start = new Date(year, 0, 1);
   const end = new Date(year, 11, 31, 23, 59, 59, 999);

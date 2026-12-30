@@ -23,7 +23,7 @@ import { useNotification } from "@/components/ui/notification";
 import { cn } from "@/lib/utils";
 import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
-import { getMonthRange, getWeekRange, getYearRange, parseReportCursor, rangeDayCount } from "@/lib/report-dates";
+import { getMonthRange, getWeekRange, getYearRange, parseReportCursor, rangeDayCount, reportOffsetIsUsable, reportYearIsUsable } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
 import { buildReportData, buildTimeLog, summarizeOlderUnbilled, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
@@ -124,8 +124,14 @@ export default function ReportPage() {
       periodMode: mode === "week" || mode === "month" || mode === "year" ? mode : f.periodMode,
       cursors: {
         ...f.cursors,
-        ...(mode === "week" || mode === "month" ? { [mode]: cursor } : {}),
-        ...(mode === "year" && cursor > 2000 ? { year: cursor } : {}),
+        ...(mode === "week" || mode === "month"
+          ? reportOffsetIsUsable(mode, cursor)
+            ? { [mode]: cursor }
+            : {}
+          : {}),
+        // Year 2000 used to be dropped, and a year past the Date range opened
+        // an empty report of Invalid Date.
+        ...(mode === "year" && reportYearIsUsable(cursor) ? { year: cursor } : {}),
       },
       projectId: params.get("project"),
       clientId: params.get("client"),
