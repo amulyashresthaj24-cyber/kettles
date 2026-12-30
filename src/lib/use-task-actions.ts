@@ -130,13 +130,15 @@ export function useTaskActions() {
           router.push("/timer");
           return;
         }
+        const refused = useApp.getState().error;
         notify({
           tone: "error",
           title: closing ? "The last timer is still saving" : "Couldn't start the timer",
           description: closing
             ? "Wait until it finishes, then start another."
-            : `"${task.title}" was not started. Check your connection and try again.`,
+            : refused || `"${task.title}" was not started. Check your connection and try again.`,
         });
+        if (refused) useApp.getState().clearError();
       },
     };
   }, [archiveOne, notify, router]);

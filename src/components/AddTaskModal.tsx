@@ -13,6 +13,7 @@ import { PriorityIcon } from "./TaskGlyphs";
 import { DatePicker } from "./DatePicker";
 import { toLocalDateString } from "@/lib/billed";
 import { ProjectMark } from "./ProjectMark";
+import { projectsForNewWork } from "@/lib/projects-list";
 import { DialogFooter, Modal } from "@/components/ui/modal";
 import { PillSelect } from "@/components/ui/pill-select";
 
@@ -186,7 +187,7 @@ export function AddTaskModal({
 
   const projectOptions = [
     { label: "No project", value: "" },
-    ...projects.map((p) => ({
+    ...projectsForNewWork(projects, projectId).map((p) => ({
       label: p.name,
       value: p.id,
       leading: <ProjectMark project={p} size={14} />,

@@ -48,6 +48,7 @@ import { durationBetweenClockTimes, workedSecondsBetweenClockTimes } from "@/lib
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
 import { isExpiredDraft } from "@/lib/draft-sessions";
+import { isProjectArchived, projectsForNewWork } from "@/lib/projects-list";
 import { isOpenTimer, normalizeSession } from "@/lib/store/model";
 import { canLogClassifiedTimer, classifiedTimerTaskTitle } from "@/lib/timer-finish";
 import { SessionBrowserSites } from "@/components/SessionBrowserSites";
@@ -467,6 +468,10 @@ export default function TimerPage() {
     return tasks
       .filter((t) => t.status !== "done" && !t.archived && !t.deletedAt)
       .filter((t) => {
+        const project = t.projectId ? projectById.get(t.projectId) : undefined;
+        return !project || !isProjectArchived(project);
+      })
+      .filter((t) => {
         if (!query) return true;
         const projectName = (t.projectId ? projectById.get(t.projectId)?.name : undefined) ?? "";
         return t.title.toLowerCase().includes(query) || projectName.toLowerCase().includes(query);
@@ -496,6 +501,15 @@ export default function TimerPage() {
         description: "Finish or discard it before starting another.",
         tone: "error",
       });
+      return;
+    }
+    if (state.error) {
+      notify({
+        title: "Couldn't start the timer",
+        description: state.error,
+        tone: "error",
+      });
+      state.clearError();
       return;
     }
     notify({
@@ -814,7 +828,7 @@ export default function TimerPage() {
   }
 
   const setupProps = {
-    projects,
+    projects: projectsForNewWork(projects, projectId),
     projectId,
     onProjectChange: setProjectId,
     onCreateProject: () => setProjectModalOpen(true),
@@ -848,7 +862,7 @@ export default function TimerPage() {
       isPaused={isPaused}
       isFinishing={isFinishing}
       billable={!!session.billable}
-      projects={projects}
+      projects={projectsForNewWork(projects, session.projectId)}
       tasks={tasks}
       onClassify={async (taskId, projectId, billable) => {
         await classifyDraftSession(taskId, projectId, billable);
@@ -1115,7 +1129,7 @@ export default function TimerPage() {
             task={activeTask}
             project={activeProject}
             billable={session.billable}
-            projects={projects}
+            projects={projectsForNewWork(projects, draftProjectId || session.projectId)}
             totalLoggedSeconds={loggedOnTaskSeconds + elapsed}
             sessionCount={loggedOnTask.length + 1}
             projectProgressLabel={projectProgressLabel(activeTask?.projectId, tasks) ?? ""}
@@ -1299,7 +1313,11 @@ function SessionHeader({ task, project, clientName, isDraft, isPaused, isFinishi
             size="sm"
           >
             <option value="">Task</option>
-            {tasks.filter((t) => t.status !== "done" && !t.archived && !t.deletedAt).map((t) => (
+            {tasks.filter((t) => {
+              if (t.status === "done" || t.archived || t.deletedAt) return false;
+              if (!t.projectId) return true;
+              return projects.some((project) => project.id === t.projectId);
+            }).map((t) => (
               <option key={t.id} value={t.id}>{t.title}</option>
             ))}
           </Select>

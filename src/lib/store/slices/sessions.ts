@@ -6,6 +6,7 @@ import { uid } from "../../format";
 import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdleRecoveryPatch } from "../../idle-recovery";
 import { parseBilledThrough, shouldAdvanceBilledThrough } from "../../billed";
 import { TIMELINE_VERSION, durationAtIdleStart, hasTruthfulTimeline, idleStartedAt } from "../../session-timeline";
+import { isProjectArchived } from "../../projects-list";
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
 import { elapsedFor, isClassifiedSession, isOpenTimer, isRemoteId, normalizeSession, reconcileOpenTimers } from "../model";
 import type { GetState, SetState, State } from "../types";
@@ -46,6 +47,14 @@ async function applyCompanionTags(
 
 function localOpenTimerBlocksStart(get: GetState): boolean {
   return isClosingSession() || !!get().activeSessionId || get().sessions.some(isOpenTimer);
+}
+
+function archivedProjectBlocksStart(projectId: string | null | undefined, get: GetState, set: SetState): boolean {
+  if (!projectId) return false;
+  const project = get().projects.find((row) => row.id === projectId);
+  if (!project || !isProjectArchived(project)) return false;
+  set({ error: "That project is archived." });
+  return true;
 }
 
 function dropLocalStart(localId: string, get: GetState, set: SetState) {
@@ -461,6 +470,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (localOpenTimerBlocksStart(get)) return null;
     const task = get().tasks.find((t) => t.id === taskId);
     if (!task) return null;
+    if (archivedProjectBlocksStart(task.projectId, get, set)) return null;
     
     const project = get().projects.find((p) => p.id === task.projectId);
 
@@ -537,6 +547,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
   startDraftSession: async (projectId = "", billable = false, estimateMinutes) => {
     if (localOpenTimerBlocksStart(get)) return null;
+    if (archivedProjectBlocksStart(projectId, get, set)) return null;
     // The companion and other devices only see server rows. A draft that stays
     // on this device used to let the extension start a second open timer.
     const payload = {
@@ -1118,6 +1129,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       if (!id) return false;
       const session = get().sessions.find((s) => s.id === id);
       if (!session) return false;
+      // A draft already on this project can still be named after the project is archived.
+      if (projectId !== session.projectId && archivedProjectBlocksStart(projectId, get, set)) return false;
       const patch = { taskId, projectId, billable, isDraft: false, updatedAt: Date.now(), unacked: true as const };
       set({
         sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),

@@ -50,8 +50,20 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
+function projectIsArchived(project) {
+  return !!project && (project.archived || project.status === "archived");
+}
+
+function liveProjects() {
+  return (currentSnapshot?.projects || []).filter((project) => !projectIsArchived(project));
+}
+
 function activeProjectId() {
-  return currentSnapshot?.activeProject?.id || currentSettings.selectedProjectId || projectSelect.value || "";
+  if (currentSnapshot?.activeProject?.id) return currentSnapshot.activeProject.id;
+  const selected = currentSettings.selectedProjectId || projectSelect.value || "";
+  const project = (currentSnapshot?.projects || []).find((row) => row.id === selected);
+  if (projectIsArchived(project)) return liveProjects()[0]?.id || "";
+  return selected;
 }
 
 function selectedTags() {
@@ -135,7 +147,7 @@ function renderFocus(stateName) {
 }
 
 function renderProjects(disabled) {
-  const projects = currentSnapshot?.projects || [];
+  const projects = liveProjects();
   const activeId = activeProjectId();
   projectSelect.disabled = disabled || projects.length === 0;
   projectSelect.innerHTML = projects.length
@@ -237,8 +249,9 @@ async function refresh() {
 
   try {
     currentSnapshot = await loadKettlesSnapshot(currentSettings);
-    if (!currentSettings.selectedProjectId && currentSnapshot.projects?.[0]?.id && !currentSnapshot.activeProject?.id) {
-      currentSettings = await saveSettings({ selectedProjectId: currentSnapshot.projects[0].id });
+    const firstLive = (currentSnapshot.projects || []).find((project) => !project.archived && project.status !== "archived");
+    if (!currentSettings.selectedProjectId && firstLive?.id && !currentSnapshot.activeProject?.id) {
+      currentSettings = await saveSettings({ selectedProjectId: firstLive.id });
     }
     render();
   } catch (error) {

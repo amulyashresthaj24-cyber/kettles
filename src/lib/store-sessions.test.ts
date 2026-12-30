@@ -537,6 +537,44 @@ describe("offline session lifecycle", () => {
     expect(apiCalls.some((call) => call.method === "create")).toBe(false);
   });
 
+  it("does not start a timer on an archived project", async () => {
+    useApp.setState({
+      projects: [{ id: PROJECT_ID, name: "Acme", billable: true, archived: true, status: "archived" } as never],
+      error: null,
+    });
+
+    await expect(useApp.getState().startSession(TASK_ID)).resolves.toBeNull();
+    await expect(useApp.getState().startDraftSession(PROJECT_ID)).resolves.toBeNull();
+    expect(useApp.getState().sessions).toHaveLength(0);
+    expect(useApp.getState().activeSessionId).toBeNull();
+    expect(useApp.getState().error).toContain("archived");
+    expect(apiCalls.some((call) => call.method === "create")).toBe(false);
+  });
+
+  it("still classifies a draft that was already on a project later archived", async () => {
+    const draft: Session = {
+      id: REMOTE_ID,
+      taskId: "",
+      projectId: PROJECT_ID,
+      billable: false,
+      startedAt: Date.now() - 60_000,
+      durationSeconds: 60,
+      paused: true,
+      state: "finishing",
+      isDraft: true,
+      notes: [],
+    };
+    useApp.setState({
+      sessions: [draft],
+      activeSessionId: draft.id,
+      projects: [{ id: PROJECT_ID, name: "Acme", billable: true, archived: true, status: "archived" } as never],
+    });
+
+    expect(await useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false)).toBe(true);
+    expect(useApp.getState().sessions[0]?.taskId).toBe(TASK_ID);
+    expect(useApp.getState().sessions[0]?.isDraft).toBe(false);
+  });
+
   it("refuses a second timer when another open session is already in the ledger", async () => {
     useApp.setState({
       sessions: [

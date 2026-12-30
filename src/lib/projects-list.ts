@@ -20,6 +20,14 @@ export function isProjectArchived(project: Pick<Project, "archived" | "status">)
   return !!project.archived || project.status === "archived";
 }
 
+/** Live projects for new work. Keep the current project so an edit does not blank the field. */
+export function projectsForNewWork<T extends Pick<Project, "id" | "archived" | "status">>(
+  projects: readonly T[],
+  keepId?: string | null
+): T[] {
+  return projects.filter((project) => !isProjectArchived(project) || project.id === keepId);
+}
+
 /** Project for a task created outside the task list, such as a pet note. */
 export function projectIdForQuickTask(
   projects: Array<Pick<Project, "id" | "archived" | "status">>,

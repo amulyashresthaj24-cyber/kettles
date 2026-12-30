@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/icon";
 import { isClosingSession, useApp } from "@/lib/store-supabase";
 import { isExpiredDraft } from "@/lib/draft-sessions";
+import { isProjectArchived } from "@/lib/projects-list";
 import { normalizeSession } from "@/lib/store/model";
 import { accountDisplayName, formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
@@ -122,13 +123,15 @@ export default function Dashboard() {
       router.push("/timer");
       return;
     }
+    const refused = useApp.getState().error;
     notify({
       title: closing ? "The last timer is still saving" : "Couldn't start the timer",
       description: closing
         ? "Wait until it finishes, then start another."
-        : `"${task.title}" was not started. Check your connection and try again.`,
+        : refused || `"${task.title}" was not started. Check your connection and try again.`,
       tone: "error",
     });
+    if (refused) useApp.getState().clearError();
   };
 
   const handleCompleteTask = (taskId: string) => {
@@ -294,8 +297,12 @@ export default function Dashboard() {
     () =>
       tasks
         .filter((t) => !t.archived && !t.deletedAt && t.status !== "done" && isTaskOnDay(t, todayStart, todayEnd))
+        .filter((t) => {
+          const project = t.projectId ? projectById.get(t.projectId) : undefined;
+          return !project || !isProjectArchived(project);
+        })
         .sort((a, b) => URGENCY_ORDER[a.urgency] - URGENCY_ORDER[b.urgency]),
-    [tasks, todayStart, todayEnd]
+    [tasks, projectById, todayStart, todayEnd]
   );
 
   const doneTasks = useMemo(
