@@ -1449,8 +1449,14 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         const nextTitle = input.taskTitle?.trim();
         const taskPatch: { title?: string; projectId?: string | null } = {};
         if (nextTitle && nextTitle !== t.title) taskPatch.title = nextTitle;
-        // Keep task ↔ project consistent when the entry moves projects.
-        if ((t.projectId || "") !== projectId) taskPatch.projectId = projectId || null;
+        // Keep task ↔ project consistent when this is the task's only log.
+        // Moving the task while other hours stay on the old project splits the work.
+        const taskHasOtherHours = get().sessions.some(
+          (session) => session.id !== id && session.taskId === taskId
+        );
+        if (!taskHasOtherHours && (t.projectId || "") !== projectId) {
+          taskPatch.projectId = projectId || null;
+        }
         if (Object.keys(taskPatch).length > 0) {
           undoTask = { id: taskId, title: t.title, projectId: t.projectId ?? null };
           await get().updateTask(taskId, taskPatch);

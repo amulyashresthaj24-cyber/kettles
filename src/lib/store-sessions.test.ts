@@ -2500,6 +2500,96 @@ describe("manual sessions are marked as manual", () => {
     expect(useApp.getState().sessions.find((session) => session.id === created!.id)?.notes).toEqual([]);
   });
 
+  it("does not move a task that still has other logged hours", async () => {
+    const otherProject = "project-2";
+    const firstId = "11111111-2222-3333-4444-555555555555";
+    const secondId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const startedAt = Date.now() - 3_600_000;
+    useApp.setState({
+      projects: [
+        { id: PROJECT_ID, name: "Acme", billable: true } as never,
+        { id: otherProject, name: "Beta", billable: true } as never,
+      ],
+      sessions: [
+        {
+          id: firstId,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          endedAt: startedAt + 1_800_000,
+          durationSeconds: 1_800,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+        {
+          id: secondId,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt: startedAt + 1_800_000,
+          endedAt: startedAt + 3_600_000,
+          durationSeconds: 1_800,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+
+    const updated = await useApp.getState().updateManualSession(secondId, {
+      projectId: otherProject,
+      taskId: TASK_ID,
+      startedAt: startedAt + 1_800_000,
+      endedAt: startedAt + 3_600_000,
+      billable: true,
+    });
+
+    expect(updated?.projectId).toBe(otherProject);
+    expect(useApp.getState().sessions.find((session) => session.id === firstId)?.projectId).toBe(PROJECT_ID);
+    expect(useApp.getState().tasks.find((task) => task.id === TASK_ID)?.projectId).toBe(PROJECT_ID);
+  });
+
+  it("moves a task when its only logged hours change project", async () => {
+    const otherProject = "project-2";
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    const startedAt = Date.now() - 1_800_000;
+    useApp.setState({
+      projects: [
+        { id: PROJECT_ID, name: "Acme", billable: true } as never,
+        { id: otherProject, name: "Beta", billable: true } as never,
+      ],
+      sessions: [
+        {
+          id: sessionId,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          endedAt: startedAt + 1_800_000,
+          durationSeconds: 1_800,
+          paused: true,
+          state: "confirmed",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+    });
+
+    await useApp.getState().updateManualSession(sessionId, {
+      projectId: otherProject,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+    });
+
+    expect(useApp.getState().tasks.find((task) => task.id === TASK_ID)?.projectId).toBe(otherProject);
+  });
+
   it("logs time for a task that has no project", async () => {
     const looseId = "task-loose";
     useApp.setState({
