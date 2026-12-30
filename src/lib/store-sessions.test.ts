@@ -2804,6 +2804,32 @@ describe("completed projects archive the next day", () => {
       expect.objectContaining({ id: TASK_ID, archived: true })
     );
   });
+
+  it("keeps finished work on the board and reports a refused archive", async () => {
+    const yesterday = Date.now() - 26 * 60 * 60 * 1000;
+    useApp.setState({
+      lastDailyArchiveDate: undefined,
+      error: null,
+      tasks: [
+        {
+          id: REMOTE_ID,
+          title: "Write the report",
+          projectId: PROJECT_ID,
+          status: "done",
+          updatedAt: yesterday,
+          createdAt: yesterday,
+        } as never,
+      ],
+    });
+    apiRefusesUpdates = true;
+
+    await useApp.getState().performDailyArchive();
+
+    expect(useApp.getState().tasks[0].archived).toBeFalsy();
+    expect(useApp.getState().tasks[0].status).toBe("done");
+    expect(useApp.getState().lastDailyArchiveDate).toBeUndefined();
+    expect(useApp.getState().error).toContain("archive");
+  });
 });
 
 describe("idle finish does not bank an unclassified draft", () => {

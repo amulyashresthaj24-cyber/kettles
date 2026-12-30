@@ -442,6 +442,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
           if (!failedProjectIds.has(p.id)) return p;
           return previousProjects.find((row) => row.id === p.id) ?? p;
         }),
+        error: "Could not archive finished work. It will try again on the next load.",
       });
       return;
     }
