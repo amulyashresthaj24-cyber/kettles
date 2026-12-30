@@ -5,6 +5,7 @@ import {
   buildTimeLog,
   canonicalReportTag,
   computeTotals,
+  pruneMissingReportFilters,
   isReportableSession,
   reportTagsInclude,
   rollupByClient,
@@ -437,5 +438,29 @@ describe("report helpers", () => {
     expect(data.series.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["Dec 20"]);
     expect(data.weekday.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["Sun"]);
     expect(data.hourOfDay.filter((bucket) => bucket.seconds > 0).map((bucket) => bucket.label)).toEqual(["10pm"]);
+  });
+});
+
+describe("pruneMissingReportFilters", () => {
+  it("clears a project, client, or tag that is no longer in the workspace", () => {
+    expect(
+      pruneMissingReportFilters(
+        { projectId: "gone", clientId: "gone", tag: "gone" },
+        [{ id: "p1" }],
+        [{ id: "c1" }],
+        ["design"]
+      )
+    ).toEqual({ projectId: null, clientId: null, tag: null });
+  });
+
+  it("keeps a live filter and rewrites a tag to the menu spelling", () => {
+    expect(
+      pruneMissingReportFilters(
+        { projectId: "p1", clientId: "c1", tag: "Design" },
+        [{ id: "p1" }],
+        [{ id: "c1" }],
+        ["design"]
+      )
+    ).toEqual({ projectId: "p1", clientId: "c1", tag: "design" });
   });
 });

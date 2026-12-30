@@ -61,6 +61,34 @@ export function canonicalReportTag(options: readonly string[], tag: string | nul
   return options.find((option) => option.trim().toLowerCase() === needle) ?? tag;
 }
 
+/**
+ * Drop a project, client, or tag filter whose id is gone. A stale report link
+ * would otherwise hide every hour behind an unnamed chip.
+ */
+export function pruneMissingReportFilters(
+  filters: { projectId: string | null; clientId: string | null; tag: string | null },
+  projects: readonly { id: string }[],
+  clients: readonly { id: string }[],
+  tags: readonly string[]
+): { projectId: string | null; clientId: string | null; tag: string | null } {
+  const projectId =
+    filters.projectId && projects.some((project) => project.id === filters.projectId)
+      ? filters.projectId
+      : null;
+  const clientId =
+    filters.clientId && clients.some((client) => client.id === filters.clientId)
+      ? filters.clientId
+      : null;
+  const knownTag =
+    !!filters.tag &&
+    tags.some((option) => option.trim().toLowerCase() === filters.tag!.trim().toLowerCase());
+  return {
+    projectId,
+    clientId,
+    tag: knownTag ? canonicalReportTag(tags, filters.tag) : null,
+  };
+}
+
 /** First spelling wins, so a task tag keeps its casing when a session stored another. */
 export function uniqueReportTags(tags: readonly string[]): string[] {
   const seen = new Set<string>();

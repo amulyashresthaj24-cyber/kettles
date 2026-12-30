@@ -25,7 +25,7 @@ import { PageLayout, PageHeader } from "@/components/layout";
 import type { DateRange } from "@/lib/report-dates";
 import { getMonthRange, getWeekRange, getYearRange, parseReportCursor, parseReportYear, rangeDayCount, reportOffsetIsUsable } from "@/lib/report-dates";
 import type { ReportFilters, TimeLogSort } from "@/lib/report/data";
-import { buildReportData, buildTimeLog, canonicalReportTag, summarizeOlderUnbilled, uniqueReportTags, UNTAGGED } from "@/lib/report/data";
+import { buildReportData, buildTimeLog, canonicalReportTag, pruneMissingReportFilters, summarizeOlderUnbilled, uniqueReportTags, UNTAGGED } from "@/lib/report/data";
 import { DEFAULT_WEEKLY_TARGET_HOURS } from "@/lib/report/constants";
 import type { ReportFilterState } from "@/components/report/ReportFilterBar";
 import { ReportFilterBar } from "@/components/report/ReportFilterBar";
@@ -244,6 +244,7 @@ export default function ReportPage() {
   );
 
   // A link can carry Design while the menu kept design. Show the menu spelling.
+  // After the workspace loads, drop a project, client, or tag that no longer exists.
   useEffect(() => {
     if (!filters.tag) return;
     const canonical = canonicalReportTag(tagOptions, filters.tag);
@@ -251,6 +252,19 @@ export default function ReportPage() {
       setFilters((current) => ({ ...current, tag: canonical }));
     }
   }, [filters.tag, tagOptions]);
+
+  useEffect(() => {
+    if (!initialLoadComplete) return;
+    const next = pruneMissingReportFilters(filters, projects, clients, tagOptions);
+    if (
+      next.projectId === filters.projectId &&
+      next.clientId === filters.clientId &&
+      next.tag === filters.tag
+    ) {
+      return;
+    }
+    setFilters((current) => ({ ...current, ...next }));
+  }, [initialLoadComplete, projects, clients, tagOptions, filters]);
 
   const totals = data.totals;
 
