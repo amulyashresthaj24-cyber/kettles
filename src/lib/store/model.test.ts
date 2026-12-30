@@ -456,7 +456,7 @@ describe("dropDeletedElsewhere", () => {
     ]);
   });
 
-  it("keeps local rows, queued writes, parked writes, the open timer, and recent writes", () => {
+  it("keeps local rows, queued writes, parked writes, and recent writes", () => {
     const local = session({ id: "k3j4h5g6f7d8s9a0", updatedAt: NOW - 120_000 });
     const queued = session({ id: OTHER, updatedAt: NOW - 120_000 });
     const parkedId = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
@@ -475,7 +475,12 @@ describe("dropDeletedElsewhere", () => {
     ).map((s) => s.id);
     pendingUpdates.delete(OTHER);
     deadLetters.length = 0;
-    expect(kept.sort()).toEqual([local.id, OTHER, parkedId, REMOTE, recent.id].sort());
+    expect(kept.sort()).toEqual([local.id, OTHER, parkedId, recent.id].sort());
+  });
+
+  it("drops an old open timer the complete read no longer has", () => {
+    const active = session({ id: REMOTE, updatedAt: NOW - 120_000, state: "running", paused: false });
+    expect(dropDeletedElsewhere([active], remoteRead([], true), REMOTE)).toEqual([]);
   });
 });
 

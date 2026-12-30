@@ -1333,6 +1333,82 @@ describe("incremental session sync", () => {
     expect(useApp.getState().sessions.map((s) => s.id)).toEqual([remoteRow(1, 0).id]);
   });
 
+  it("drops an open timer discarded on another device", async () => {
+    const startedAt = Date.now() - 120_000;
+    const running = {
+      id: REMOTE_ID,
+      taskId: TASK_ID,
+      projectId: PROJECT_ID,
+      billable: true,
+      startedAt,
+      durationSeconds: 0,
+      paused: false,
+      state: "running",
+      isDraft: false,
+      notes: [],
+      updatedAt: Date.now() - 120_000,
+    } as Session;
+    remoteSessions = [running];
+    await useApp.getState().loadSessions();
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+
+    remoteSessions = [];
+    await useApp.getState().loadSessions();
+
+    expect(useApp.getState().sessions).toEqual([]);
+    expect(useApp.getState().activeSessionId).toBeNull();
+  });
+
+  it("clears the open timer as soon as a refresh sees it confirmed", async () => {
+    const startedAt = Date.now() - 120_000;
+    const running = {
+      id: REMOTE_ID,
+      taskId: TASK_ID,
+      projectId: PROJECT_ID,
+      billable: true,
+      startedAt,
+      durationSeconds: 0,
+      paused: false,
+      state: "running",
+      isDraft: false,
+      notes: [],
+      updatedAt: Date.now() - 120_000,
+    } as Session;
+    const otherId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const unacked = {
+      ...running,
+      id: otherId,
+      state: "confirmed",
+      paused: true,
+      endedAt: startedAt + 60_000,
+      durationSeconds: 60,
+      unacked: true,
+      updatedAt: Date.now() - 90_000,
+    } as Session;
+    useApp.setState({ sessions: [running, unacked], activeSessionId: REMOTE_ID });
+    remoteSessions = [
+      {
+        ...running,
+        state: "confirmed",
+        paused: true,
+        endedAt: startedAt + 90_000,
+        durationSeconds: 90,
+        updatedAt: Date.now(),
+      },
+      { ...unacked, unacked: undefined },
+    ];
+
+    const release = holdWrites();
+    const loading = useApp.getState().loadSessions();
+    await tick();
+    await tick();
+    await tick();
+    expect(useApp.getState().sessions.find((session) => session.id === REMOTE_ID)?.state).toBe("confirmed");
+    expect(useApp.getState().activeSessionId).toBeNull();
+    release();
+    await loading;
+  });
+
   it("keeps a session that only exists on this device through a complete read", async () => {
     remoteSessions = [remoteRow(1, T0 + 1000)];
     const local = { ...remoteRow(9, 0), id: uid() };

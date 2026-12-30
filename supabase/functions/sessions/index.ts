@@ -37,6 +37,9 @@ async function replaySessionCreate(
   endedAt: string | null,
   duration: number
 ) {
+  // A lost create response can be retried after the hours were already
+  // confirmed. Replaying the open create would reopen them.
+  if (existing.ended_at && !endedAt) return existing;
   const updateData: Record<string, unknown> = {
     data: mergeEntityData(existing.data, data),
     started_at: startedAt,

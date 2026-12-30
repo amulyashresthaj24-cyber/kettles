@@ -251,10 +251,12 @@ export async function fetchRemoteSessions(state: State): Promise<RemoteSessions>
  * After a complete read, drop cached sessions the server no longer has: they
  * were deleted on another device. They used to stay in the cache, and in the
  * reports, forever. Never dropped: local rows not created yet, rows with a
- * queued or parked write, the open timer, and anything written in the last
- * minute (its create may have landed after the read began).
+ * queued or parked write, and anything written in the last minute (its create
+ * may have landed after the read began). The open timer is not kept just
+ * because it is active: a discard on another device has to drop it too.
  */
-export function dropDeletedElsewhere(merged: Session[], remote: RemoteSessions, activeId: string | null): Session[] {
+export function dropDeletedElsewhere(merged: Session[], remote: RemoteSessions, _activeId?: string | null): Session[] {
+  void _activeId;
   if (!remote.complete) return merged;
   const remoteIds = new Set(remote.sessions.map((s) => s.id));
   const engine = getSyncEngine();
@@ -267,7 +269,6 @@ export function dropDeletedElsewhere(merged: Session[], remote: RemoteSessions, 
       remoteIds.has(s.id) ||
       pending.has(s.id) ||
       parked.has(s.id) ||
-      s.id === activeId ||
       (s.updatedAt ?? 0) >= recent
   );
 }

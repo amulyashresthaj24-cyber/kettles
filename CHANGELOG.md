@@ -9,6 +9,8 @@
 - Starting a timer checks the server first, so a clock opened in the extension or on another device is kept instead of running a second one.
 - Reviewing a draft also checks for a timer already open on the server.
 - The signed-in app refreshes sessions while it is open, so a timer paused or ended in the extension does not keep running on screen.
+- A session refresh updates the open timer immediately, and a timer discarded on another device drops off even if it was still the open clock here.
+- Retrying a timer create no longer reopens hours that were already confirmed.
 - A timer waiting for review is labelled as review on the timer, Analog home, and the session banner.
 - Tray Start Timer opens the timer when nothing is running, and Review Timer opens a session waiting to be logged.
 - The dashboard and task detail no longer call a paused timer running.

@@ -240,6 +240,8 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       const reconciled = reconcileOpenTimers(frozenSessions, get().activeSessionId);
       set({
         sessions: ackLocalSessionRepairs(merged, reconciled.sessions),
+        activeSessionId: reconciled.activeSessionId,
+        pendingIdleRecoverySessionId: pendingIdleId(reconciled.sessions),
         ...sessionSyncMarks(remote),
       });
       await persistReopenedTimers(merged, repaired);
