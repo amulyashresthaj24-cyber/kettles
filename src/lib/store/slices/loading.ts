@@ -3,7 +3,7 @@
 import { api } from "../../supabase";
 import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
-import { freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
+import { clearRunningFrozenAt, freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
 import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
@@ -90,6 +90,20 @@ async function persistClassifiedTimers(before: Session[], after: Session[]) {
   }
 }
 
+/** Persist a cleared pause stamp so a resumed timer stays running on the server. */
+async function persistClearedFrozenAt(before: Session[], after: Session[]) {
+  const previous = new Map(before.map((session) => [session.id, session]));
+  for (const session of after) {
+    const prior = previous.get(session.id);
+    if (!prior?.frozenAt || session.frozenAt || session.state !== "running" || !isRemoteId(session.id)) continue;
+    try {
+      await persistSessionPatch(session.id, { frozenAt: null });
+    } catch (error) {
+      console.warn("Could not clear a stale pause stamp on a running timer:", error);
+    }
+  }
+}
+
 /** Persist a cleared end time so a reopened timer stays open on the server. */
 async function persistReopenedTimers(before: Session[], after: Session[]) {
   const previous = new Map(before.map((session) => [session.id, session]));
@@ -131,7 +145,10 @@ async function replayUnackedSessions(get: GetState) {
   for (const session of unacked) {
     const { unacked: _flag, id, ...payload } = session;
     try {
-      await persistSessionPatch(id, payload);
+      await persistSessionPatch(
+        id,
+        session.state === "running" ? { ...payload, frozenAt: null } : payload
+      );
     } catch (error) {
       console.warn("Could not resend an unacked session edit:", error);
     }
@@ -217,10 +234,13 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         remote,
         get().activeSessionId
       );
-      const repaired = repairClassifiedTimers(reopenEndedTimers(repairStaleResumedAt(merged)));
+      const repaired = repairClassifiedTimers(
+        clearRunningFrozenAt(reopenEndedTimers(repairStaleResumedAt(merged)))
+      );
       const mergedSessions = freezeStaleRunning(repaired);
       set({ sessions: mergedSessions, ...sessionSyncMarks(remote) });
       await persistReopenedTimers(merged, repaired);
+      await persistClearedFrozenAt(merged, repaired);
       await persistClassifiedTimers(merged, repaired);
       await persistFrozenSessions(repaired, mergedSessions);
       await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
@@ -273,7 +293,9 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         remoteSessions,
         get().activeSessionId
       );
-      const repairedSessions = repairClassifiedTimers(reopenEndedTimers(repairStaleResumedAt(mergedSessions)));
+      const repairedSessions = repairClassifiedTimers(
+        clearRunningFrozenAt(reopenEndedTimers(repairStaleResumedAt(mergedSessions)))
+      );
       const sessions = freezeStaleRunning(repairedSessions);
 
       const tasks = reconcileSessionTasks(
@@ -304,6 +326,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         ...sessionSyncMarks(remoteSessions),
       });
       await persistReopenedTimers(mergedSessions, repairedSessions);
+      await persistClearedFrozenAt(mergedSessions, repairedSessions);
       await persistClassifiedTimers(mergedSessions, repairedSessions);
       await persistFrozenSessions(repairedSessions, sessions);
       await recoverOrphanLocalSessions(get, set, remoteSessionsFiltered);
@@ -348,9 +371,13 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const todayStartMs = todayStart.getTime();
-    const tasksToArchive = get().tasks.filter(
-      (t) => t.status === "done" && t.completedAt && t.completedAt < todayStartMs && !t.archived
-    );
+    const tasksToArchive = get().tasks.filter((t) => {
+      if (t.status !== "done" || t.archived) return false;
+      // Older completed tasks never stored completedAt. Fall back to the last
+      // edit so they still leave the active list the next day.
+      const completedAt = t.completedAt ?? t.updatedAt ?? t.createdAt;
+      return !!completedAt && completedAt < todayStartMs;
+    });
 
     const projectsToArchive = get().projects.filter((p) => {
       if (p.status !== "completed" || p.archived || p.archivedAt) return false;

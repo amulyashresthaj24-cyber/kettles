@@ -60,6 +60,12 @@
 - An agent draft, or a draft split off by idle recovery, stays on screen when the server refuses to store it.
 - Mark billed keeps closing the rest of a loose invoice line when one hour's stamp is refused.
 - A session list that hits the paging ceiling fails instead of dropping the older hours.
+- Resuming a timer clears the pause stamp on the server, so a reload cannot put that old pause back on a running clock.
+- Idle "Finish there" parks an unclassified draft instead of banking hours with no task.
+- Idle "Finish there" grants the same Game Mode reward as confirming the timer.
+- Game Mode no longer retries awards that already synced just because the bootstrap ledger stopped at the latest 100 rows.
+- A finished task with no completion stamp still archives the next day.
+- Clearing a task or session field on the server drops that key instead of storing an empty value.
 
 ## [1.1.13] - 2026-12-23
 

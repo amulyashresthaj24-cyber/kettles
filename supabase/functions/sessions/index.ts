@@ -341,10 +341,7 @@ serve(withCors(async (req) => {
           });
         }
 
-        const mergedData = {
-          ...currentData?.data,
-          ...patched.data,
-        };
+        const mergedData = mergeEntityData(currentData?.data, patched.data);
         
         const updateData: any = {
           data: mergedData,

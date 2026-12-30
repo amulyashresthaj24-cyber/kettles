@@ -45,6 +45,9 @@ export function describeIdleResolution(
     case "drafted":
       return `Saved ${gap} as a draft to classify. Back at ${total}.`;
     case "finished":
+      if (resolution.patch.state === "draft") {
+        return `Saved ${total} as a draft to classify.`;
+      }
       return `Finished at ${clockTime(recovery.idleStartedAt)}. ${total} logged.`;
     case "trimmed":
     default:
@@ -59,7 +62,10 @@ export function clockTime(ms: number): string {
 
 export interface IdleResolution {
   /** Patch for the session that owned the gap. */
-  patch: Partial<Session>;
+  patch: Omit<Partial<Session>, "frozenAt" | "endedAt"> & {
+    frozenAt?: number | null;
+    endedAt?: number | null;
+  };
   /**
    * A new unclassified entry covering the gap itself, for `save_as_draft`.
    * The user was doing *something* — a meeting, a call — and it should be
@@ -98,11 +104,13 @@ export function resolveIdleRecovery(
 
   // Resuming always opens a new stretch. `startedAt` stays immutable — see
   // session-timeline.ts — so the resume point goes in `resumedAt`.
-  const resumePatch: Partial<Session> = {
+  const resumePatch: IdleResolution["patch"] = {
     state: "running",
     paused: false,
     resumedAt: now,
-    frozenAt: undefined,
+    // Null, not undefined: JSON drops undefined and the pause stamp would stay
+    // on the server row.
+    frozenAt: null,
     pendingIdleRecovery: resolved,
     updatedAt: now,
   };
@@ -141,22 +149,37 @@ export function resolveIdleRecovery(
         clearsActiveSession: false,
       };
 
-    case "finish_at_idle":
+    case "finish_at_idle": {
       // The session really ended when the user walked away, so that is the end.
+      // An unclassified draft is not hours yet. Confirming it here used to bank
+      // the time with no task, which Confirm already refuses.
+      const unclassified = !session.taskId && session.isDraft !== false;
       return {
-        patch: {
-          state: "confirmed",
-          paused: true,
-          endedAt: recovery.idleStartedAt,
-          durationSeconds: banked,
-          isDraft: false,
-          frozenAt: undefined,
-          pendingIdleRecovery: resolved,
-          updatedAt: now,
-        },
+        patch: unclassified
+          ? {
+              state: "draft",
+              paused: true,
+              endedAt: recovery.idleStartedAt,
+              durationSeconds: banked,
+              isDraft: true,
+              frozenAt: recovery.idleStartedAt,
+              pendingIdleRecovery: resolved,
+              updatedAt: now,
+            }
+          : {
+              state: "confirmed",
+              paused: true,
+              endedAt: recovery.idleStartedAt,
+              durationSeconds: banked,
+              isDraft: false,
+              frozenAt: null,
+              pendingIdleRecovery: resolved,
+              updatedAt: now,
+            },
         draft: null,
         clearsActiveSession: true,
       };
+    }
 
     case "resume_trimmed":
     default:

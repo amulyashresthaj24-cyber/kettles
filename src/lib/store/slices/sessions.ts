@@ -448,7 +448,12 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     set({
       sessions: [
-        ...get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+        ...get().sessions.map((s) => {
+          if (s.id !== id) return s;
+          const next = { ...s, ...patch } as Session;
+          if (patch.frozenAt == null) delete next.frozenAt;
+          return next;
+        }),
         ...(draft ? [draft] : []),
       ],
       pendingIdleRecoverySessionId: null,
@@ -493,6 +498,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
               ? error.message
               : "Failed to save idle draft",
         });
+      }
+    }
+
+    if (action === "finish_at_idle" && get().preferences?.gameModeEnabled) {
+      const banked = get().sessions.find((s) => s.id === id);
+      if (banked && (banked.state ?? "confirmed") === "confirmed") {
+        void get().awardSessionConfirmation(banked, false);
       }
     }
 
@@ -571,7 +583,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       paused: false as const,
       state: "running" as const,
       resumedAt: Date.now(),
-      frozenAt: undefined,
+      // JSON drops `undefined`, so the pause stamp has to be sent as null or
+      // a later load puts the old freeze back on a running timer.
+      frozenAt: null,
       // Review already clears the local end. The server row can still hold it,
       // and a later load would treat that row as finished.
       endedAt: null,
@@ -623,7 +637,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       state: "running" as const,
       paused: false,
       resumedAt: Date.now(),
-      frozenAt: undefined,
+      frozenAt: null,
       endedAt: null,
       isDraft: normalized.isDraft === true,
     };

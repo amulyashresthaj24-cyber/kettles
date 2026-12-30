@@ -58,7 +58,7 @@ describe("resolveIdleRecovery — resume_trimmed", () => {
     expect(patch.state).toBe("running");
     expect(patch.paused).toBe(false);
     expect(patch.resumedAt).toBe(T0);
-    expect(patch.frozenAt).toBeUndefined();
+    expect(patch.frozenAt).toBeNull();
     expect(patch.pendingIdleRecovery?.status).toBe("trimmed");
     expect(draft).toBeNull();
     expect(clearsActiveSession).toBe(false);
@@ -141,7 +141,22 @@ describe("resolveIdleRecovery — finish_at_idle", () => {
     expect(patch.endedAt).toBe(T0 - 10 * MIN); // idle start, not now
     expect(patch.durationSeconds).toBe(25 * 60); // banked, nothing added
     expect(patch.isDraft).toBe(false);
+    expect(patch.frozenAt).toBeNull();
     expect(patch.pendingIdleRecovery?.status).toBe("finished");
+    expect(clearsActiveSession).toBe(true);
+  });
+
+  it("parks an unclassified draft instead of banking hours with no task", () => {
+    const { patch, clearsActiveSession } = resolveIdleRecovery(
+      session({ taskId: "", isDraft: true }),
+      recovery(),
+      "finish_at_idle",
+      T0
+    );
+
+    expect(patch.state).toBe("draft");
+    expect(patch.isDraft).toBe(true);
+    expect(patch.endedAt).toBe(T0 - 10 * MIN);
     expect(clearsActiveSession).toBe(true);
   });
 
@@ -206,6 +221,13 @@ describe("describeIdleResolution", () => {
     const r = recovery();
     const res = resolveIdleRecovery(session(), r, "finish_at_idle", T0);
     expect(describeIdleResolution(res, session(), r, T0)).toContain("25m logged.");
+  });
+
+  it("says an unclassified finish was saved as a draft", () => {
+    const r = recovery();
+    const draft = session({ taskId: "", isDraft: true });
+    const res = resolveIdleRecovery(draft, r, "finish_at_idle", T0);
+    expect(describeIdleResolution(res, draft, r, T0)).toBe("Saved 25m as a draft to classify.");
   });
 
   it("never praises and never blames", () => {

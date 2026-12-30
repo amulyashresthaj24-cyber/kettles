@@ -176,7 +176,7 @@ serve(withCors(async (req) => {
 
       const profileRow = await ensureProfileRow(supabase, user.id, displayName);
 
-      const [{ data: ledgerRows, error: ledgerErr }, { data: rewardRows, error: rewardsErr }] =
+      const [{ data: ledgerRows, error: ledgerErr }, { data: rewardRows, error: rewardsErr }, keyRows] =
         await Promise.all([
           supabase
             .from('character_ledger')
@@ -190,6 +190,15 @@ serve(withCors(async (req) => {
             .eq('user_id', user.id)
             .eq('archived', false)
             .order('created_at', { ascending: false }),
+          fetchAllPages((from, to) =>
+            supabase
+              .from('character_ledger')
+              .select('idempotency_key')
+              .eq('user_id', user.id)
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: true })
+              .range(from, to)
+          ),
         ]);
 
       if (ledgerErr) throw ledgerErr;
@@ -200,7 +209,9 @@ serve(withCors(async (req) => {
         profile: mapProfileRow(profileRow),
         ledger,
         customRewards: (rewardRows || []).map(mapCustomRewardRow),
-        awardedKeys: ledger.map((e: { idempotencyKey: string }) => e.idempotencyKey),
+        awardedKeys: keyRows
+          .map((row: { idempotency_key?: string }) => row.idempotency_key)
+          .filter((key: string | undefined): key is string => !!key),
       });
     }
 

@@ -182,7 +182,11 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
       const serverKeys = new Set(
         payload.awardedKeys ?? payload.ledger.map((entry) => entry.idempotencyKey)
       );
-      const pending = mergedKeys.filter((key) => !serverKeys.has(key));
+      // The bootstrap ledger is the latest 100 rows. An older synced award is
+      // missing from that list, and retrying it on every load used to stall
+      // Game Mode. Only keys that still have a local ledger row can be unsynced.
+      const localLedgerKeys = new Set(get().characterLedger.map((entry) => entry.idempotencyKey));
+      const pending = mergedKeys.filter((key) => !serverKeys.has(key) && localLedgerKeys.has(key));
       const localProfile = get().character;
       const pendingKeys = new Set(pending);
       // Keep unsynced local ledger rows. Replacing the ledger first makes the

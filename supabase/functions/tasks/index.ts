@@ -223,10 +223,7 @@ serve(withCors(async (req) => {
         if (sanitized.status === 'in_progress') {
           sanitized.status = 'doing';
         }
-        const mergedData = {
-          ...(currentData?.data || {}),
-          ...sanitized,
-        };
+        const mergedData = mergeEntityData(currentData?.data, sanitized);
         
         const updateData: any = { data: mergedData };
         

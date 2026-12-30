@@ -64,6 +64,21 @@ export function reopenEndedTimers(sessions: Session[]): Session[] {
 }
 
 /**
+ * A running timer cannot still be frozen at the last pause. Resume used to
+ * drop `frozenAt` only on this device, so a later load put the pause stamp
+ * back and Adjust treated that old pause as the end of the live stretch.
+ */
+export function clearRunningFrozenAt(sessions: Session[]): Session[] {
+  return sessions.map((session) => {
+    if (session.frozenAt == null) return session;
+    if (normalizeSession(session).state !== "running") return session;
+    const next = { ...session };
+    delete next.frozenAt;
+    return next;
+  });
+}
+
+/**
  * A timer that already has a task, or that stayed classified after the task
  * was deleted, is not waiting for a name. Saving it as a draft used to stamp
  * `isDraft`, and a later reload treated the running timer as unclassified.

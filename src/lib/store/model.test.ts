@@ -26,6 +26,7 @@ import {
   STALE_RUNNING_THRESHOLD_MS,
   freezeStaleRunning,
   reopenEndedTimers,
+  clearRunningFrozenAt,
   repairClassifiedTimers,
   isClassifiedSession,
   isRemoteId,
@@ -105,6 +106,21 @@ describe("reopenEndedTimers", () => {
     const endedAt = NOW;
     const confirmed = session({ state: "confirmed", paused: true, endedAt });
     expect(reopenEndedTimers([confirmed])[0]).toBe(confirmed);
+  });
+});
+
+describe("clearRunningFrozenAt", () => {
+  it("drops a pause stamp the server left on a running timer", () => {
+    const [cleared] = clearRunningFrozenAt([
+      session({ state: "running", paused: false, frozenAt: NOW - 60_000 }),
+    ]);
+    expect(cleared.frozenAt).toBeUndefined();
+    expect(cleared.state).toBe("running");
+  });
+
+  it("leaves a paused timer frozen", () => {
+    const paused = session({ state: "paused", paused: true, frozenAt: NOW });
+    expect(clearRunningFrozenAt([paused])[0]).toBe(paused);
   });
 });
 

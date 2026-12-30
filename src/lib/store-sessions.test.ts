@@ -368,6 +368,13 @@ describe("session timeline", () => {
 
     expect(active().startedAt).toBe(startedAt);
     expect(active().resumedAt).toBe(t0 + 30 * MIN);
+    expect(active().frozenAt).toBeUndefined();
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ state: "running", frozenAt: null }),
+      })
+    );
   });
 
   it("survives repeated pause/resume cycles without inflating", async () => {
@@ -1182,7 +1189,43 @@ describe("reopened drafts stay timers", () => {
       expect.objectContaining({
         method: "update",
         id: REMOTE_ID,
-        payload: expect.objectContaining({ state: "running", endedAt: null }),
+        payload: expect.objectContaining({ state: "running", endedAt: null, frozenAt: null }),
+      })
+    );
+  });
+
+  it("clears a stale pause stamp when a running timer is loaded", async () => {
+    const startedAt = Date.now() - 120_000;
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        resumedAt: startedAt + 60_000,
+        durationSeconds: 60,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        frozenAt: startedAt + 30_000,
+        notes: [],
+        updatedAt: Date.now(),
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadSessions();
+
+    const loaded = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(loaded?.state).toBe("running");
+    expect(loaded?.frozenAt).toBeUndefined();
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({ frozenAt: null }),
       })
     );
   });
@@ -2482,5 +2525,43 @@ describe("completed projects archive the next day", () => {
     expect(useApp.getState().projects[0]).toEqual(
       expect.objectContaining({ id: PROJECT_ID, archived: true, status: "archived" })
     );
+  });
+
+  it("archives a task finished yesterday, including older rows with no completedAt", async () => {
+    const yesterday = Date.now() - 26 * 60 * 60 * 1000;
+    useApp.setState({
+      lastDailyArchiveDate: undefined,
+      tasks: [
+        {
+          id: TASK_ID,
+          title: "Write the report",
+          projectId: PROJECT_ID,
+          status: "done",
+          updatedAt: yesterday,
+          createdAt: yesterday,
+        } as never,
+      ],
+    });
+
+    await useApp.getState().performDailyArchive();
+
+    expect(useApp.getState().tasks[0]).toEqual(
+      expect.objectContaining({ id: TASK_ID, archived: true })
+    );
+  });
+});
+
+describe("idle finish does not bank an unclassified draft", () => {
+  it("parks the draft instead of confirming hours with no task", async () => {
+    await useApp.getState().startDraftSession(PROJECT_ID);
+    await useApp.getState().pauseSessionForIdle(300);
+    const summary = await useApp.getState().resolveIdleRecovery("finish_at_idle");
+
+    const parked = useApp.getState().sessions[0];
+    expect(summary).toContain("draft");
+    expect(parked.state).toBe("draft");
+    expect(parked.isDraft).toBe(true);
+    expect(parked.endedAt).toBeGreaterThan(0);
+    expect(useApp.getState().activeSessionId).toBeNull();
   });
 });

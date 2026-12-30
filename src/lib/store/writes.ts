@@ -332,6 +332,7 @@ export async function applySessionPatch(
       if (s.id !== id) return s;
       const next = { ...s, ...stamped } as Session;
       if ("endedAt" in stamped && stamped.endedAt == null) delete next.endedAt;
+      if ("frozenAt" in stamped && stamped.frozenAt == null) delete next.frozenAt;
       return next;
     }),
     ...(options.clearActive ? { activeSessionId: null } : {}),
