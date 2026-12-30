@@ -24,6 +24,7 @@
 - The report and shared report say the completed-task count is done work that has time in the period.
 - Adding a task no longer starts on an archived project, including from the tasks filter and an archived project's page.
 - Copying an invoice draft uses the same prepared date as the preview.
+- A copied report link stays on the site the user is already signed in to.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.

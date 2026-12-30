@@ -49,6 +49,7 @@ import {
   type AppUsageSpan,
 } from "@/lib/app-usage";
 import { getPublicShareOrigin } from "@/lib/supabase";
+import { getInternalReportOrigin } from "@/lib/site-url";
 import { WorkspaceLoading } from "@/components/WorkspaceLoading";
 
 const TimeSeriesChart = dynamic(
@@ -331,7 +332,11 @@ export default function ReportPage() {
     if (filters.tag) params.set("tag", filters.tag);
     if (filters.billable !== "all") params.set("billable", filters.billable);
     if (filters.billed !== "all") params.set("billed", filters.billed);
-    return `${getPublicShareOrigin()}/report?${params.toString()}`;
+    const origin = getInternalReportOrigin(
+      typeof window !== "undefined" ? window.location.origin : null,
+      getPublicShareOrigin()
+    );
+    return `${origin}/report?${params.toString()}`;
   };
 
   // ── Render ────────────────────────────────────────────────────────────────
