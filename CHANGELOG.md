@@ -21,6 +21,7 @@
 - Settings no longer offers Auto-start breaks, which never started a break.
 - A report link to a deleted project, client, or tag no longer hides every hour behind an unnamed filter.
 - Opening logs for an archived project keeps that project's name on the report filter.
+- The report and shared report say the completed-task count is done work that has time in the period.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.

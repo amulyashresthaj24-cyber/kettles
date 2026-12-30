@@ -588,7 +588,7 @@ export default function SharePage() {
                 icon={<Clock size={14} className="text-text-faint" />}
                 label="Sessions"
                 value={String(totals.sessionCount)}
-                sub={`${totals.tasksCompleted} tasks completed`}
+                sub={`${totals.tasksCompleted} done with time logged`}
               />
               {/* Only present when the owner opted into the split — the payload
                   carries no agent segments otherwise, so this stays hidden. */}

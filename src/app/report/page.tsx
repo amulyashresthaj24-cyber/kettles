@@ -481,7 +481,7 @@ export default function ReportPage() {
                 icon={<CheckCircle size={14} className="text-success" />}
                 label="Tasks Completed"
                 value={totals.tasksCompleted > 0 ? String(totals.tasksCompleted) : "–"}
-                sub="worked on in this period"
+                sub="done, with time in this period"
               />
               {/* Only shown once an agent has actually run — an always-present
                   "0h" card is noise for anyone not working with AI. */}
