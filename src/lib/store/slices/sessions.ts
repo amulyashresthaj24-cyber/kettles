@@ -60,8 +60,8 @@ function dropLocalStart(localId: string, get: GetState, set: SetState) {
  * another device. The new clock is already on screen; if the server already
  * has one open, take the local start back down and keep the server timer.
  */
-async function adoptRemoteOpenTimers(get: GetState, set: SetState): Promise<void> {
-  if (!isOnline()) return;
+async function adoptRemoteOpenTimers(get: GetState, set: SetState): Promise<boolean> {
+  if (!isOnline()) return true;
   try {
     try {
       await getSyncEngine().flush();
@@ -71,7 +71,7 @@ async function adoptRemoteOpenTimers(get: GetState, set: SetState): Promise<void
     await settleWrites("sessions");
     const listed = await api.sessions.list({ active: true });
     const remoteOpen = (listed.sessions ?? []).map((session) => normalizeSession(session)).filter(isOpenTimer);
-    if (remoteOpen.length === 0) return;
+    if (remoteOpen.length === 0) return true;
     const byId = new Map(get().sessions.map((session) => [session.id, session]));
     for (const row of remoteOpen) {
       byId.set(row.id, normalizeSession({ ...byId.get(row.id), ...row }));
@@ -81,8 +81,10 @@ async function adoptRemoteOpenTimers(get: GetState, set: SetState): Promise<void
       sessions: reconciled.sessions,
       activeSessionId: reconciled.activeSessionId,
     });
+    return true;
   } catch {
-    // Review still has the local open-timer check, and the server refuses a reopen beside another open row.
+    // Online, but the open-timer check failed. Opening the draft could leave two clocks.
+    return false;
   }
 }
 
@@ -1059,7 +1061,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       set({ error: "That draft has expired." });
       return false;
     }
-    await adoptRemoteOpenTimers(get, set);
+    if (!(await adoptRemoteOpenTimers(get, set))) {
+      set({ error: "Couldn't check for another open timer." });
+      return false;
+    }
     // Opening a draft while another timer is open used to leave that timer
     // running in the background, still counting, with no clock on screen.
     if (isClosingSession() || get().sessions.some((row) => row.id !== id && isOpenTimer(row))) {

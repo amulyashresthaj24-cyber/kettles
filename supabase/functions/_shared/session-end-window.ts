@@ -50,6 +50,18 @@ export function sessionRowIsOpen(row: {
   return row.ended_at == null;
 }
 
+/**
+ * A saved draft keeps `ended_at` empty. Reviewing it still opens a timer, so
+ * the reopen check cannot wait for a leftover end stamp.
+ */
+export function sessionUpdateOpensTimer(
+  current: { ended_at?: string | null; data?: { state?: unknown } | null },
+  nextState: unknown
+): boolean {
+  if (sessionRowIsOpen(current)) return false;
+  return nextState === "running" || nextState === "paused" || nextState === "finishing";
+}
+
 /** A missing-end row belongs in a share window only after its repaired end is known. */
 export function missingEndInWindow(endedIso: string | null, startIso: string, endIso: string): boolean {
   return !!endedIso && endedIso >= startIso && endedIso <= endIso;

@@ -4,6 +4,7 @@ import {
   SESSION_OPEN_OR,
   missingEndInWindow,
   sessionRowIsOpen,
+  sessionUpdateOpensTimer,
   sessionEndedInWindowOr,
   sessionEndedSinceOr,
 } from "./session-end-window";
@@ -47,6 +48,15 @@ describe("session end window filters", () => {
     expect(sessionRowIsOpen({ ended_at: null, data: { state: "confirmed" } })).toBe(false);
     expect(sessionRowIsOpen({ ended_at: "2026-03-01T00:00:00.000Z", data: { state: "running" } })).toBe(true);
     expect(sessionRowIsOpen({ ended_at: null, data: {} })).toBe(true);
+  });
+
+  it("treats reviewing a saved draft as opening a timer even when the end is already empty", () => {
+    expect(sessionUpdateOpensTimer({ ended_at: null, data: { state: "draft" } }, "finishing")).toBe(true);
+    expect(sessionUpdateOpensTimer({ ended_at: null, data: { state: "draft" } }, "draft")).toBe(false);
+    expect(sessionUpdateOpensTimer({ ended_at: null, data: { state: "paused" } }, "running")).toBe(false);
+    expect(
+      sessionUpdateOpensTimer({ ended_at: "2026-03-01T00:00:00.000Z", data: { state: "running" } }, "running")
+    ).toBe(false);
   });
 
   it("keeps a JSONB-only end only when the repaired time falls in the window", () => {

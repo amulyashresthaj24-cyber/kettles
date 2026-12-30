@@ -106,6 +106,8 @@ let apiRefusesSessionUpdates = false;
 let apiRefusesSessionCreates = false;
 /** Session deletes are refused by the server (a 4xx, not an outage). */
 let apiRefusesDeletes = false;
+/** The open-timer list fails, so review cannot see another device's clock. */
+let apiListFails = false;
 /** Refuse only the draft classify update, so a following confirm can still land. */
 let apiRefusesClassify = false;
 /** Refuse the Nth session update (1-based). 0 disables the refusal. */
@@ -187,6 +189,7 @@ vi.mock("./supabase", () => ({
       },
       list: async (filters?: { updatedSince?: number }) => {
         apiCalls.push({ method: "list", payload: filters });
+        if (apiListFails) throw new Error("Can't list sessions");
         const snapshot = remoteSessions;
         if (holdSessionReads) await holdSessionReads;
         if (filters?.updatedSince === undefined) return { sessions: snapshot };
@@ -342,6 +345,7 @@ beforeEach(() => {
   apiRefusesSessionUpdates = false;
   apiRefusesSessionCreates = false;
   apiRefusesDeletes = false;
+  apiListFails = false;
   apiRefusesClassify = false;
   refuseSessionUpdateOnCall = 0;
   sessionUpdateCalls = 0;
@@ -1675,6 +1679,29 @@ describe("reopened drafts stay timers", () => {
     expect(useApp.getState().sessions.find((session) => session.id === running.id)?.state).toBe("running");
     expect(useApp.getState().sessions.find((session) => session.id === draft.id)?.state).toBe("draft");
     expect(useApp.getState().error).toContain("open timer");
+  });
+
+  it("does not review a saved draft when the open-timer check fails", async () => {
+    const draft: Session = {
+      id: REMOTE_ID,
+      taskId: TASK_ID,
+      projectId: PROJECT_ID,
+      billable: false,
+      startedAt: Date.now() - 60_000,
+      durationSeconds: 60,
+      paused: true,
+      state: "draft",
+      isDraft: false,
+      frozenAt: Date.now(),
+      notes: [],
+    };
+    useApp.setState({ sessions: [draft], activeSessionId: null, error: null });
+    apiListFails = true;
+
+    expect(await useApp.getState().reviewDraftSession(draft.id)).toBe(false);
+    expect(useApp.getState().sessions[0]?.state).toBe("draft");
+    expect(useApp.getState().activeSessionId).toBeNull();
+    expect(useApp.getState().error).toBeTruthy();
   });
 
   it("does not review a draft when the server already has an open timer", async () => {
