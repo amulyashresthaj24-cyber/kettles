@@ -14,7 +14,7 @@ import { useProjectLogoUrl } from "./ProjectMark";
 import { useLogoDraft } from "./use-logo-draft";
 import { ProjectBillingSection } from "./ProjectBillingSection";
 import { ClientNameField } from "./ClientSelector";
-import { parseRateInput } from "@/lib/rates";
+import { parseBudgetInput, parseRateInput } from "@/lib/rates";
 import { getProjectClient, getProjectClientName } from "@/lib/clients";
 import { parseBilledThrough, todayLocalDateString } from "@/lib/billed";
 import { DialogFooter, Modal } from "@/components/ui/modal";
@@ -90,6 +90,11 @@ export function EditProjectModal({
       setError(parsedRate.error);
       return;
     }
+    const parsedBudget = parseBudgetInput(budget);
+    if (!parsedBudget.ok) {
+      setError(parsedBudget.error);
+      return;
+    }
 
     if ((logo.file || logo.removed) && !isOnline()) {
       setError("Connect to the internet to change the logo.");
@@ -117,7 +122,7 @@ export function EditProjectModal({
         icon,
         billable,
         status,
-        budget: budget ? Number(budget) : null,
+        budget: parsedBudget.value,
         hourlyRate: parsedRate.value,
         billedThrough: parseBilledThrough(billedThrough),
         clientId,

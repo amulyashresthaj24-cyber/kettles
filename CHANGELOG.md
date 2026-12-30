@@ -59,6 +59,7 @@
 - Adding or renaming a client to a name that is already saved no longer claims the client was created or updated.
 - Adding a time log just after midnight starts that hour yesterday, instead of rolling the end onto tomorrow.
 - Saving a client refuses a rate the server will not accept, including while offline.
+- Creating or editing a project refuses a negative budget before the save is queued.
 - Saving a report time log without changing the description keeps each original note.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.

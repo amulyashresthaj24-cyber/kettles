@@ -13,7 +13,7 @@ import { ProjectIconPicker } from "./ProjectIconPicker";
 import { useLogoDraft } from "./use-logo-draft";
 import { ProjectBillingSection } from "./ProjectBillingSection";
 import { ClientNameField } from "./ClientSelector";
-import { parseRateInput } from "@/lib/rates";
+import { parseBudgetInput, parseRateInput } from "@/lib/rates";
 import { findClientByNormalizedName } from "@/lib/clients";
 import { DialogFooter, Modal } from "@/components/ui/modal";
 
@@ -84,6 +84,11 @@ export function AddProjectModal({
       setError(parsedRate.error);
       return;
     }
+    const parsedBudget = parseBudgetInput(budget);
+    if (!parsedBudget.ok) {
+      setError(parsedBudget.error);
+      return;
+    }
 
     if (logo.file && !isOnline()) {
       setError("Connect to the internet to add a logo.");
@@ -100,7 +105,7 @@ export function AddProjectModal({
       icon,
       billable,
       status,
-      budget: budget ? Number(budget) : null,
+      budget: parsedBudget.value,
       hourlyRate: parsedRate.value,
     };
 

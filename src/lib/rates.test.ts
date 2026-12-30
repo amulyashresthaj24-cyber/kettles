@@ -4,6 +4,7 @@ import {
   earningsCents,
   formatHourlyRate,
   MAX_HOURLY_RATE,
+  parseBudgetInput,
   parseRateInput,
   resolveHourlyRate,
 } from "./rates";
@@ -61,6 +62,22 @@ describe("parseRateInput", () => {
   it("rounds to cents and accepts the cap", () => {
     expect(parseRateInput("99.999")).toEqual({ ok: true, value: 100 });
     expect(parseRateInput(String(MAX_HOURLY_RATE))).toEqual({ ok: true, value: MAX_HOURLY_RATE });
+  });
+});
+
+describe("parseBudgetInput", () => {
+  it("clears a blank or zero budget", () => {
+    expect(parseBudgetInput("")).toEqual({ ok: true, value: null });
+    expect(parseBudgetInput("0")).toEqual({ ok: true, value: null });
+  });
+
+  it("rejects junk and a negative budget", () => {
+    expect(parseBudgetInput("abc").ok).toBe(false);
+    expect(parseBudgetInput("-1").ok).toBe(false);
+  });
+
+  it("rounds a positive budget to cents", () => {
+    expect(parseBudgetInput("1500.555")).toEqual({ ok: true, value: 1500.56 });
   });
 });
 
