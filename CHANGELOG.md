@@ -29,6 +29,7 @@
 - A pet note saved with no live project becomes a task with no project, instead of failing.
 - Starting a timer from the companion checks the project again, so a project archived while the popup stayed open cannot take the new hours.
 - A failed share-list load no longer says there are no share links.
+- Signing out waits until unsaved settings reach the server, so those edits are not dropped.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.
