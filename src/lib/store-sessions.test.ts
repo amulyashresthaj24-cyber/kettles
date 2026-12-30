@@ -64,7 +64,8 @@ vi.mock("./sync-engine", () => ({
     hasPending: (entity: string, entityId: string) =>
       queued.some((q) => q.entity === entity && q.entityId === entityId),
     resolveId: (entity: string, entityId: string) => remapped.get(`${entity}:${entityId}`) ?? entityId,
-    getDeadLetters: () => [],
+    getDeadLetters: () => deadLetters,
+    getPendingCount: () => queued.length,
     getPendingUpdates: (entity: string) => {
       const map = new Map<string, Record<string, unknown>>();
       for (const op of queued) {
@@ -121,6 +122,7 @@ let holdSessionWrites: Promise<void> | null = null;
 let holdTaskWrites: Promise<void> | null = null;
 /** Server ids the sync engine has already minted for local rows. */
 const remapped = new Map<string, string>();
+const deadLetters: Array<{ entityId: string }> = [];
 
 function holdWrites() {
   let release!: () => void;
@@ -224,6 +226,29 @@ vi.mock("./supabase", () => ({
       delete: async () => ({}),
     },
     profile: { get: async () => null, upsert: async () => ({}) },
+    reportShares: {
+      create: async (payload: Record<string, unknown>) => {
+        apiCalls.push({ method: "reportShares.create", payload });
+        return {
+          id: "share-1",
+          token: "share-token",
+          url: "https://www.kettles.works/share?t=share-token",
+          tokenPrefix: "share-to",
+          name: payload.name,
+          filters: payload.filters,
+          options: payload.options,
+          timezone: payload.timezone,
+          passwordProtected: false,
+          expiresAt: null,
+          revokedAt: null,
+          viewCount: 0,
+          lastViewedAt: null,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          schemaVersion: 1,
+        };
+      },
+    },
   },
 }));
 
@@ -268,6 +293,7 @@ function active(): Session {
 beforeEach(() => {
   online = true;
   queued.length = 0;
+  deadLetters.length = 0;
   apiCalls = [];
   remoteSessions = [];
   apiNetworkDown = false;
@@ -3105,5 +3131,42 @@ describe("clearing optional project and client fields", () => {
         payload: expect.objectContaining({ clientId: null }),
       })
     );
+  });
+});
+
+describe("creating a report share", () => {
+  const input = {
+    name: "Client report",
+    filters: { projectId: null, clientId: null, tag: null, billable: "all" as const },
+    options: {
+      showEarnings: true,
+      showTaskTitles: true,
+      showNotes: true,
+      allowExport: true,
+      defaultPeriodMode: "month" as const,
+    },
+    timezone: "UTC",
+  };
+
+  it("creates the link once queued edits have reached the server", async () => {
+    const created = await useApp.getState().createReportShare(input);
+    expect(created.token).toBe("share-token");
+    expect(apiCalls).toContainEqual(expect.objectContaining({ method: "reportShares.create" }));
+  });
+
+  it("refuses to create a link while edits are still queued", async () => {
+    queued.push({ entity: "sessions", action: "update", entityId: REMOTE_ID, payload: {} });
+    await expect(useApp.getState().createReportShare(input)).rejects.toThrow(
+      /have not reached the server/
+    );
+    expect(apiCalls).not.toContainEqual(expect.objectContaining({ method: "reportShares.create" }));
+  });
+
+  it("refuses to create a link while a write is parked as a dead letter", async () => {
+    deadLetters.push({ entityId: REMOTE_ID });
+    await expect(useApp.getState().createReportShare(input)).rejects.toThrow(
+      /have not reached the server/
+    );
+    expect(apiCalls).not.toContainEqual(expect.objectContaining({ method: "reportShares.create" }));
   });
 });

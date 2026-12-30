@@ -41,6 +41,7 @@
 - Confirming a draft says so when the task cannot be created or renamed.
 - The logged summary says the task is completed only after that status is stored.
 - Creating a share link still shows the URL when the clipboard copy fails.
+- Creating a share link waits for recent edits to reach the server, and refuses if they have not.
 - The desktop pet says so when a note, idle answer, agent-draft review, finish, or discard is refused.
 - A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
 - Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.

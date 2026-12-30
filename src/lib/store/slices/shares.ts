@@ -2,6 +2,7 @@
 
 import { api } from "../../supabase";
 import { getSyncEngine } from "../../sync-engine";
+import { settleWrites } from "../writes";
 import type { GetState, SetState, State } from "../types";
 
 export type SharesSlice = Pick<
@@ -27,11 +28,28 @@ export const createSharesSlice = (set: SetState, get: GetState): SharesSlice => 
   },
 
   createReportShare: async (input) => {
-    // Share links read from Supabase — flush any queued local edits first.
+    // Share links read live from Supabase. Wait for in-flight writes, then
+    // refuse if anything is still queued — otherwise the client can open a
+    // report that is missing hours the owner just logged.
+    const engine = getSyncEngine();
     try {
-      await getSyncEngine().flush();
+      await engine.flush();
     } catch (error) {
       console.warn("Sync flush before createReportShare failed:", error);
+    }
+    await Promise.all([
+      settleWrites("clients"),
+      settleWrites("projects"),
+      settleWrites("tasks"),
+      settleWrites("sessions"),
+    ]);
+    try {
+      await engine.flush();
+    } catch (error) {
+      console.warn("Sync flush after settled writes failed:", error);
+    }
+    if (engine.getPendingCount() > 0 || engine.getDeadLetters().length > 0) {
+      throw new Error("Some recent edits have not reached the server yet. Try creating the link again.");
     }
     const created = await api.reportShares.create(input);
     const { token: _token, url: _url, ...share } = created;
