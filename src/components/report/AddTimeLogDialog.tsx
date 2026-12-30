@@ -202,10 +202,17 @@ export function AddTimeLogDialog({
   };
 
   const { startedAt, endedAt } = resolveEntryRange(date, from, to);
-  const durationMin =
-    endedAt > startedAt ? Math.round((endedAt - startedAt) / 60_000) : 0;
-  const hoursDecimal =
-    endedAt > startedAt ? Math.round(((endedAt - startedAt) / 3_600_000) * 100) / 100 : 0;
+  const clocksUnchanged =
+    !!editing &&
+    Math.floor(startedAt / 60_000) === Math.floor(editing.startedAt / 60_000) &&
+    Math.floor(endedAt / 60_000) === Math.floor(editing.endedAt / 60_000);
+  const loggedSeconds = clocksUnchanged
+    ? editing!.seconds
+    : endedAt > startedAt
+      ? Math.round((endedAt - startedAt) / 1000)
+      : 0;
+  const durationMin = loggedSeconds > 0 ? Math.round(loggedSeconds / 60) : 0;
+  const hoursDecimal = loggedSeconds > 0 ? Math.round((loggedSeconds / 3600) * 100) / 100 : 0;
 
   const handleSave = async () => {
     setError(null);

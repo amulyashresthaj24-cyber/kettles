@@ -1421,7 +1421,19 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         return null;
       }
 
-      const durationSeconds = Math.max(1, Math.round((input.endedAt - input.startedAt) / 1000));
+      // The edit dialog only has minute clocks. A paused timer can have a
+      // shorter worked duration than that wall span, and the original stamps
+      // can include seconds. Saving the same clocks must keep both.
+      const sameMinute = (left: number, right: number) => Math.floor(left / 60_000) === Math.floor(right / 60_000);
+      const clocksUnchanged =
+        typeof existing.endedAt === "number" &&
+        sameMinute(input.startedAt, existing.startedAt) &&
+        sameMinute(input.endedAt, existing.endedAt);
+      const startedAt = clocksUnchanged ? existing.startedAt : input.startedAt;
+      const endedAt = clocksUnchanged ? existing.endedAt! : input.endedAt;
+      const durationSeconds = clocksUnchanged
+        ? existing.durationSeconds
+        : Math.max(1, Math.round((endedAt - startedAt) / 1000));
       const notes =
         input.description !== undefined
           ? input.description.trim()
@@ -1433,8 +1445,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         taskId,
         projectId,
         billable: input.billable ?? existing.billable,
-        startedAt: input.startedAt,
-        endedAt: input.endedAt,
+        startedAt,
+        endedAt,
         durationSeconds,
         paused: true,
         state: "confirmed" as const,

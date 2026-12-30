@@ -164,7 +164,11 @@ function RemindersContent() {
   };
 
   const handleSaveEdit = () => {
-    if (!editing || !editText.trim() || !/^\d{2}:\d{2}$/.test(editTime)) return;
+    if (!editing || !editText.trim()) return;
+    if (!/^\d{2}:\d{2}$/.test(editTime)) {
+      setEditError("Pick a valid time.");
+      return;
+    }
     if (reminderAlreadyExists(reminders, editTime, editText, editing.id)) {
       setEditError("That reminder already exists at this time.");
       return;

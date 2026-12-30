@@ -36,6 +36,8 @@
 - Clearing the billed-through date field no longer reopens invoiced time. Use Clear for that.
 - Logging a timer after changing Started or Ended keeps that clock window on the timesheet.
 - The finish sheet names the session day when the hours were not all today.
+- Saving a paused timer from the report time log keeps the worked hours instead of the longer clock window.
+- Saving a reminder edit with no time now says to pick a time.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.

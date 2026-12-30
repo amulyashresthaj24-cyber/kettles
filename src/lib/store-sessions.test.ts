@@ -3312,6 +3312,36 @@ describe("paused timers keep the pause as their end", () => {
       })
     );
   });
+
+  it("keeps paused worked time when a time-log edit saves the same clocks", async () => {
+    vi.useFakeTimers();
+    const t0 = Date.UTC(2026, 0, 1, 9, 0, 30);
+    vi.setSystemTime(t0);
+    await useApp.getState().startSession(TASK_ID);
+    vi.setSystemTime(t0 + 10 * MIN);
+    await useApp.getState().pauseSession();
+    vi.setSystemTime(t0 + 30 * MIN);
+    await useApp.getState().resumeSession();
+    vi.setSystemTime(t0 + 40 * MIN);
+    await useApp.getState().finishSession();
+    const logged = await useApp.getState().confirmSession();
+    expect(logged?.durationSeconds).toBe(20 * 60);
+
+    const minuteStart = Math.floor(logged!.startedAt / 60_000) * 60_000;
+    const minuteEnd = Math.floor(logged!.endedAt! / 60_000) * 60_000;
+    const updated = await useApp.getState().updateManualSession(logged!.id, {
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt: minuteStart,
+      endedAt: minuteEnd,
+      billable: false,
+      description: "same clocks",
+    });
+
+    expect(updated?.startedAt).toBe(logged!.startedAt);
+    expect(updated?.endedAt).toBe(logged!.endedAt);
+    expect(updated?.durationSeconds).toBe(20 * 60);
+  });
 });
 
 describe("idle recovery stays in charge of discard and drafts", () => {
