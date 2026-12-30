@@ -51,6 +51,11 @@
 - Desktop idle pause and the timer shortcut read the live session instead of a stale render.
 - A refused idle return no longer leaves the gap marked as answered on this device.
 - The desktop agent bridge and Linux D-Bus stack use patched `tiny_http`, `zbus`, and `zvariant` releases.
+- Confirming a timer draft waits until the task is stored, so a refused classify cannot bank unclassified hours.
+- Deleting a project on the server copies its billed-through cutoff onto the closed hours, so those hours stay off the invoice.
+- A Game Mode award retry still lands when the original day is more than a day old.
+- A custom reward stays on screen if Game Mode reloads before the create returns.
+- Google Calendar lists calendars past the first 250.
 
 ## [1.1.13] - 2026-12-23
 

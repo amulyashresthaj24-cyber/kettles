@@ -198,10 +198,16 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         localProfile && (localProfile.updatedAt ?? 0) > (payload.profile.updatedAt ?? 0)
           ? localProfile
           : payload.profile;
+      const serverRewardIds = new Set(payload.customRewards.map((reward) => reward.id));
+      // A create still on the wire has a local id the server list does not have
+      // yet. Replacing the list would drop that reward until the next reload.
+      const pendingRewards = get().customRewards.filter(
+        (reward) => !isRemoteId(reward.id) && !serverRewardIds.has(reward.id)
+      );
       set({
         character: pending.length > 0 && localProfile ? localProfile : loadedProfile,
         characterLedger: [...pendingLedger, ...payload.ledger].slice(0, MAX_LEDGER_ENTRIES),
-        customRewards: payload.customRewards,
+        customRewards: [...pendingRewards, ...payload.customRewards],
         characterAwardedKeys: mergedKeys,
         characterLoaded: true,
       });
@@ -640,7 +646,9 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
         icon: local.icon,
       });
       set({
-        customRewards: get().customRewards.map((r) => (r.id === local.id ? reward : r)),
+        customRewards: get()
+          .customRewards.map((r) => (r.id === local.id ? reward : r))
+          .filter((r, index, rows) => rows.findIndex((other) => other.id === r.id) === index),
       });
       return reward;
     } catch (error) {

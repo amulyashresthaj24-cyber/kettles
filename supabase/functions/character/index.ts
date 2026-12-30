@@ -12,8 +12,10 @@ import {
   advanceStreak,
   calculateSessionReward,
   calculateTaskReward,
+  awardSessionActiveAt,
+  awardTaskCompletedAt,
   isAwardableConfirmedSession,
-  isPlausibleActiveDate,
+  isAwardActiveDate,
   levelBonusForAward,
   momentumAttributeForAward,
 } from '../_shared/character-rewards.ts';
@@ -346,10 +348,6 @@ serve(withCors(async (req) => {
         typeof body.activeDate === 'string' && DATE_KEY_RE.test(body.activeDate)
           ? body.activeDate
           : new Date().toISOString().slice(0, 10);
-      if (!isPlausibleActiveDate(activeDate)) {
-        return jsonResponse({ error: 'Invalid activeDate' }, 400);
-      }
-
       const profileRow = await ensureProfileRow(supabase, user.id);
       const profile = mapProfileRow(profileRow);
       const streak = advanceStreak(
@@ -369,7 +367,12 @@ serve(withCors(async (req) => {
         equipped: profile.equipped,
       });
 
-      const ledgerSince = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+      // Daily caps count awards on `activeDate`. A retry can arrive after the
+      // usual three-day window, so the read has to reach that day as well.
+      const activeDayStart = Date.parse(`${activeDate}T00:00:00.000Z`);
+      const ledgerSince = new Date(
+        Math.min(Date.now() - 3 * 24 * 60 * 60 * 1000, activeDayStart - 24 * 60 * 60 * 1000)
+      ).toISOString();
       const ledgerRows = await fetchAllPages((from, to) =>
         supabase
           .from('character_ledger')
@@ -393,6 +396,9 @@ serve(withCors(async (req) => {
         const taskData = taskRow.data && typeof taskRow.data === 'object' ? taskRow.data : {};
         if (taskData.status !== 'done') {
           return jsonResponse({ error: 'Task is not complete' }, 400);
+        }
+        if (!isAwardActiveDate(activeDate, awardTaskCompletedAt(taskRow))) {
+          return jsonResponse({ error: 'Invalid activeDate' }, 400);
         }
         const tasksRewardedToday = ledgerRows.filter((entry: { event_type?: string; metadata?: { activeDate?: string }; created_at?: string }) => {
           if (entry.event_type !== 'task_complete') return false;
@@ -421,6 +427,9 @@ serve(withCors(async (req) => {
         if (sessionErr) throw sessionErr;
         if (!sessionRow) return jsonResponse({ error: 'Session not found' }, 404);
         const sessionData = sessionRow.data && typeof sessionRow.data === 'object' ? sessionRow.data : {};
+        if (!isAwardActiveDate(activeDate, awardSessionActiveAt(sessionRow))) {
+          return jsonResponse({ error: 'Invalid activeDate' }, 400);
+        }
         if (!isAwardableConfirmedSession(sessionRow)) {
           return jsonResponse({ error: 'Session is not confirmed' }, 400);
         }

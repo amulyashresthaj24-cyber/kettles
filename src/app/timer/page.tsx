@@ -647,7 +647,8 @@ export default function TimerPage() {
       if (existing && (existing.title !== title || (existing.projectId || null) !== projectId)) {
         await updateTask(existing.id, { title, projectId });
       }
-      classifyDraftSession(task.id, draftProjectId, draftBillable ?? false);
+      const classified = await classifyDraftSession(task.id, draftProjectId, draftBillable ?? false);
+      if (!classified) return;
       const projectSnapshot = projects.find((project) => project.id === draftProjectId);
       const clientSnapshot = projectSnapshot?.clientId ? clients.find((client) => client.id === projectSnapshot.clientId) : undefined;
       await bankAndSummarize({

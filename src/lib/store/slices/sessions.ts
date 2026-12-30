@@ -760,19 +760,23 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     }
   },
 
-  classifyDraftSession: (taskId, projectId, billable) => {
+  classifyDraftSession: async (taskId, projectId, billable) => {
     const id = get().activeSessionId;
-    if (!id) return;
+    if (!id) return false;
     const session = get().sessions.find((s) => s.id === id);
-    if (!session) return;
+    if (!session) return false;
     const patch = { taskId, projectId, billable, isDraft: false, updatedAt: Date.now(), unacked: true as const };
     set({
       sessions: get().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
     });
-    persistSessionPatch(id, patch).catch((error) => {
+    try {
+      await persistSessionPatch(id, patch);
+      return true;
+    } catch (error) {
       rollbackSessionPatch(id, patch, session, set, get);
       handleSessionApiError(id, error, "Failed to classify draft", set, get);
-    });
+      return false;
+    }
   },
 
   addSessionNote: (text) => {

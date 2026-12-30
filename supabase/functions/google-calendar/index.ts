@@ -417,21 +417,44 @@ function normalizeEvent(
   return out;
 }
 
+async function listGoogleCalendars(
+  userId: string,
+  row: ConnectionRow
+): Promise<{ items: GoogleCalendarListItem[]; row: ConnectionRow; ok: boolean }> {
+  const items: GoogleCalendarListItem[] = [];
+  let workingRow = row;
+  let pageToken: string | undefined;
+  // calendarList maxes out at 250. Keep going until Google stops, with a
+  // ceiling so a bad token cannot loop forever.
+  for (let page = 0; page < 20; page++) {
+    const qs = new URLSearchParams({ maxResults: '250' });
+    if (pageToken) qs.set('pageToken', pageToken);
+    const { response, row: nextRow } = await googleFetch(
+      userId,
+      workingRow,
+      `${GOOGLE_CALENDAR_LIST_URL}?${qs.toString()}`
+    );
+    workingRow = nextRow;
+    if (!response.ok) return { items, row: workingRow, ok: false };
+    const data = (await response.json()) as {
+      items?: GoogleCalendarListItem[];
+      nextPageToken?: string;
+    };
+    items.push(...(data.items || []));
+    pageToken = data.nextPageToken;
+    if (!pageToken) break;
+  }
+  return { items, row: workingRow, ok: true };
+}
+
 async function resolveGoogleAccountEmail(
   userId: string,
   row: ConnectionRow
 ): Promise<string | null> {
   try {
-    const { response } = await googleFetch(
-      userId,
-      row,
-      `${GOOGLE_CALENDAR_LIST_URL}?maxResults=250`
-    );
-    if (!response.ok) return null;
-    const data = (await response.json()) as {
-      items?: GoogleCalendarListItem[];
-    };
-    const primary = (data.items || []).find((c) => c.primary);
+    const listed = await listGoogleCalendars(userId, row);
+    if (!listed.ok) return null;
+    const primary = listed.items.find((c) => c.primary);
     return primary?.id || null;
   } catch {
     return null;
@@ -507,23 +530,14 @@ serve(withCors(async (req) => {
             );
           }
 
-          const { response, row: current } = await googleFetch(
-            user.id,
-            row,
-            `${GOOGLE_CALENDAR_LIST_URL}?maxResults=250`
-          );
-          if (!response.ok) {
-            console.error(
-              '[google-calendar] calendarList failed',
-              response.status
-            );
+          const listed = await listGoogleCalendars(user.id, row);
+          const current = listed.row;
+          if (!listed.ok) {
+            console.error('[google-calendar] calendarList failed');
             return json({ error: 'Failed to list calendars' }, 502);
           }
 
-          const data = (await response.json()) as {
-            items?: GoogleCalendarListItem[];
-          };
-          const calendars = (data.items || [])
+          const calendars = listed.items
             .filter((c) => c.id)
             .map((c) => {
               const entry: Record<string, unknown> = {
@@ -537,7 +551,7 @@ serve(withCors(async (req) => {
 
           // Best-effort: fill email if we never stored it.
           if (!current.google_account_email) {
-            const primary = (data.items || []).find((c) => c.primary);
+            const primary = listed.items.find((c) => c.primary);
             if (primary?.id) {
               const admin = getServiceRoleClient();
               await admin

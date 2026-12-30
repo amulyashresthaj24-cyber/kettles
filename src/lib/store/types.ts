@@ -124,7 +124,7 @@ export interface State {
   deleteDraftSession: (id: string) => Promise<void>;
   /** Drop banked drafts older than seven days. */
   pruneExpiredDrafts: () => Promise<void>;
-  classifyDraftSession: (taskId: string, projectId: string, billable: boolean) => void;
+  classifyDraftSession: (taskId: string, projectId: string, billable: boolean) => Promise<boolean>;
   addSessionNote: (text: string) => void;
   updateSessionNote: (noteId: string, text: string) => void;
   deleteSessionNote: (noteId: string) => void;

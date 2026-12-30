@@ -477,6 +477,43 @@ describe("useApp Game Mode character slice", () => {
     expect(useApp.getState().character?.gold).toBe(27);
   });
 
+  it("keeps a custom reward whose create is still on the wire", async () => {
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      character: createDefaultCharacterProfile("Amulya"),
+      customRewards: [],
+      characterLoaded: true,
+    });
+    let releaseCreate!: (value: unknown) => void;
+    characterCreateReward.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseCreate = resolve;
+      })
+    );
+    const creating = useApp.getState().addCustomReward({ title: "Coffee walk", costGold: 20 });
+    await flushMicrotasks();
+    expect(useApp.getState().customRewards).toHaveLength(1);
+
+    await useApp.getState().loadCharacter();
+    expect(useApp.getState().customRewards.map((reward) => reward.title)).toEqual(["Coffee walk"]);
+
+    releaseCreate({
+      reward: {
+        id: "77777777-7777-4777-8777-777777777777",
+        title: "Coffee walk",
+        costGold: 20,
+        icon: "Gift",
+        redeemCount: 0,
+        archived: false,
+        createdAt: Date.now(),
+      },
+    });
+    await creating;
+    expect(useApp.getState().customRewards.map((reward) => reward.id)).toEqual([
+      "77777777-7777-4777-8777-777777777777",
+    ]);
+  });
+
   it("keeps a wardrobe save that landed while the character read was in flight", async () => {
     const stale = { ...createDefaultCharacterProfile("Amulya"), displayName: "Old", updatedAt: 10 };
     const saved = { ...stale, displayName: "New", updatedAt: 20 };

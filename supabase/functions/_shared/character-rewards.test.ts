@@ -6,6 +6,7 @@ import {
   calculateSessionReward as serverSessionReward,
   calculateTaskReward as serverTaskReward,
   isAwardableConfirmedSession,
+  isAwardActiveDate,
   isPlausibleActiveDate,
   levelBonusForAward,
   momentumAttributeForAward,
@@ -142,5 +143,16 @@ describe("isPlausibleActiveDate", () => {
     expect(isPlausibleActiveDate("2026-12-23", now)).toBe(true);
     expect(isPlausibleActiveDate("2026-12-22", now)).toBe(true);
     expect(isPlausibleActiveDate("2026-01-01", now)).toBe(false);
+  });
+});
+
+describe("isAwardActiveDate", () => {
+  it("accepts a delayed retry dated from the finished task", () => {
+    const now = new Date("2026-12-23T12:00:00.000Z");
+    const completedAt = Date.parse("2026-12-20T18:00:00.000Z");
+    expect(isAwardActiveDate("2026-12-20", completedAt, now)).toBe(true);
+    expect(isAwardActiveDate("2026-12-19", completedAt, now)).toBe(true);
+    expect(isAwardActiveDate("2026-12-10", completedAt, now)).toBe(false);
+    expect(isAwardActiveDate("2026-12-25", completedAt, now)).toBe(false);
   });
 });

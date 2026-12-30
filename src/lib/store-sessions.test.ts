@@ -103,6 +103,8 @@ let apiRefusesUpdates = false;
 let apiRefusesSessionUpdates = false;
 /** Session creates are refused by the server (a 4xx, not an outage). */
 let apiRefusesSessionCreates = false;
+/** Refuse only the draft classify update, so a following confirm can still land. */
+let apiRefusesClassify = false;
 let remoteTasks: Array<Record<string, unknown>> = [];
 let remoteProjects: Array<Record<string, unknown>> = [];
 let remoteClients: Array<Record<string, unknown>> = [];
@@ -149,6 +151,9 @@ vi.mock("./supabase", () => ({
         if (holdSessionWrites) await holdSessionWrites;
         if (apiNetworkDown) throw networkError();
         if (apiRefusesUpdates || apiRefusesSessionUpdates) throw new Error("400: refused");
+        if (apiRefusesClassify && payload.state == null && "billable" in payload) {
+          throw new Error("400: refused");
+        }
         return { id, ...payload };
       },
       delete: async (id: string) => {
@@ -252,6 +257,7 @@ beforeEach(() => {
   apiRefusesUpdates = false;
   apiRefusesSessionUpdates = false;
   apiRefusesSessionCreates = false;
+  apiRefusesClassify = false;
   remoteTasks = [];
   remoteProjects = [];
   remoteClients = [];
@@ -1406,12 +1412,34 @@ describe("refused writes roll back", () => {
     useApp.getState().reviewDraftSession(draft.id);
     await settleWrites("sessions");
     apiRefusesUpdates = true;
-    useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false);
-    await settleWrites("sessions");
+    expect(await useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false)).toBe(false);
     expect(active().billable).toBe(true);
     expect(active().isDraft).toBe(false);
     expect(active().taskId).toBe(TASK_ID);
     expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("does not confirm a draft when classify is refused", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    useApp.setState({
+      sessions: useApp.getState().sessions.map((session) => ({
+        ...session,
+        taskId: "",
+        projectId: "",
+        isDraft: true,
+        state: "finishing",
+      })),
+    });
+    apiRefusesClassify = true;
+    const classified = await useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false);
+    expect(classified).toBe(false);
+    expect(active().isDraft).toBe(true);
+    expect(active().taskId).toBeFalsy();
+    apiCalls = [];
+    if (classified) await useApp.getState().confirmSession();
+    expect(apiCalls.some((call) => call.method === "update" && (call.payload as { state?: string })?.state === "confirmed")).toBe(false);
+    expect(useApp.getState().sessions[0].state).not.toBe("confirmed");
   });
 
   it("puts a note back when the server refuses it", async () => {

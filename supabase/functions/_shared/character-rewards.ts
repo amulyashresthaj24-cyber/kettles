@@ -328,3 +328,59 @@ export function isPlausibleActiveDate(activeDate: string, now = new Date()): boo
   );
   return Math.abs(day - utcToday) <= 1;
 }
+
+function utcDayFromMs(ms: number): number {
+  const date = new Date(ms);
+  return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 86_400_000);
+}
+
+/**
+ * A retry can land days after the award. Accept the original day when it
+ * matches the finished task or session, and still reject a date that is
+ * neither near today nor near that source.
+ */
+export function isAwardActiveDate(
+  activeDate: string,
+  sourceMs: number | null,
+  now = new Date()
+): boolean {
+  const day = parseDateKeyToUtcDay(activeDate);
+  if (day === null) return false;
+  const utcToday = Math.floor(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 86_400_000
+  );
+  if (day > utcToday + 1) return false;
+  if (Math.abs(day - utcToday) <= 1) return true;
+  if (sourceMs == null || !Number.isFinite(sourceMs)) return false;
+  return Math.abs(day - utcDayFromMs(sourceMs)) <= 1;
+}
+
+function rowData(row: { data?: unknown }): Record<string, unknown> {
+  return row.data && typeof row.data === 'object' && !Array.isArray(row.data)
+    ? (row.data as Record<string, unknown>)
+    : {};
+}
+
+function timestampMs(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value) {
+    const numeric = /^\d+$/.test(value.trim()) ? Number(value) : Date.parse(value);
+    return Number.isFinite(numeric) ? numeric : null;
+  }
+  return null;
+}
+
+/** When the task was marked done. */
+export function awardTaskCompletedAt(row: { completed_at?: unknown; data?: unknown }): number | null {
+  return timestampMs(row.completed_at) ?? timestampMs(rowData(row).completedAt);
+}
+
+/** Confirm or log time. A session can end on the day before it is banked. */
+export function awardSessionActiveAt(row: {
+  updated_at?: unknown;
+  ended_at?: unknown;
+  data?: unknown;
+}): number | null {
+  const data = rowData(row);
+  return timestampMs(data.updatedAt) ?? timestampMs(row.updated_at) ?? awardSessionEndedAt(row);
+}
