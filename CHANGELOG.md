@@ -42,6 +42,13 @@
 - Google Calendar keeps reading events past the first eight pages.
 - Marking a project completed stamps the completion day, so it archives the next day like a finished task.
 - Reloading Game Mode keeps XP and gold from an award that synced, even when a later retry is still waiting.
+- A resolved idle gap stays resolved after a reload, even when this device still thought the pause had not been acknowledged.
+- Adjusting a paused timer from the clock fields logs the worked time, not the break.
+- Project billing counts hours that already carry a session billed-through cutoff.
+- Saving a timer as a draft reports success only when the draft was actually stored.
+- Stopping a timer clears the pause stamp on the server as well as on screen.
+- A wardrobe save is not overwritten by a character reload that started earlier.
+- Desktop idle pause and the timer shortcut read the live session instead of a stale render.
 
 ## [1.1.13] - 2026-12-23
 

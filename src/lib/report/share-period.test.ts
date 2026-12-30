@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentPeriodKey, resolveSharePeriod, zonedLocalToUtcMs } from "./share-period";
+import { currentPeriodKey, resolveSharePeriod, shiftPeriodKey, zonedLocalToUtcMs } from "./share-period";
 
 describe("zonedLocalToUtcMs", () => {
   it("maps a New York winter morning to UTC", () => {
@@ -28,6 +28,18 @@ describe("resolveSharePeriod", () => {
   it("rejects a malformed key", () => {
     expect(resolveSharePeriod("week", "2026-07", "UTC")).toBeNull();
     expect(resolveSharePeriod("month", "2026-13", "UTC")).toBeNull();
+  });
+});
+
+describe("shiftPeriodKey", () => {
+  it("moves a week across the spring daylight-saving change", () => {
+    expect(shiftPeriodKey("week", "2026-W10", 1, "America/New_York")).toBe("2026-W11");
+    expect(shiftPeriodKey("week", "2026-W11", -1, "America/New_York")).toBe("2026-W10");
+  });
+
+  it("moves a week across the fall daylight-saving change", () => {
+    expect(shiftPeriodKey("week", "2026-W44", 1, "America/New_York")).toBe("2026-W45");
+    expect(shiftPeriodKey("week", "2026-W45", -1, "America/New_York")).toBe("2026-W44");
   });
 });
 
