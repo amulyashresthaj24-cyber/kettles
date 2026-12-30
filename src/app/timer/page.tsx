@@ -45,7 +45,7 @@ import type { Project, Session, Task } from "@/lib/types";
 import { describeSessionSites } from "@/lib/browser-activity";
 import { localDayBounds } from "@/lib/local-day";
 import { adjustedLogSeconds, boundsFromClockTimes, durationBetweenClockTimes, finishWindowLabel, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
-import { readSessionNoteDraft, writeSessionNoteDraft } from "@/lib/session-note-draft";
+import { noteInputAfterFinish, readSessionNoteDraft, writeSessionNoteDraft } from "@/lib/session-note-draft";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
 import { isExpiredDraft } from "@/lib/draft-sessions";
@@ -407,6 +407,19 @@ export default function TimerPage() {
     setNoteInput("");
     writeSessionNoteDraft("");
   }, [session?.startedAt]);
+
+  // The pet can finish this timer while the page stays mounted. Finish saves
+  // the typed note; leaving it in the field would log the same note again.
+  useEffect(() => {
+    const next = noteInputAfterFinish(
+      noteInput,
+      readSessionNoteDraft(),
+      session?.state === "finishing"
+    );
+    if (next === noteInput) return;
+    setNoteInput(next);
+    setNoteWarning("");
+  }, [session?.state, noteInput]);
 
   useEffect(() => {
     if (!session || session.state !== "running" || idleWarningShown.current) return;

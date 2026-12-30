@@ -18,3 +18,17 @@ export function readSessionNoteDraft(): string {
 export function clearSessionNoteDraft() {
   draftText = "";
 }
+
+/**
+ * Finish from the pet saves the typed note and leaves the timer page mounted.
+ * The field still holds that text, and logging the hours would save it again.
+ * Clear the field once review is open and nothing is left unsaved.
+ */
+export function noteInputAfterFinish(
+  noteInput: string,
+  pendingDraft: string,
+  finishing: boolean
+): string {
+  if (finishing && !pendingDraft.trim()) return "";
+  return noteInput;
+}
