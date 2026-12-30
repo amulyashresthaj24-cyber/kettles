@@ -219,6 +219,11 @@ export function applyProjectPatchFields(project: Project, patch: Partial<Omit<Pr
   } else if (typeof patch.logoPath === "string") {
     next = { ...next, logoPath: patch.logoPath };
   }
+  if (patch.completedAt === null) {
+    const cleared = { ...next };
+    delete cleared.completedAt;
+    next = cleared;
+  }
   return next;
 }
 

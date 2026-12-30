@@ -352,9 +352,13 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       (t) => t.status === "done" && t.completedAt && t.completedAt < todayStartMs && !t.archived
     );
 
-    const projectsToArchive = get().projects.filter(
-      (p) => p.status === "completed" && p.completedAt && p.completedAt < todayStartMs && !p.archived && !p.archivedAt
-    );
+    const projectsToArchive = get().projects.filter((p) => {
+      if (p.status !== "completed" || p.archived || p.archivedAt) return false;
+      // Older completed projects never stored completedAt. Fall back to the
+      // last edit so they still leave the active list the next day.
+      const completedAt = p.completedAt ?? p.updatedAt ?? p.createdAt;
+      return !!completedAt && completedAt < todayStartMs;
+    });
 
     if (tasksToArchive.length === 0 && projectsToArchive.length === 0) {
       set({ lastDailyArchiveDate: today });

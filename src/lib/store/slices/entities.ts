@@ -8,6 +8,21 @@ import { applyProjectPatchFields, projectWithPatch, taskUpdatePayload } from "..
 import type { GetState, SetState, State, TaskPatch } from "../types";
 import { handleSessionApiError, optimisticRowWrite, persistSessionPatch, rollbackSessionPatch, writeEntity } from "../writes";
 
+/** Daily archive keys off `completedAt`. Completing a project has to stamp it. */
+function stampProjectCompletion(
+  current: Project | undefined,
+  patch: Partial<Omit<Project, "id">>
+): Partial<Omit<Project, "id">> {
+  if (patch.status === "completed") {
+    if (current?.status === "completed" && current.completedAt) return patch;
+    return { ...patch, completedAt: patch.completedAt ?? Date.now() };
+  }
+  if (patch.status && (current?.completedAt || current?.status === "completed")) {
+    return { ...patch, completedAt: null };
+  }
+  return patch;
+}
+
 export type EntitiesSlice = Pick<
   State,
   | "setUser"
@@ -128,8 +143,10 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
   addProject: async (p) => {
     set({ error: null });
     try {
-      const local = { ...p, id: uid() } as Project;
-      const created = await writeEntity<Project>("projects", "create", local.id, { ...p });
+      const stamped =
+        p.status === "completed" ? { ...p, completedAt: p.completedAt ?? Date.now() } : p;
+      const local = { ...stamped, id: uid() } as Project;
+      const created = await writeEntity<Project>("projects", "create", local.id, { ...stamped });
       set({ projects: [...get().projects, created ?? local] });
       return created ?? local;
     } catch (error) {
@@ -139,11 +156,13 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
   },
 
   updateProject: async (id, patch) => {
+    const current = get().projects.find((project) => project.id === id);
+    const stamped = stampProjectCompletion(current, patch);
     const updated = await optimisticRowWrite<Project>(
       "projects",
       id,
-      (rows) => rows.map((p) => (p.id === id ? projectWithPatch(p, patch) : p)),
-      () => writeEntity<Project>("projects", "update", id, { ...patch }),
+      (rows) => rows.map((p) => (p.id === id ? projectWithPatch(p, stamped) : p)),
+      () => writeEntity<Project>("projects", "update", id, { ...stamped }),
       "Failed to update project",
       set,
       get
@@ -154,7 +173,7 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
     // rates, billed-through, logo), and it must stay removed.
     set({
       projects: get().projects.map((p) =>
-        p.id === id ? applyProjectPatchFields({ ...p, ...updated }, patch) : p
+        p.id === id ? applyProjectPatchFields({ ...p, ...updated }, stamped) : p
       ),
     });
   },

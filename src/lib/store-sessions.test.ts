@@ -2309,3 +2309,36 @@ describe("idle recovery stays in charge of discard and drafts", () => {
   });
 });
 
+describe("completed projects archive the next day", () => {
+  it("stamps completedAt when a project is marked completed", async () => {
+    await useApp.getState().updateProject(PROJECT_ID, { status: "completed" });
+    const project = useApp.getState().projects.find((row) => row.id === PROJECT_ID);
+    expect(project?.status).toBe("completed");
+    expect(project?.completedAt).toBeGreaterThan(0);
+
+    await useApp.getState().updateProject(PROJECT_ID, { status: "active" });
+    expect(useApp.getState().projects.find((row) => row.id === PROJECT_ID)?.completedAt).toBeUndefined();
+  });
+
+  it("archives a project completed yesterday, including older rows with no completedAt", async () => {
+    const yesterday = Date.now() - 26 * 60 * 60 * 1000;
+    useApp.setState({
+      lastDailyArchiveDate: undefined,
+      projects: [
+        {
+          id: PROJECT_ID,
+          name: "Acme",
+          billable: true,
+          status: "completed",
+          updatedAt: yesterday,
+        } as never,
+      ],
+    });
+
+    await useApp.getState().performDailyArchive();
+
+    expect(useApp.getState().projects[0]).toEqual(
+      expect.objectContaining({ id: PROJECT_ID, archived: true, status: "archived" })
+    );
+  });
+});

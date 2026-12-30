@@ -229,7 +229,8 @@ export interface Project {
   budget?: number | null;
   createdAt?: number;
   updatedAt?: number;
-  completedAt?: number;
+  /** Set when status becomes completed. `null` on update clears it. */
+  completedAt?: number | null;
   archived?: boolean;
   archivedAt?: number;
   tags?: string[];
