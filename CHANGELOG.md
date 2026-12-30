@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Opening the desktop app sends an unfinished account to onboarding instead of the dashboard.
+- Reviewing an agent draft from the pet opens the timer so the hours can be named.
 - Pet break reminders wait for the configured interval instead of firing in the first seconds of a timer.
 - An invoice draft uses today's date when it is copied or emailed, even if the page stayed open overnight.
 - The companion extension disables Start timer when there is no project, instead of ignoring the click.

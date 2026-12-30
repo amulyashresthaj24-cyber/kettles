@@ -795,6 +795,7 @@ export function DesktopShell() {
             if (!draft) break;
             if (await state.reviewDraftSession(draft.id)) {
               await invoke("exit_mini_mode");
+              router.push("/timer");
               break;
             }
             void petSignal({

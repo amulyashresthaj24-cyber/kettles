@@ -13,6 +13,7 @@ import { NotificationProvider } from "./ui/notification";
 import { StoreErrorBridge } from "./StoreErrorBridge";
 import { getSyncEngine } from "@/lib/sync-engine";
 import { isDesktop } from "@/lib/desktop";
+import { resolvePathAfterAuth } from "@/lib/resolve-path-after-auth";
 import { useApp } from "@/lib/store-supabase";
 import { useAppShortcuts } from "@/lib/use-app-shortcuts";
 import { List } from "./ui/icon";
@@ -223,12 +224,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [user, loading, router, isAuthPage, isOnboardingPage, isPublicPage]);
 
-  // Desktop app skips the public landing page entirely → sign in (or dashboard).
+  // Desktop app skips the public landing page entirely → sign in, onboarding, or dashboard.
   // Legal pages stay reachable (e.g. from auth "Terms" links).
   useEffect(() => {
-    if (isDesktopApp && isLandingPage && !loading) {
-      router.replace(user ? "/dashboard" : "/auth");
+    if (!isDesktopApp || !isLandingPage || loading) return;
+    if (!user) {
+      router.replace("/auth");
+      return;
     }
+    let cancelled = false;
+    void resolvePathAfterAuth().then((path) => {
+      if (!cancelled) router.replace(path);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [isDesktopApp, isLandingPage, loading, user, router]);
 
   // Public marketing / share pages bypass the app chrome and auth guard entirely —
