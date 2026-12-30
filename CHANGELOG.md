@@ -26,6 +26,10 @@
 - Starting another timer waits until a confirm, stop, or draft save has finished, so a refused close cannot leave two clocks open.
 - The dashboard and calendar wait for the workspace load, and a failed load shows a retry instead of stale or empty hours.
 - The desktop pet says so when confirming a timer is refused.
+- Starting a timer while the last one is still saving says so, instead of blaming the connection.
+- Settings waits for the workspace before listing projects or clients, and export waits too instead of downloading an empty backup.
+- Report export and share wait for the workspace load, so a partial cache cannot be saved or linked as the full report.
+- Invoice copy and mark billed wait for the workspace load, so hours are not closed against missing projects.
 - A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
 - Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
 - Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.

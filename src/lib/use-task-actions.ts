@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useNotification } from "@/components/ui/notification";
-import { useApp } from "@/lib/store-supabase";
+import { isClosingSession, useApp } from "@/lib/store-supabase";
 import { useTaskArchive } from "@/lib/use-task-archive";
 import { PRIORITY_LABELS, STATUS_LABELS } from "@/lib/task-view";
 import type { Task, TaskStatus, Urgency } from "@/lib/types";
@@ -124,14 +124,17 @@ export function useTaskActions() {
           return;
         }
         const planned = task.estimateMinutes && task.estimateMinutes > 0 ? task.estimateMinutes : undefined;
+        const closing = isClosingSession();
         const starting = startSession(id, undefined, planned);
         if (useApp.getState().activeSessionId) router.push("/timer");
         const session = await starting;
         if (!session) {
           notify({
             tone: "error",
-            title: "Couldn't start the timer",
-            description: `"${task.title}" was not started. Check your connection and try again.`,
+            title: closing ? "The last timer is still saving" : "Couldn't start the timer",
+            description: closing
+              ? "Wait until it finishes, then start another."
+              : `"${task.title}" was not started. Check your connection and try again.`,
           });
         }
       },

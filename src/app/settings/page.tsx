@@ -43,6 +43,8 @@ import { announceDesktopUpdate, checkForDesktopUpdate } from "@/lib/updater";
 import { ALARM_SOUNDS, GOOGLE_CALENDAR_ENABLED } from "@/lib/constants";
 import type { Client, Project } from "@/lib/types";
 import { ProjectMark } from "@/components/ProjectMark";
+import { WorkspaceLoading } from "@/components/WorkspaceLoading";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import {
   backLabel,
   filterSettingsIndex,
@@ -146,6 +148,7 @@ function SettingsContent() {
   const updateClient = useApp((s) => s.updateClient);
   const deleteClient = useApp((s) => s.deleteClient);
   const projects = useApp((s) => s.projects);
+  const initialLoadComplete = useApp((s) => s.initialLoadComplete);
   const deleteProject = useApp((s) => s.deleteProject);
   const archiveProject = useApp((s) => s.archiveProject);
   const restoreProject = useApp((s) => s.restoreProject);
@@ -434,6 +437,17 @@ function SettingsContent() {
   };
 
   const handleExportData = () => {
+    if (!useApp.getState().initialLoadComplete) {
+      const failed = !!useApp.getState().initialLoadError;
+      notify({
+        title: failed ? "Workspace didn't load" : "Workspace still loading",
+        description: failed
+          ? "Retry the workspace load, then export again."
+          : "Wait until your tasks and hours finish loading, then export again.",
+        tone: "warning",
+      });
+      return;
+    }
     try {
       const snapshot = useApp.getState();
       const payload = {
@@ -894,7 +908,13 @@ function SettingsContent() {
                   />
                 )}
 
-                {screen === "projects" && (
+                {screen === "projects" && !initialLoadComplete && (
+                  <WorkspaceLoading>
+                    <SkeletonRows rows={4} rowClassName="h-12" />
+                  </WorkspaceLoading>
+                )}
+
+                {screen === "projects" && initialLoadComplete && (
                   <div className="flex flex-col">
                     <SettingsGroup
                       inset="icon"
@@ -931,7 +951,13 @@ function SettingsContent() {
                   </div>
                 )}
 
-                {screen === "clients" && (
+                {screen === "clients" && !initialLoadComplete && (
+                  <WorkspaceLoading>
+                    <SkeletonRows rows={4} rowClassName="h-12" />
+                  </WorkspaceLoading>
+                )}
+
+                {screen === "clients" && initialLoadComplete && (
                   <SettingsGroup footer={clients.length === 0 ? "Add a client to set an hourly rate for billing." : undefined}>
                     <ActionRow label="Add client" onClick={handleOpenAddClient} />
                     {clients.map((client) => (

@@ -260,7 +260,10 @@ export default function ReportPage() {
       range: overrideRange ?? range,
     });
 
-  const handleShare = () => setShareOpen(true);
+  const handleShare = () => {
+    if (!initialLoadComplete) return;
+    setShareOpen(true);
+  };
 
   const invoiceHref = filters.clientId
     ? `/invoices?client=${encodeURIComponent(filters.clientId)}`
@@ -315,11 +318,26 @@ export default function ReportPage() {
                   Invoice
                 </Link>
               </Button>
-              <Button size="sm" variant="secondary" className="gap-1.5" onClick={handleShare}>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="gap-1.5"
+                disabled={!initialLoadComplete}
+                onClick={handleShare}
+              >
                 <ShareNetwork size={14} />
                 Share
               </Button>
-              <Button size="sm" variant="primary" className="gap-1.5" onClick={() => setExportOpen(true)}>
+              <Button
+                size="sm"
+                variant="primary"
+                className="gap-1.5"
+                disabled={!initialLoadComplete}
+                onClick={() => {
+                  if (!initialLoadComplete) return;
+                  setExportOpen(true);
+                }}
+              >
                 <Download size={14} />
                 Export
               </Button>

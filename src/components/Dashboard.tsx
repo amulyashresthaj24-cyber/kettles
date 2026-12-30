@@ -19,7 +19,7 @@ import {
   Lightning,
   CalendarBlank as CalendarIcon,
 } from "@/components/ui/icon";
-import { useApp } from "@/lib/store-supabase";
+import { isClosingSession, useApp } from "@/lib/store-supabase";
 import { formatDuration, formatCurrency } from "@/lib/format";
 import { earningsCents, resolveHourlyRate } from "@/lib/rates";
 import { localDayBounds } from "@/lib/local-day";
@@ -111,13 +111,16 @@ export default function Dashboard() {
     // The timer is on screen as soon as startSession is called, so go to it
     // straight away rather than after the server answers. startSession resolves
     // to null if the server refused it (the timer is then taken back down).
+    const closing = isClosingSession();
     const starting = startSession(task.id, undefined, planned);
     if (useApp.getState().activeSessionId) router.push("/timer");
     const session = await starting;
     if (!session) {
       notify({
-        title: "Couldn't start the timer",
-        description: `"${task.title}" was not started. Check your connection and try again.`,
+        title: closing ? "The last timer is still saving" : "Couldn't start the timer",
+        description: closing
+          ? "Wait until it finishes, then start another."
+          : `"${task.title}" was not started. Check your connection and try again.`,
         tone: "error",
       });
     }

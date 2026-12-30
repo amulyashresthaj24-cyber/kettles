@@ -432,7 +432,15 @@ export default function TimerPage() {
   // network blip used to do nothing at all, with no explanation.
   const warnStartFailed = () => {
     const state = useApp.getState();
-    if (isClosingSession() || state.activeSessionId || state.sessions.some(isOpenTimer)) {
+    if (isClosingSession()) {
+      notify({
+        title: "The last timer is still saving",
+        description: "Wait until it finishes, then start another.",
+        tone: "error",
+      });
+      return;
+    }
+    if (state.activeSessionId || state.sessions.some(isOpenTimer)) {
       notify({
         title: "A timer is already open",
         description: "Finish or discard it before starting another.",

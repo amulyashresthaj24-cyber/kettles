@@ -65,6 +65,7 @@ function InvoicesContent() {
   const mailto = selected ? invoiceMailto(selected, text) : null;
 
   const copyDraft = async (draft: InvoiceDraft) => {
+    if (!ready) return;
     const body = formatInvoiceText(draft, { fromName: user?.name, preparedOn });
     try {
       await navigator.clipboard.writeText(body);
@@ -83,6 +84,7 @@ function InvoicesContent() {
   };
 
   const markBilled = async (draft: InvoiceDraft) => {
+    if (!ready) return;
     const known = draft.lines.filter((line) => line.knownProject);
     const lines = known.filter((line) => {
       const current = projects.find((project) => project.id === line.projectId);
@@ -156,7 +158,7 @@ function InvoicesContent() {
         title="Invoices"
         subtitle="Unbilled time, grouped by client, ready to paste into an email."
         action={
-          selected ? (
+          ready && selected ? (
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
