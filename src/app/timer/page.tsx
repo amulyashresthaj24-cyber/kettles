@@ -44,7 +44,7 @@ import { SessionAiNotes } from "@/components/SessionAiNotes";
 import type { Project, Session, Task } from "@/lib/types";
 import { describeSessionSites } from "@/lib/browser-activity";
 import { localDayBounds } from "@/lib/local-day";
-import { durationBetweenClockTimes, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
+import { adjustedLogSeconds, boundsFromClockTimes, durationBetweenClockTimes, finishWindowLabel, workedSecondsBetweenClockTimes } from "@/lib/timer-adjust";
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
 import { isExpiredDraft } from "@/lib/draft-sessions";
@@ -610,6 +610,7 @@ export default function TimerPage() {
    */
   const bankAndSummarize = async ({
     seconds,
+    bounds,
     task,
     project,
     client,
@@ -618,6 +619,7 @@ export default function TimerPage() {
     includeCleanDraftReflection = false,
   }: {
     seconds: number;
+    bounds?: { startedAt: number; endedAt: number };
     task?: Task;
     project?: Project;
     client?: { name: string };
@@ -627,7 +629,7 @@ export default function TimerPage() {
   }) => {
     const notesCountSnapshot = session?.notes?.length ?? 0;
     const sessionIdAtConfirm = session?.id;
-    const confirming = confirmSession(seconds);
+    const confirming = confirmSession(seconds, bounds);
     const siteGen = ++siteSummaryGen.current;
     const wantSites =
       celebrate &&
@@ -645,7 +647,7 @@ export default function TimerPage() {
     if (!logged) {
       siteSummaryGen.current += 1;
       setLoggedSession(null);
-      return;
+      return false;
     }
     // Mark the task done only after the hours are banked. A refused status
     // write must not leave the summary saying the task is completed.
@@ -697,19 +699,27 @@ export default function TimerPage() {
         });
       }
     }
+    return true;
   };
 
   const handleKnownLog = async ({
     seconds = liveElapsed(),
+    bounds,
     completed = false,
     celebrate = true,
-  }: { seconds?: number; completed?: boolean; celebrate?: boolean } = {}) => {
+  }: {
+    seconds?: number;
+    bounds?: { startedAt: number; endedAt: number };
+    completed?: boolean;
+    celebrate?: boolean;
+  } = {}) => {
     // A deleted task leaves a classified timer with no row. Those hours still
     // have to be loggable; only an unclassified draft needs a task first.
-    if (!canLogClassifiedTimer(session, isDraft)) return;
-    if (noteInput.trim() && !(await submitNote())) return;
-    await bankAndSummarize({
+    if (!canLogClassifiedTimer(session, isDraft)) return false;
+    if (noteInput.trim() && !(await submitNote())) return false;
+    return bankAndSummarize({
       seconds,
+      bounds,
       task: activeTask,
       project: activeProject,
       client: activeClient,
@@ -790,11 +800,29 @@ export default function TimerPage() {
   };
 
   const saveAdjust = async () => {
-    const computed = session
-      ? workedSecondsBetweenClockTimes(session, adjustStart, adjustEnd)
-      : durationBetweenClockTimes(Date.now(), adjustStart, adjustEnd);
-    await handleKnownLog({ seconds: Number(adjustDuration) > 0 ? Number(adjustDuration) * 60 : computed, celebrate: false });
-    setAdjustEditing(false);
+    if (!session) return;
+    const bounds = boundsFromClockTimes(session.startedAt, adjustStart, adjustEnd);
+    if (!bounds) {
+      notify({
+        title: "Check Started and Ended",
+        description: "Ended has to be after Started.",
+        tone: "error",
+      });
+      return;
+    }
+    const computed = workedSecondsBetweenClockTimes(session, adjustStart, adjustEnd);
+    const wallSeconds = Math.round((bounds.endedAt - bounds.startedAt) / 1000);
+    const seconds = adjustedLogSeconds(adjustDuration, computed, wallSeconds);
+    if (seconds == null) {
+      notify({
+        title: "Minutes are longer than Started to Ended",
+        description: "Shorten the minutes, or widen the clock window.",
+        tone: "error",
+      });
+      return;
+    }
+    const logged = await handleKnownLog({ seconds, bounds, celebrate: false });
+    if (logged) setAdjustEditing(false);
   };
 
   if (loggedSession) {
@@ -1475,7 +1503,10 @@ function FinishOverlay(props: {
             <span className={cn(ui.statValue, "shrink-0 text-[22px]")}>{formatHMS(props.elapsed)}</span>
           </div>
           <dl className="flex flex-col divide-y divide-border-subtle border-t border-border-subtle px-lg">
-            <DetailRow label="Today" value={`${formatWallTime(props.sessionStartedAt)} – ${formatWallTime(props.sessionEndedAt)}`} />
+            <DetailRow
+              label={finishWindowLabel(props.sessionStartedAt, props.sessionEndedAt, Date.now())}
+              value={`${formatWallTime(props.sessionStartedAt)} – ${formatWallTime(props.sessionEndedAt)}`}
+            />
             <DetailRow label="Task total" value={`${formatDuration(props.totalLoggedSeconds)} in ${props.sessionCount} ${props.sessionCount === 1 ? "session" : "sessions"}`} />
             {props.projectProgressLabel && <DetailRow label="Project" value={props.projectProgressLabel} />}
           </dl>

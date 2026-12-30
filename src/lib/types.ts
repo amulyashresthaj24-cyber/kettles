@@ -261,7 +261,7 @@ export interface Session {
   taskId: string;
   projectId: string;
   billable: boolean;
-  /** First start of the session. Immutable from timelineVersion 2 onward. */
+  /** First start of the session. Resume does not rewrite it. A finish adjustment can. */
   startedAt: number;
   /**
    * Start of the current running stretch, set on resume. Absent until the

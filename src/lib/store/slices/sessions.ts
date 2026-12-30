@@ -6,6 +6,7 @@ import { uid } from "../../format";
 import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdleRecoveryPatch } from "../../idle-recovery";
 import { parseBilledThrough, shouldAdvanceBilledThrough } from "../../billed";
 import { TIMELINE_VERSION, durationAtIdleStart, hasTruthfulTimeline, idleStartedAt } from "../../session-timeline";
+import { notesAfterStartShift } from "../../timer-adjust";
 import { isProjectArchived } from "../../projects-list";
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
 import { elapsedFor, isClassifiedSession, isOpenTimer, isRemoteId, normalizeSession, reconcileOpenTimers } from "../model";
@@ -263,22 +264,39 @@ async function confirmSessionNow(
   session: Session,
   normalized: Session,
   adjustedSeconds: number | undefined,
+  bounds: { startedAt: number; endedAt: number } | undefined,
   set: SetState,
   get: GetState
 ) {
-  const durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
+  let durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
   // Prefer freeze/pause time. Legacy rows confirmed long after a pause still
   // get their end pulled back; version 2 rows keep the pause itself.
-  const endedAt = closedEndedAt(normalized, durationSeconds);
+  let startedAt = normalized.startedAt;
+  let endedAt = closedEndedAt(normalized, durationSeconds);
+  let notes = normalized.notes;
+  const adjusted =
+    bounds &&
+    Number.isFinite(bounds.startedAt) &&
+    Number.isFinite(bounds.endedAt) &&
+    bounds.endedAt > bounds.startedAt;
+  if (adjusted && bounds) {
+    startedAt = bounds.startedAt;
+    endedAt = bounds.endedAt;
+    notes = notesAfterStartShift(normalized.notes, normalized.startedAt, startedAt);
+    const wallSeconds = Math.max(0, Math.round((endedAt - startedAt) / 1000));
+    durationSeconds = Math.min(durationSeconds, wallSeconds);
+  }
   const patch = {
     state: "confirmed" as const,
     paused: true,
+    startedAt,
     endedAt,
     durationSeconds,
     isDraft: false,
     frozenAt: null,
     updatedAt: Date.now(),
     unacked: true as const,
+    ...(adjusted ? { notes } : {}),
   };
 
   // Banked on screen at once; the write follows in the session lane.
@@ -313,7 +331,10 @@ async function confirmSessionNow(
       state: "confirmed",
       paused: true,
       isDraft: false,
-      notes: normalized.notes,
+      startedAt: typeof remote.startedAt === "number" ? remote.startedAt : startedAt,
+      endedAt: typeof remote.endedAt === "number" ? remote.endedAt : endedAt,
+      durationSeconds: typeof remote.durationSeconds === "number" ? remote.durationSeconds : durationSeconds,
+      notes: Array.isArray(remote.notes) && remote.notes.length ? remote.notes : notes,
       frozenAt: undefined,
     });
     delete banked.unacked;
@@ -1013,7 +1034,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     await applySessionPatch(id, patch, "Failed to resume session", set, get);
   },
 
-  confirmSession: async (adjustedSeconds) => {
+  confirmSession: async (adjustedSeconds, bounds) => {
     const classifying = waitForDraftClassify();
     if (classifying) await classifying;
     const id = get().activeSessionId;
@@ -1029,7 +1050,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     }
     beginSessionClose();
     try {
-      return await confirmSessionNow(id, session, normalized, adjustedSeconds, set, get);
+      return await confirmSessionNow(id, session, normalized, adjustedSeconds, bounds, set, get);
     } finally {
       endSessionClose();
     }

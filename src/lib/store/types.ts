@@ -118,7 +118,10 @@ export interface State {
   resumeSession: () => Promise<void>;
   finishSession: () => Promise<void>;
   resumeFromFinishing: () => Promise<void>;
-  confirmSession: (adjustedSeconds?: number) => Promise<Session | null>;
+  confirmSession: (
+    adjustedSeconds?: number,
+    bounds?: { startedAt: number; endedAt: number }
+  ) => Promise<Session | null>;
   saveSessionAsDraft: () => Promise<boolean>;
   reviewDraftSession: (id: string) => Promise<boolean>;
   discardSession: () => Promise<void>;

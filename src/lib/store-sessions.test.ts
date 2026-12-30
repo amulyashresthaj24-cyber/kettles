@@ -3286,6 +3286,32 @@ describe("paused timers keep the pause as their end", () => {
     expect(stopped?.endedAt).toBe(frozenAt);
     expect(stopped?.frozenAt).toBeUndefined();
   });
+
+  it("keeps an adjusted start and end when the finish sheet logs the hours", async () => {
+    vi.useFakeTimers();
+    const t0 = Date.UTC(2026, 0, 1, 9, 0, 0);
+    vi.setSystemTime(t0);
+    await useApp.getState().startSession(TASK_ID);
+    vi.setSystemTime(t0 + 10 * MIN);
+    await useApp.getState().addSessionNote("called the client");
+    vi.setSystemTime(t0 + 90 * MIN);
+    await useApp.getState().finishSession();
+
+    const startedAt = t0 + 15 * MIN;
+    const endedAt = t0 + 75 * MIN;
+    const logged = await useApp.getState().confirmSession(60 * 60, { startedAt, endedAt });
+
+    expect(logged?.startedAt).toBe(startedAt);
+    expect(logged?.endedAt).toBe(endedAt);
+    expect(logged?.durationSeconds).toBe(60 * 60);
+    expect(logged?.notes?.[0]?.timestamp).toBe(0);
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        payload: expect.objectContaining({ startedAt, endedAt, durationSeconds: 60 * 60 }),
+      })
+    );
+  });
 });
 
 describe("idle recovery stays in charge of discard and drafts", () => {
