@@ -108,6 +108,21 @@ export function queueMutation(
   getSyncEngine().enqueue({ entity, action, entityId, payload: body });
 }
 
+/** True only when the session row itself is gone, not when a linked task or project is. */
+export function isMissingSessionError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  const lower = msg.toLowerCase();
+  if (/\b(task|project|client)s?\b/.test(lower) && lower.includes("not found")) return false;
+  return (
+    lower.includes("session not found") ||
+    lower.includes("pgrst116") ||
+    lower.includes("no rows returned") ||
+    lower.includes("multiple or no rows") ||
+    lower === "http 404" ||
+    lower.startsWith("http 404 ")
+  );
+}
+
 export function handleSessionApiError(
   id: string,
   error: unknown,
@@ -116,12 +131,7 @@ export function handleSessionApiError(
   get: () => State
 ) {
   const msg = error instanceof Error ? error.message : String(error);
-  const isNotFound = msg.includes('404') ||
-                     msg.toLowerCase().includes('not found') ||
-                     msg.includes('PGRST116') ||
-                     msg.includes('no rows returned') ||
-                     msg.includes('multiple or no rows');
-  if (isNotFound) {
+  if (isMissingSessionError(error)) {
     const active = get().activeSessionId;
     const pendingIdle = get().pendingIdleRecoverySessionId;
     const gone = (value: string | null) =>

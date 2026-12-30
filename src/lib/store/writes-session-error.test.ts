@@ -20,7 +20,7 @@ vi.mock("../sync-engine", () => ({
   }),
 }));
 
-import { handleSessionApiError, resolveSessionId, sessionAliases } from "./writes";
+import { handleSessionApiError, isMissingSessionError, resolveSessionId, sessionAliases } from "./writes";
 
 const LOCAL = "k3j4h5g6f7d8s9a0";
 const REMOTE = "11111111-2222-3333-4444-555555555555";
@@ -65,7 +65,7 @@ describe("handleSessionApiError", () => {
       activeSessionId: REMOTE,
       pendingIdleRecoverySessionId: REMOTE,
     });
-    handleSessionApiError(REMOTE, new Error("404 not found"), "Failed", store.set, store.get);
+    handleSessionApiError(REMOTE, new Error("Session not found"), "Failed", store.set, store.get);
     expect(store.snapshot().sessions.map((s) => s.id)).toEqual([OTHER]);
     expect(store.snapshot().activeSessionId).toBeNull();
     expect(store.snapshot().pendingIdleRecoverySessionId).toBeNull();
@@ -106,6 +106,25 @@ describe("handleSessionApiError", () => {
     expect(store.snapshot().sessions).toHaveLength(1);
     expect(store.snapshot().activeSessionId).toBe(REMOTE);
     expect(store.snapshot().error).toBe("500 boom");
+  });
+
+  it("keeps the session when a linked task or project is missing", () => {
+    const store = harness({
+      sessions: [session(REMOTE)],
+      activeSessionId: REMOTE,
+    });
+    handleSessionApiError(
+      REMOTE,
+      new Error("task ID not found or not owned by you"),
+      "Failed to classify draft",
+      store.set,
+      store.get
+    );
+    expect(store.snapshot().sessions).toHaveLength(1);
+    expect(store.snapshot().activeSessionId).toBe(REMOTE);
+    expect(store.snapshot().error).toBe("task ID not found or not owned by you");
+    expect(isMissingSessionError(new Error("project ID not found or not owned by you"))).toBe(false);
+    expect(isMissingSessionError(new Error("Session not found"))).toBe(true);
   });
 });
 

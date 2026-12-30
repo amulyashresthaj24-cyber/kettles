@@ -8,6 +8,7 @@ import {
   normalizeBilledThrough,
   normalizeLogoPath,
   normalizeMoneyFields,
+  isMissingRow,
   publicErrorMessage,
   rateDollars,
   readJsonBody,
@@ -79,6 +80,14 @@ describe("canonicalLogoPath / normalizeLogoPath", () => {
     expect(normalizeLogoPath({ logoPath: "" }, USER).data.logoPath).toBeNull();
     expect(normalizeLogoPath({ logoPath: `${FILE}/${FILE}.png` }, USER).error).toBe("Invalid logoPath");
     expect(normalizeLogoPath({ name: "x" }, USER)).toEqual({ data: { name: "x" } });
+  });
+});
+
+describe("isMissingRow", () => {
+  it("recognises PostgREST's empty single-row result", () => {
+    expect(isMissingRow({ code: "PGRST116" })).toBe(true);
+    expect(isMissingRow({ code: "23505" })).toBe(false);
+    expect(isMissingRow(null)).toBe(false);
   });
 });
 

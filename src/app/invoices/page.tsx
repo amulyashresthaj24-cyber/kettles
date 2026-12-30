@@ -341,7 +341,7 @@ function InvoicesContent() {
                             ))}
                             {line.notesOmitted > 0 && (
                               <li className="text-[12px] text-text-faint">
-                                + {line.notesOmitted} more in the report
+                                + {line.notesOmitted} more note{line.notesOmitted === 1 ? "" : "s"} in Kettles
                               </li>
                             )}
                           </ul>

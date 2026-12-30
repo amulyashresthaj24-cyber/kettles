@@ -179,7 +179,7 @@ export const FULL_SESSION_SYNC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
  */
 export const SESSION_CURSOR_OVERLAP_MS = 5 * 60 * 1000;
 
-/** The server's paging ceiling; a list this long may be cut short. */
+/** Matches the server list ceiling. A successful complete read is never truncated. */
 export const MAX_REMOTE_SESSIONS = 50_000;
 
 export type RemoteSessions = {
@@ -242,7 +242,7 @@ export async function fetchRemoteSessions(state: State): Promise<RemoteSessions>
  * minute (its create may have landed after the read began).
  */
 export function dropDeletedElsewhere(merged: Session[], remote: RemoteSessions, activeId: string | null): Session[] {
-  if (!remote.complete || remote.sessions.length >= MAX_REMOTE_SESSIONS) return merged;
+  if (!remote.complete) return merged;
   const remoteIds = new Set(remote.sessions.map((s) => s.id));
   const engine = getSyncEngine();
   const pending = engine.getPendingUpdates("sessions");

@@ -7,6 +7,7 @@ import {
   filterProjectRows,
   groupProjectRowsByClient,
   isProjectArchived,
+  projectIdForQuickTask,
 } from "./projects-list";
 import type { Client, Project, Session } from "./types";
 
@@ -186,5 +187,19 @@ describe("groupProjectRowsByClient", () => {
 
     expect(groups.map((group) => group.label)).toEqual(["Acme Studio", "Beta Co", "No client"]);
     expect(groups[0].rows.map((row) => row.project.name)).toEqual(["Alpha", "Later"]);
+  });
+});
+
+describe("projectIdForQuickTask", () => {
+  it("prefers the selected live project and skips archived ones", () => {
+    const projects = [
+      project({ id: "archived", archived: true }),
+      project({ id: "live", name: "Live" }),
+      project({ id: "other", name: "Other" }),
+    ];
+    expect(projectIdForQuickTask(projects, "other")).toBe("other");
+    expect(projectIdForQuickTask(projects, "archived")).toBe("live");
+    expect(projectIdForQuickTask(projects, null)).toBe("live");
+    expect(projectIdForQuickTask([project({ id: "gone", status: "archived" })], null)).toBe("unassigned");
   });
 });

@@ -1,5 +1,18 @@
 import type { PetCustomReminder } from "./types";
 
+/** Same text at the same clock time is one reminder, even across an edit. */
+export function reminderAlreadyExists(
+  reminders: PetCustomReminder[],
+  time: string,
+  text: string,
+  exceptId?: string
+): boolean {
+  const trimmed = text.trim();
+  return reminders.some(
+    (reminder) => reminder.id !== exceptId && reminder.time === time && reminder.text === trimmed
+  );
+}
+
 function reminderAppliesOn(reminder: PetCustomReminder, day: number): boolean {
   return reminder.active && (!reminder.days || reminder.days.length === 0 || reminder.days.includes(day));
 }

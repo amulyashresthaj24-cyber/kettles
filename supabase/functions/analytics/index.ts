@@ -202,11 +202,12 @@ serve(withCors(async (req) => {
           .filter(s => s.billable)
           .reduce((acc, s) => acc + sessionSeconds(s), 0);
 
+        const liveTasks = (tasks || []).filter((t: any) => !t.data?.archived && !t.data?.deletedAt);
         const taskStats = {
-          total: tasks?.length || 0,
-          completed: tasks?.filter((t: any) => t.data?.status === 'done').length || 0,
-          inProgress: tasks?.filter((t: any) => t.data?.status === 'doing' || t.data?.status === 'in_progress').length || 0,
-          todo: tasks?.filter((t: any) => t.data?.status === 'todo').length || 0,
+          total: liveTasks.length,
+          completed: liveTasks.filter((t: any) => t.data?.status === 'done').length,
+          inProgress: liveTasks.filter((t: any) => t.data?.status === 'doing' || t.data?.status === 'in_progress').length,
+          todo: liveTasks.filter((t: any) => t.data?.status === 'todo').length,
         };
 
         const projectRates = await loadProjectRates(supabase, user.id);

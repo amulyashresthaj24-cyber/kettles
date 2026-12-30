@@ -91,6 +91,19 @@
 - Starting a timer waits for the workspace load, and a second open timer is paused instead of left running unseen.
 - A reminder whose minute passed while the window was hidden still fires when the window comes back.
 - Starting a timer retries moving a to-do task to doing if the first status write is refused.
+- Reading a missing task, project, client, or session returns 404 instead of 500.
+- Editing a reminder cannot create a second copy of the same text at the same time.
+- A refused timer classify no longer deletes the hours just because the task or project is missing.
+- A shared report no longer fails just because the account has many open timers, drafts, or older JSONB-only ends outside the period.
+- A complete session read at the 50,000-row ceiling still drops hours deleted on another device.
+- Updating a missing Game Mode reward returns 404 instead of 500.
+- Google Calendar stops with an error instead of silently dropping events past the overlay ceiling.
+- Analytics task counts leave out archived and deleted tasks.
+- A Game Mode award retry that finds the hours already banked drops the local pending ledger row.
+- The calendar list marks a task overdue from today, even after the list window has moved.
+- Classifying a running draft keeps the billable choice already on that timer, and the header can change it.
+- A pet note saved as a task uses the selected live project instead of the first project in the list.
+- Invoice draft notes that did not fit say they are in Kettles, matching the copied draft.
 
 ### Changed
 
@@ -102,6 +115,7 @@
 - Changing the report time-log sort no longer rebuilds the rest of the report.
 - The dashboard classifies today, drafts, and the week in one pass over sessions.
 - Timer search, the command palette, and drafts look up projects and tasks by id.
+- Game Mode awards no longer scan every task and session to compute momentum.
 
 ## [1.1.13] - 2026-12-23
 

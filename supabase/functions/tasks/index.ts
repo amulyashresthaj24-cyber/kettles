@@ -9,6 +9,7 @@ import {
   assertOwnedRow,
   readJsonBody,
   publicErrorMessage,
+  isMissingRow,
   mergeEntityData,
 } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
@@ -52,7 +53,15 @@ serve(withCors(async (req) => {
             .eq('user_id', user.id)
             .single();
           
-          if (error) throw error;
+          if (error) {
+            if (isMissingRow(error)) {
+              return new Response(JSON.stringify({ error: 'Task not found' }), {
+                status: 404,
+                headers: jsonHeaders,
+              });
+            }
+            throw error;
+          }
           
           return new Response(JSON.stringify(formatEntityResponse(data)), {
             headers: jsonHeaders,

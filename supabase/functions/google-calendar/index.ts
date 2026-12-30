@@ -654,6 +654,9 @@ serve(withCors(async (req) => {
               pageToken = data.nextPageToken;
               if (!pageToken) break;
             }
+            if (pageToken) {
+              return json({ error: 'Calendar has more events than this overlay can load' }, 413);
+            }
           }
 
           events.sort(

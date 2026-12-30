@@ -9,6 +9,7 @@ import {
   assertOwnedRow,
   readJsonBody,
   publicErrorMessage,
+  isMissingRow,
   normalizeBilledThrough,
   mergeEntityData,
 } from '../_shared/validators.ts';
@@ -100,7 +101,15 @@ serve(withCors(async (req) => {
             .eq('user_id', user.id)
             .single();
           
-          if (error) throw error;
+          if (error) {
+            if (isMissingRow(error)) {
+              return new Response(JSON.stringify({ error: 'Session not found' }), {
+                status: 404,
+                headers: jsonHeaders,
+              });
+            }
+            throw error;
+          }
           
           return new Response(JSON.stringify(formatEntityResponse(data)), {
             headers: jsonHeaders,
@@ -427,7 +436,15 @@ serve(withCors(async (req) => {
           .select()
           .single();
         
-        if (error) throw error;
+        if (error) {
+          if (isMissingRow(error)) {
+            return new Response(JSON.stringify({ error: 'Session not found' }), {
+              status: 404,
+              headers: jsonHeaders,
+            });
+          }
+          throw error;
+        }
         
         return new Response(JSON.stringify(sessionResponse(data)), {
           headers: jsonHeaders,

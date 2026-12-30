@@ -1249,12 +1249,14 @@ function ListView({
   const windowStart = new Date(cursor);
   windowStart.setHours(0, 0, 0, 0);
 
-  const overdueEvents = events.filter((e) => isOverdueBefore(e.task, windowStart));
+  // Overdue is about today, even when the list window has been moved.
+  const overdueEvents = events.filter((e) => isOverdueBefore(e.task, today));
+  const overdueIds = new Set(overdueEvents.map((event) => event.task.id));
 
   const futureDays = Array.from({ length: 14 }, (_, i) => addDays(windowStart, i));
   const grouped = futureDays.map((day) => ({
     day,
-    events: eventsByDay.get(localDayKey(day)) ?? [],
+    events: (eventsByDay.get(localDayKey(day)) ?? []).filter((event) => !overdueIds.has(event.task.id)),
     google: googleEventsForDay(day),
   }));
 

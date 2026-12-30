@@ -23,3 +23,8 @@ export function sessionEndedSinceOr(startIso: string, startMs: number): string {
 
 /** Open timers, drafts, and confirmed hours whose end lives only in JSONB. */
 export const SESSION_ENDED_AT_MISSING = "ended_at.is.null";
+
+/** A missing-end row belongs in a share window only after its repaired end is known. */
+export function missingEndInWindow(endedIso: string | null, startIso: string, endIso: string): boolean {
+  return !!endedIso && endedIso >= startIso && endedIso <= endIso;
+}

@@ -99,18 +99,14 @@ function storedAwardDate(get: GetState, idempotencyKey: string): string | undefi
   return typeof entry?.metadata?.activeDate === "string" ? entry.metadata.activeDate : undefined;
 }
 
-function currentMomentumAttribute(get: GetState, profile: CharacterProfile): number {
-  const tasksDone = get().tasks.filter((t) => t.status === "done").length;
-  const focusMinutes = Math.floor(
-    get()
-      .sessions.filter((s) => s.state === "confirmed")
-      .reduce((acc, s) => acc + Math.max(0, s.durationSeconds || 0), 0) / 60
-  );
+function currentMomentumAttribute(profile: CharacterProfile): number {
+  // Momentum is streak plus gear. Scanning every task and session here used to
+  // run on every award and did not change the drop chance.
   return computeAttributes({
     archetype: profile.archetype,
     equipped: profile.equipped,
-    completedTaskCount: tasksDone,
-    confirmedFocusMinutes: focusMinutes,
+    completedTaskCount: 0,
+    confirmedFocusMinutes: 0,
     streakDays: profile.streakDays,
     streakGraceTokens: profile.streakGraceTokens,
   }).total.momentum;
@@ -158,10 +154,13 @@ async function persistAward({
               !(entry.id.startsWith("local_") && entry.idempotencyKey === idempotencyKey)
           ),
         ].slice(0, MAX_LEDGER_ENTRIES)
-      : get().characterLedger;
+      : get().characterLedger.filter(
+          (entry) => !(entry.id.startsWith("local_") && entry.idempotencyKey === idempotencyKey)
+        );
     set({
       character: res.profile,
       characterLedger: reconciledLedger,
+      characterAwardedKeys: appendBoundedKeys(get().characterAwardedKeys, [idempotencyKey]),
       characterLoaded: true,
     });
     return true;
@@ -279,7 +278,7 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
     const profile = ensureLocalProfile(get);
     const existingKeys = new Set(get().characterAwardedKeys);
     const tasksRewardedToday = countTasksRewardedOnDate(get().characterLedger, activeDate);
-    const momentum = currentMomentumAttribute(get, profile);
+    const momentum = currentMomentumAttribute(profile);
 
     const computed = calculateTaskReward({
       taskId: task.id,
@@ -411,7 +410,7 @@ export const createCharacterSlice = (set: SetState, get: GetState): CharacterSli
       get().characterLedger,
       activeDate
     );
-    const momentum = currentMomentumAttribute(get, profile);
+    const momentum = currentMomentumAttribute(profile);
 
     const computed = calculateSessionReward({
       sessionId: session.id,

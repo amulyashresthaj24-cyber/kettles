@@ -370,6 +370,14 @@ describe("dropDeletedElsewhere", () => {
     expect(dropDeletedElsewhere([gone], remoteRead([], true), null)).toEqual([]);
   });
 
+  it("still drops a deleted row when the complete read is large", () => {
+    const gone = session({ id: OTHER, updatedAt: NOW - 120_000 });
+    const kept = session({ id: REMOTE, updatedAt: NOW - 120_000 });
+    expect(dropDeletedElsewhere([gone, kept], remoteRead([kept], true), null).map((s) => s.id)).toEqual([
+      REMOTE,
+    ]);
+  });
+
   it("keeps local rows, queued writes, parked writes, the open timer, and recent writes", () => {
     const local = session({ id: "k3j4h5g6f7d8s9a0", updatedAt: NOW - 120_000 });
     const queued = session({ id: OTHER, updatedAt: NOW - 120_000 });

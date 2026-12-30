@@ -4,6 +4,7 @@ import { corsHeaders, handleCors, withCors } from '../_shared/cors.ts';
 import {
   formatEntityResponse,
   publicErrorMessage,
+  isMissingRow,
   readJsonBody,
   validateRequired,
   validateUUID,
@@ -658,7 +659,10 @@ serve(withCors(async (req) => {
         .select('*')
         .single();
 
-      if (error) throw error;
+      if (error) {
+        if (isMissingRow(error)) return jsonResponse({ error: 'Reward not found' }, 404);
+        throw error;
+      }
       return jsonResponse({ reward: mapCustomRewardRow(data) });
     }
 

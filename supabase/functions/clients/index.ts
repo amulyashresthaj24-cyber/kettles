@@ -10,6 +10,7 @@ import {
   mergeEntityData,
   readJsonBody,
   publicErrorMessage,
+  isMissingRow,
 } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
 import { findByClientKey, isUniqueViolation, readClientKey } from '../_shared/client-key.ts';
@@ -57,7 +58,15 @@ serve(withCors(async (req) => {
             .eq('user_id', user.id)
             .single();
           
-          if (error) throw error;
+          if (error) {
+            if (isMissingRow(error)) {
+              return new Response(JSON.stringify({ error: 'Client not found' }), {
+                status: 404,
+                headers: jsonHeaders,
+              });
+            }
+            throw error;
+          }
           return new Response(JSON.stringify(formatEntityResponse(data)), {
             headers: jsonHeaders,
           });

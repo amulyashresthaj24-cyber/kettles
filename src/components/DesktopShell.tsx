@@ -20,6 +20,7 @@ import { formatDuration, formatHMS } from "@/lib/format";
 import { getSyncEngine } from "@/lib/sync-engine";
 import { elapsedSecondsFor, idleGapSeconds } from "@/lib/session-timeline";
 import { needsDraftClassify } from "@/lib/store/model";
+import { projectIdForQuickTask } from "@/lib/projects-list";
 import {
   agentDisplayName,
   closeSegment,
@@ -758,8 +759,9 @@ export function DesktopShell() {
             notify: { title: "Note Captured", body: `"${text}" added to focus session.` }
           });
         } else {
-          const activeProj = useApp.getState().projects[0]?.id || "unassigned";
-          await useApp.getState().addTask({
+          const state = useApp.getState();
+          const activeProj = projectIdForQuickTask(state.projects, state.selectedProjectId);
+          await state.addTask({
             title: text,
             projectId: activeProj,
             urgency: "normal",

@@ -106,6 +106,11 @@ export function sanitizeData(data: Record<string, any>): Record<string, any> {
   return clean;
 }
 
+/** PostgREST `.single()` uses this when no row matches. */
+export function isMissingRow(error: unknown): boolean {
+  return !!error && typeof error === 'object' && (error as { code?: string }).code === 'PGRST116';
+}
+
 /** Never return raw DB / stack messages to clients. */
 export function publicErrorMessage(error: unknown, fallback = 'Request failed'): string {
   if (!error) return fallback;

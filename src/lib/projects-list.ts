@@ -20,6 +20,18 @@ export function isProjectArchived(project: Pick<Project, "archived" | "status">)
   return !!project.archived || project.status === "archived";
 }
 
+/** Project for a task created outside the task list, such as a pet note. */
+export function projectIdForQuickTask(
+  projects: Array<Pick<Project, "id" | "archived" | "status">>,
+  selectedProjectId?: string | null
+): string {
+  const live = projects.filter((project) => !isProjectArchived(project));
+  if (selectedProjectId && live.some((project) => project.id === selectedProjectId)) {
+    return selectedProjectId;
+  }
+  return live[0]?.id || "unassigned";
+}
+
 export interface ProjectListRow {
   id: string;
   project: Project;

@@ -12,7 +12,7 @@ import {
   publicErrorMessage,
 } from '../_shared/validators.ts';
 import { currentPeriodKey } from '../_shared/current-period-key.ts';
-import { SESSION_ENDED_AT_MISSING, sessionEndedInWindowOr } from '../_shared/session-end-window.ts';
+import { SESSION_ENDED_AT_MISSING, missingEndInWindow, sessionEndedInWindowOr } from '../_shared/session-end-window.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
 
 // ─── Constants (keep in sync with src/lib/report/share-types.ts) ─────────────
@@ -481,20 +481,33 @@ async function assertFilterOwnership(supabase: any, userId: string, filters: any
 }
 
 async function fetchSessionPages(
-  build: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: unknown }>
+  build: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: unknown }>,
+  keep?: (row: any) => boolean
 ) {
   const rows: any[] = [];
   let from = 0;
-  while (rows.length < MAX_SESSIONS) {
+  let scanned = 0;
+  // Missing-end reads also see open timers and drafts. Count only rows that
+  // can appear on the share, and keep scanning past those other rows.
+  const scanCap = keep ? 50_000 : MAX_SESSIONS;
+  while (scanned < scanCap) {
     const { data, error } = await build(from, from + PAGE_SIZE - 1);
     if (error) throw error;
     const batch = data || [];
-    rows.push(...batch);
-    if (batch.length < PAGE_SIZE) break;
+    scanned += batch.length;
+    for (const row of batch) {
+      if (!keep || keep(row)) rows.push(row);
+    }
+    if (batch.length < PAGE_SIZE) return rows;
     from += PAGE_SIZE;
-    if (rows.length >= MAX_SESSIONS && batch.length === PAGE_SIZE) {
+    if (rows.length >= MAX_SESSIONS) {
       throw new Error('SESSION_LIMIT');
     }
+  }
+  const extra = await build(scanCap, scanCap);
+  if (extra.error) throw extra.error;
+  if ((extra.data || []).length > 0) {
+    throw new Error('SESSION_LIMIT');
   }
   return rows;
 }
@@ -529,16 +542,18 @@ async function fetchSessionsPaginated(
         .range(from, to)
     )
   );
-  const missingEnd = await fetchSessionPages((from, to) =>
-    applyFilters(
-      service
-        .from('sessions')
-        .select('*')
-        .eq('user_id', userId)
-        .or(SESSION_ENDED_AT_MISSING)
-        .order('id', { ascending: true })
-        .range(from, to)
-    )
+  const missingEnd = await fetchSessionPages(
+    (from, to) =>
+      applyFilters(
+        service
+          .from('sessions')
+          .select('*')
+          .eq('user_id', userId)
+          .or(SESSION_ENDED_AT_MISSING)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+    (row) => isConfirmedSession(row) && missingEndInWindow(endedAtIso(row), startIso, endIso)
   );
 
   const seen = new Set<string>();
@@ -554,7 +569,6 @@ async function fetchSessionsPaginated(
     if (!isConfirmedSession(row)) return false;
     const ended = endedAtIso(row);
     if (!ended) return false;
-    if (!row.ended_at) return true;
     return ended >= startIso && ended <= endIso;
   });
 }

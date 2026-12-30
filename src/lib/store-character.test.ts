@@ -720,6 +720,47 @@ describe("useApp Game Mode character slice", () => {
     expect(useApp.getState().lastRewardEvent).toBeNull();
   });
 
+  it("drops the local pending ledger row when a retry finds the award already banked", async () => {
+    const task = makeTask({ status: "done", completedAt: Date.now() });
+    const localProfile = { ...createDefaultCharacterProfile("Amulya"), totalXp: 40, gold: 22 };
+    const serverProfile = { ...localProfile, totalXp: 40, gold: 22 };
+    useApp.setState({
+      preferences: { ...DEFAULT_PREFERENCES, gameModeEnabled: true },
+      tasks: [task],
+      character: localProfile,
+      characterAwardedKeys: [`task:${task.id}`],
+      characterLedger: [
+        {
+          id: "local_task_retry",
+          idempotencyKey: `task:${task.id}`,
+          eventType: "task_complete",
+          sourceId: task.id,
+          xpDelta: 40,
+          goldDelta: 22,
+          createdAt: Date.now(),
+        },
+      ],
+      characterLoaded: true,
+    });
+    characterGet.mockResolvedValue({
+      profile: serverProfile,
+      ledger: [],
+      customRewards: [],
+      awardedKeys: [],
+    });
+    characterAward.mockResolvedValue({
+      applied: false,
+      profile: serverProfile,
+      entry: null,
+    });
+
+    await useApp.getState().loadCharacter();
+
+    expect(characterAward).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().characterLedger.some((entry) => entry.id.startsWith("local_"))).toBe(false);
+    expect(useApp.getState().characterAwardedKeys).toContain(`task:${task.id}`);
+  });
+
   it("never breaks task completion if character reward persistence fails", async () => {
     const task = makeTask();
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
