@@ -18,6 +18,32 @@ function idleBlocksTimer(session: Session): boolean {
   return isResolvable(normalizeSession(session).pendingIdleRecovery);
 }
 
+/** Companion drafts carry tags before they have a task. Put those tags on the task. */
+async function applyCompanionTags(
+  taskId: string,
+  session: Session,
+  get: GetState
+): Promise<void> {
+  const extra = (session.selectedTags ?? []).map((tag) => tag.trim()).filter(Boolean);
+  if (!taskId || extra.length === 0) return;
+  const task = get().tasks.find((row) => row.id === taskId);
+  if (!task) return;
+  const tags = [...(task.tags ?? [])];
+  let changed = false;
+  for (const tag of extra) {
+    if (tags.some((item) => item.toLowerCase() === tag.toLowerCase())) continue;
+    tags.push(tag);
+    changed = true;
+  }
+  if (!changed) return;
+  try {
+    await get().updateTask(taskId, { tags });
+  } catch {
+    // The hours are already classified. A refused tag write rolls the task
+    // back and surfaces through the store error.
+  }
+}
+
 function localOpenTimerBlocksStart(get: GetState): boolean {
   return isClosingSession() || !!get().activeSessionId || get().sessions.some(isOpenTimer);
 }
@@ -1054,6 +1080,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       });
       try {
         await persistSessionPatch(id, patch);
+        await applyCompanionTags(taskId, session, get);
         return true;
       } catch (error) {
         rollbackSessionPatch(id, patch, session, set, get);

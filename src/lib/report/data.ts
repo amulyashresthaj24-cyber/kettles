@@ -166,7 +166,11 @@ export function selectSessions(src: ReportSource, filters: ReportFilters): Enric
     if (filters.billed === "unbilled" && billed) continue;
 
     const task = s.taskId ? taskById.get(s.taskId) : undefined;
-    const tags = task?.tags ?? [];
+    const tags = [...(task?.tags ?? [])];
+    for (const tag of s.selectedTags ?? []) {
+      const trimmed = tag.trim();
+      if (trimmed && !tags.some((item) => item.toLowerCase() === trimmed.toLowerCase())) tags.push(trimmed);
+    }
     if (filters.tag && !tags.includes(filters.tag)) continue;
 
     const seconds = s.durationSeconds;

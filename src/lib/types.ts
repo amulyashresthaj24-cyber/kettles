@@ -302,6 +302,11 @@ export interface Session {
    * `billedThrough` is the cutoff while the project still exists.
    */
   billedThrough?: string | null;
+  /**
+   * Tags chosen in the companion extension before the draft had a task.
+   * Classify copies them onto the task so reports can filter the hours.
+   */
+  selectedTags?: string[];
   /** Unresolved idle gap awaiting a decision. Rides the sessions JSONB payload. */
   pendingIdleRecovery?: IdleRecovery;
   /**

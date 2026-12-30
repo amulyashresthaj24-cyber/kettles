@@ -293,6 +293,20 @@ describe("report helpers", () => {
     expect(isReportableSession(session({ state: undefined, isDraft: true }))).toBe(false);
   });
 
+  it("keeps companion tags on a session whose task has none", () => {
+    const rows = selectSessions(
+      {
+        sessions: [session({ id: "companion", selectedTags: ["design"] })],
+        projects: [project()],
+        tasks: [task({ tags: [] })],
+        clients: [client()],
+      },
+      { ...baseFilters, tag: "design" }
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].tags).toEqual(["design"]);
+  });
+
   it("puts untagged time in its own tag bucket", () => {
     const rows = selectSessions(
       {

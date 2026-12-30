@@ -2080,6 +2080,20 @@ describe("sessions on a task with no project", () => {
   });
 });
 
+describe("companion tags land on the classified task", () => {
+  it("copies draft tags onto the task when the draft is classified", async () => {
+    await useApp.getState().startDraftSession(PROJECT_ID);
+    const draft = useApp.getState().sessions[0];
+    useApp.setState({
+      sessions: useApp.getState().sessions.map((session) =>
+        session.id === draft.id ? { ...session, selectedTags: ["design"] } : session
+      ),
+    });
+    expect(await useApp.getState().classifyDraftSession(TASK_ID, PROJECT_ID, false)).toBe(true);
+    expect(useApp.getState().tasks.find((task) => task.id === TASK_ID)?.tags).toContain("design");
+  });
+});
+
 describe("local drafts persist when stopped", () => {
   it("creates a classified draft on the server when it is stopped", async () => {
     await useApp.getState().startDraftSession(PROJECT_ID);
