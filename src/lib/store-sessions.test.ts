@@ -227,6 +227,33 @@ vi.mock("./supabase", () => ({
     },
     profile: { get: async () => null, upsert: async () => ({}) },
     reportShares: {
+      rotateToken: async (id: string) => {
+        apiCalls.push({ method: "reportShares.rotateToken", id });
+        return {
+          id,
+          token: "rotated-token",
+          url: "https://www.kettles.works/share?t=rotated-token",
+          tokenPrefix: "rotated-",
+          name: "Client report",
+          filters: { projectId: null, clientId: null, tag: null, billable: "all" },
+          options: {
+            showEarnings: true,
+            showTaskTitles: true,
+            showNotes: true,
+            allowExport: true,
+            defaultPeriodMode: "month",
+          },
+          timezone: "UTC",
+          passwordProtected: false,
+          expiresAt: null,
+          revokedAt: null,
+          viewCount: 0,
+          lastViewedAt: null,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          schemaVersion: 1,
+        };
+      },
       create: async (payload: Record<string, unknown>) => {
         apiCalls.push({ method: "reportShares.create", payload });
         return {
@@ -3168,5 +3195,29 @@ describe("creating a report share", () => {
       /have not reached the server/
     );
     expect(apiCalls).not.toContainEqual(expect.objectContaining({ method: "reportShares.create" }));
+  });
+});
+
+describe("replacing a report share link", () => {
+  it("rotates the token once queued edits have reached the server", async () => {
+    const rotated = await useApp.getState().rotateReportShareToken("share-1");
+    expect(rotated.token).toBe("rotated-token");
+    expect(apiCalls).toContainEqual(expect.objectContaining({ method: "reportShares.rotateToken", id: "share-1" }));
+  });
+
+  it("refuses to replace a link while edits are still queued", async () => {
+    queued.push({ entity: "sessions", action: "update", entityId: REMOTE_ID, payload: {} });
+    await expect(useApp.getState().rotateReportShareToken("share-1")).rejects.toThrow(
+      /have not reached the server/
+    );
+    expect(apiCalls).not.toContainEqual(expect.objectContaining({ method: "reportShares.rotateToken" }));
+  });
+
+  it("refuses to replace a link while a write is parked as a dead letter", async () => {
+    deadLetters.push({ entityId: REMOTE_ID });
+    await expect(useApp.getState().rotateReportShareToken("share-1")).rejects.toThrow(
+      /have not reached the server/
+    );
+    expect(apiCalls).not.toContainEqual(expect.objectContaining({ method: "reportShares.rotateToken" }));
   });
 });

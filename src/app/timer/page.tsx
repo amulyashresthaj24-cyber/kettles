@@ -48,6 +48,7 @@ import { durationBetweenClockTimes, workedSecondsBetweenClockTimes } from "@/lib
 import { getAppUsageSummary, isDesktop } from "@/lib/desktop";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
 import { isOpenTimer } from "@/lib/store/model";
+import { canLogClassifiedTimer, classifiedTimerTaskTitle } from "@/lib/timer-finish";
 import { SessionBrowserSites } from "@/components/SessionBrowserSites";
 import { useNow } from "@/lib/use-now";
 import { indexById } from "@/lib/collections";
@@ -104,7 +105,7 @@ function buildSessionReflection({
 }: {
   logged: Session;
   sessions: Session[];
-  task: Task;
+  task?: Task;
   project?: Project;
   notesCount: number;
   includeCleanDraftReflection?: boolean;
@@ -136,9 +137,11 @@ function buildSessionReflection({
     }
   }
 
-  const taskSessions = sessions.filter((item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed");
-  if (taskSessions.length > 1) {
-    return `This task was completed after ${taskSessions.length} sessions.`;
+  if (task) {
+    const taskSessions = sessions.filter((item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed");
+    if (taskSessions.length > 1) {
+      return `This task was completed after ${taskSessions.length} sessions.`;
+    }
   }
 
   return undefined;
@@ -550,7 +553,7 @@ export default function TimerPage() {
     includeCleanDraftReflection = false,
   }: {
     seconds: number;
-    task: Task;
+    task?: Task;
     project?: Project;
     client?: { name: string };
     completed: boolean;
@@ -582,7 +585,7 @@ export default function TimerPage() {
     // Mark the task done only after the hours are banked. A refused status
     // write must not leave the summary saying the task is completed.
     let markedDone = false;
-    if (completed) {
+    if (completed && task) {
       try {
         await setTaskStatus(task.id, "done");
         markedDone = useApp.getState().tasks.some((item) => item.id === task.id && item.status === "done");
@@ -592,19 +595,21 @@ export default function TimerPage() {
     }
     if (celebrate) {
       const state = useApp.getState();
-      const taskSessions = state.sessions.filter(
-        (item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed"
-      );
+      const taskSessions = task
+        ? state.sessions.filter(
+            (item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed"
+          )
+        : [logged];
       setLoggedSession({
         seconds: logged.durationSeconds,
-        taskId: task.id,
-        taskTitle: task.title,
+        taskId: task?.id,
+        taskTitle: classifiedTimerTaskTitle(task),
         projectName: project?.name,
         clientName: client?.name,
         totalLoggedSeconds: taskSessions.reduce((total, item) => total + item.durationSeconds, 0),
         notesCount: notesCountSnapshot,
         sessionCount: taskSessions.length,
-        projectProgressLabel: projectProgressLabel(task.projectId, state.tasks),
+        projectProgressLabel: task ? projectProgressLabel(task.projectId, state.tasks) : undefined,
         reflection: buildSessionReflection({
           logged,
           sessions: state.sessions,
@@ -634,13 +639,15 @@ export default function TimerPage() {
     completed = false,
     celebrate = true,
   }: { seconds?: number; completed?: boolean; celebrate?: boolean } = {}) => {
-    if (!activeTask) return;
+    // A deleted task leaves a classified timer with no row. Those hours still
+    // have to be loggable; only an unclassified draft needs a task first.
+    if (!canLogClassifiedTimer(session, isDraft)) return;
     await bankAndSummarize({
       seconds,
       task: activeTask,
       project: activeProject,
       client: activeClient,
-      completed,
+      completed: completed && !!activeTask,
       celebrate,
     });
   };
@@ -1377,7 +1384,9 @@ function FinishOverlay(props: {
           <p className="text-[13px] text-text-muted">
             {props.isDraft
               ? `You worked ${formatDuration(props.elapsed)}. Add a task name to log it.`
-              : "Logging keeps the task open unless you mark it done."}
+              : props.task
+                ? "Logging keeps the task open unless you mark it done."
+                : "Logging keeps these hours in your work log."}
           </p>
         </div>
       </div>
@@ -1434,9 +1443,11 @@ function FinishOverlay(props: {
             <Button size="lg" variant="primary" className="min-h-11 sm:min-h-10 sm:flex-1" onClick={() => { void logSession(false); }}>
               Log time
             </Button>
-            <Button size="lg" variant="secondary" className="min-h-11 border-border sm:min-h-10 sm:flex-1" onClick={() => { void logSession(true); }}>
-              <CheckCircle size={16} />Log and mark done
-            </Button>
+            {props.task && (
+              <Button size="lg" variant="secondary" className="min-h-11 border-border sm:min-h-10 sm:flex-1" onClick={() => { void logSession(true); }}>
+                <CheckCircle size={16} />Log and mark done
+              </Button>
+            )}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-xs">
             <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={props.onContinue}>Back to timer</Button>

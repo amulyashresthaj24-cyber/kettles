@@ -34,8 +34,8 @@ export function DesktopUpdatePrompt() {
 
   useEffect(() => {
     let cancelled = false;
-    checkForDesktopUpdate().then((update) => {
-      if (!cancelled && update) setPending(update);
+    checkForDesktopUpdate().then((result) => {
+      if (!cancelled && result.kind === "available") setPending(result.update);
     });
     return () => {
       cancelled = true;
@@ -48,11 +48,23 @@ export function DesktopUpdatePrompt() {
     let cancelled = false;
 
     const applyExplicit = async () => {
-      const update = await checkForDesktopUpdate();
+      const result = await checkForDesktopUpdate();
       if (cancelled) return;
-      if (update) {
+      if (result.kind === "available") {
         offered.current = false;
-        setPending(update);
+        setPending(result.update);
+      } else if (result.kind === "failed") {
+        notify({
+          title: "Could not check for updates",
+          description: result.message,
+          tone: "error",
+        });
+      } else if (result.kind === "unavailable") {
+        notify({
+          title: "Updates aren't available",
+          description: "This build cannot check for desktop updates.",
+          tone: "info",
+        });
       } else {
         notify({
           title: "You're up to date",

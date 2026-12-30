@@ -500,9 +500,21 @@ function SettingsContent() {
     if (!desktopAvailable || updateChecking) return;
     setUpdateChecking(true);
     try {
-      const update = await checkForDesktopUpdate();
-      if (update) {
-        announceDesktopUpdate(update);
+      const result = await checkForDesktopUpdate();
+      if (result.kind === "available") {
+        announceDesktopUpdate(result.update);
+      } else if (result.kind === "failed") {
+        notify({
+          title: "Could not check for updates",
+          description: result.message,
+          tone: "error",
+        });
+      } else if (result.kind === "unavailable") {
+        notify({
+          title: "Updates aren't available",
+          description: "This build cannot check for desktop updates.",
+          tone: "info",
+        });
       } else {
         notify({
           title: "You're up to date",
