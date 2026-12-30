@@ -49,6 +49,7 @@
 - Stopping a timer clears the pause stamp on the server as well as on screen.
 - A wardrobe save is not overwritten by a character reload that started earlier.
 - Desktop idle pause and the timer shortcut read the live session instead of a stale render.
+- A refused idle return no longer leaves the gap marked as answered on this device.
 
 ## [1.1.13] - 2026-12-23
 

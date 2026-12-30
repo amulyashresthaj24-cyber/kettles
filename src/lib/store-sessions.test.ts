@@ -2172,6 +2172,20 @@ describe("idle return persists while the create is in flight", () => {
       )
     ).toBe(true);
   });
+
+  it("rolls back returnedAt when the server refuses the idle return", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSessionForIdle(300);
+    expect(active().pendingIdleRecovery?.returnedAt).toBeUndefined();
+
+    apiRefusesSessionUpdates = true;
+    useApp.getState().markIdleReturn(300);
+    await settleWrites("sessions");
+
+    expect(active().pendingIdleRecovery?.status).toBe("pending");
+    expect(active().pendingIdleRecovery?.returnedAt).toBeUndefined();
+  });
 });
 
 describe("load waits for in-flight task writes", () => {

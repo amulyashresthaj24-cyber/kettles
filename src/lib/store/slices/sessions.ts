@@ -386,23 +386,25 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     if (!id) return;
     const session = get().sessions.find((s) => s.id === id);
     const recovery = session?.pendingIdleRecovery;
-    if (!isResolvable(recovery) || recovery.returnedAt) return;
+    if (!session || !isResolvable(recovery) || recovery.returnedAt) return;
 
     const now = Date.now();
     const byReading = recovery.idleStartedAt + Math.max(0, awaySeconds) * 1000;
     const returnedAt = Math.max(now, byReading);
     const pendingIdleRecovery = { ...recovery, returnedAt };
     const updatedAt = Date.now();
+    const patch = { pendingIdleRecovery, updatedAt };
 
     set({
       sessions: get().sessions.map((s) =>
-        s.id === id ? { ...s, pendingIdleRecovery, updatedAt, unacked: true } : s
+        s.id === id ? { ...s, ...patch, unacked: true } : s
       ),
       pendingIdleRecoverySessionId: id,
     });
     // Persist through the session lane so a timer whose create is still on the
     // wire writes `returnedAt` under the server id once that create lands.
-    void persistSessionPatch(id, { pendingIdleRecovery, updatedAt }).catch((error) => {
+    void persistSessionPatch(id, patch).catch((error) => {
+      rollbackSessionPatch(id, patch, session, set, get);
       handleSessionApiError(id, error, "Failed to mark idle return", set, get);
     });
   },
