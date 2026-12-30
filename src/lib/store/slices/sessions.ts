@@ -775,7 +775,13 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
   reviewDraftSession: (id) => {
     const session = get().sessions.find((s) => s.id === id);
-    if (!session) return;
+    if (!session) return false;
+    // Opening a draft while another timer is open used to leave that timer
+    // running in the background, still counting, with no clock on screen.
+    if (get().sessions.some((row) => row.id !== id && isOpenTimer(row))) {
+      set({ error: "Finish or discard the open timer before reviewing a draft." });
+      return false;
+    }
     // A timer saved as a draft still has its task, or stayed classified after
     // that task was deleted. Asking for a new task name would log the hours
     // on a second task and leave the original one empty.
@@ -793,6 +799,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         set({ activeSessionId: wasActive });
       }
     });
+    return true;
   },
 
   discardSession: async () => {

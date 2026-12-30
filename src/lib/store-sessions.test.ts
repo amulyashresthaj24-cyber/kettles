@@ -1285,6 +1285,33 @@ describe("reopened drafts stay timers", () => {
     );
   });
 
+  it("does not open a draft while another timer is still open", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    const running = active();
+    const draft: Session = {
+      id: "draft-review-1",
+      taskId: "",
+      projectId: PROJECT_ID,
+      billable: false,
+      startedAt: Date.now() - 60_000,
+      endedAt: Date.now(),
+      durationSeconds: 60,
+      paused: true,
+      state: "draft",
+      isDraft: true,
+      notes: [],
+    };
+    useApp.setState({ sessions: [...useApp.getState().sessions, draft], error: null });
+
+    expect(useApp.getState().reviewDraftSession(draft.id)).toBe(false);
+
+    expect(useApp.getState().activeSessionId).toBe(running.id);
+    expect(useApp.getState().sessions.find((session) => session.id === running.id)?.state).toBe("running");
+    expect(useApp.getState().sessions.find((session) => session.id === draft.id)?.state).toBe("draft");
+    expect(useApp.getState().error).toContain("open timer");
+  });
+
   it("clears a stale pause stamp when a running timer is loaded", async () => {
     const startedAt = Date.now() - 120_000;
     remoteSessions = [

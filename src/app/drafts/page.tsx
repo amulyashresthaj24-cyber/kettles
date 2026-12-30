@@ -50,7 +50,7 @@ function DraftsContent() {
   }
 
   const review = (draft: Session) => {
-    reviewDraftSession(draft.id);
+    if (!reviewDraftSession(draft.id)) return;
     router.push("/timer");
   };
 

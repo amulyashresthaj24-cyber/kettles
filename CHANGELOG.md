@@ -10,6 +10,7 @@
 - A display name stays unchanged when the account name cannot be saved, so a reload does not bring the old name back over a new profile.
 - Editing a time log puts the task name and project back if the hours themselves fail to save.
 - A refused daily archive puts the finished work back and says so, instead of failing only in the console.
+- Reviewing a draft waits until the open timer is finished or discarded, so that timer cannot keep counting off screen.
 - A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
 - Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
 - Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.
