@@ -33,6 +33,7 @@
 - A revoked or expired share link no longer keeps showing the last report.
 - A share password typed with a leading or trailing space still unlocks the report.
 - A share lockout says the viewer tried too many times, instead of calling the link unavailable.
+- Clearing the billed-through date field no longer reopens invoiced time. Use Clear for that.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.
