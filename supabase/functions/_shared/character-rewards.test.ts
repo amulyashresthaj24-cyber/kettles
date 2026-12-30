@@ -126,6 +126,15 @@ describe("isAwardableConfirmedSession", () => {
     ).toBe(true);
   });
 
+  it("rejects a finished draft even when the row never stored a state", () => {
+    expect(
+      isAwardableConfirmedSession({
+        ended_at: "2026-12-23T12:00:00.000Z",
+        data: { isDraft: true },
+      })
+    ).toBe(false);
+  });
+
   it("rejects a running session and a finishing session", () => {
     expect(isAwardableConfirmedSession({ ended_at: null, data: { state: "running" } })).toBe(false);
     expect(

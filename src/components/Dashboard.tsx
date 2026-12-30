@@ -301,7 +301,9 @@ export default function Dashboard() {
 
   const activeSession = sessions.find((s) => s.id === activeSessionId);
   const activeTask = activeSession ? tasks.find((t) => t.id === activeSession.taskId) : null;
-  const activeProject = activeTask?.projectId ? projectById.get(activeTask.projectId) ?? null : null;
+  // A draft started without a task still carries the project chosen at start.
+  const activeProjectId = activeSession?.projectId || activeTask?.projectId || "";
+  const activeProject = activeProjectId ? projectById.get(activeProjectId) ?? null : null;
 
   const appUsageSlices = useMemo(() => {
     const allowed = new Set(todaySessions.map((s) => s.id));

@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- The dashboard shows the project on a draft timer that was started without a task.
+- Finishing a draft keeps the project and billing choice already on that timer.
+- Pausing or resuming from the companion extension saves a working note first.
+- Game Mode and analytics leave out a finished draft that never stored a confirmed state.
+- Creating or updating a share link returns 400 for invalid JSON instead of 500.
 - Opening the desktop app sends an unfinished account to onboarding instead of the dashboard.
 - Reviewing an agent draft from the pet opens the timer so the hours can be named.
 - Pet break reminders wait for the configured interval instead of firing in the first seconds of a timer.

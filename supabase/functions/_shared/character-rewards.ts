@@ -315,7 +315,9 @@ export function awardSessionEndedAt(row: { ended_at?: unknown; data?: unknown })
 /** Same confirmed rule as the owner report, including JSONB-only end times. */
 export function isAwardableConfirmedSession(row: { ended_at?: unknown; data?: unknown }): boolean {
   if (awardSessionEndedAt(row) == null) return false;
-  const state = dataOf(row).state;
+  const data = dataOf(row);
+  if (data.isDraft === true) return false;
+  const state = data.state;
   return state == null || state === 'confirmed';
 }
 

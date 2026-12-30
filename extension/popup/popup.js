@@ -296,10 +296,20 @@ async function freshActiveSession() {
   return currentSnapshot?.activeSession ?? null;
 }
 
+async function flushWorkingNoteNow() {
+  if (noteSaveTimer) {
+    window.clearTimeout(noteSaveTimer);
+    noteSaveTimer = null;
+  }
+  if (notesPanel.hidden) return;
+  await saveWorkingNote();
+}
+
 async function pauseSession() {
   await runTimerAction(async () => {
     const session = await freshActiveSession();
     if (!session || sessionState(session) !== "running") return;
+    await flushWorkingNoteNow();
     await updateSession(currentSettings, session.id, companionPausePatch(session));
   });
 }
@@ -308,6 +318,7 @@ async function resumeSession() {
   await runTimerAction(async () => {
     const session = await freshActiveSession();
     if (!companionCanResume(session)) return;
+    await flushWorkingNoteNow();
     await updateSession(currentSettings, session.id, companionResumePatch(session));
   });
 }
@@ -316,7 +327,7 @@ async function endSession() {
   await runTimerAction(async () => {
     const session = await freshActiveSession();
     if (!companionCanEnd(session)) return;
-    if (!notesPanel.hidden) await saveWorkingNote();
+    await flushWorkingNoteNow();
     await updateSession(currentSettings, session.id, companionEndPatch(session));
   });
 }

@@ -294,11 +294,24 @@ export default function TimerPage() {
     ? (session.estimateMinutes ?? activeTask?.estimateMinutes ?? 0) * 60
     : Number(estimateMin || activeTask?.estimateMinutes || 0) * 60;
   const isFinishing = session?.state === "finishing";
+  const seededDraftReview = useRef<string | null>(null);
   const isPaused = session?.state === "paused";
   const idlePending = !!session && session.pendingIdleRecovery?.status === "pending";
   // A deleted task clears `taskId` on a session that was already classified.
   // Those hours stay a normal log; only an unclassified draft has no task yet.
   const isDraft = !!session && (session.isDraft === true || session.state === "draft");
+  // Finish review used to start with no project and no billing choice, so
+  // logging a draft could drop the project already stored on that timer.
+  useEffect(() => {
+    if (!session || !isFinishing || !isDraft) {
+      if (!isFinishing) seededDraftReview.current = null;
+      return;
+    }
+    if (seededDraftReview.current === session.id) return;
+    seededDraftReview.current = session.id;
+    setDraftProjectId(session.projectId || "");
+    setDraftBillable(typeof session.billable === "boolean" ? session.billable : null);
+  }, [session, isFinishing, isDraft]);
   const noteCount = session?.notes?.length ?? 0;
   const draftSessions = useMemo(
     () => sessions.filter((item) => item.state === "draft"),

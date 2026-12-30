@@ -14,7 +14,7 @@ type SessionRow = {
   project_id: string | null;
   started_at: string;
   ended_at: string | null;
-  data?: { state?: string; endedAt?: number | string } | null;
+  data?: { state?: string; endedAt?: number | string; isDraft?: boolean } | null;
 };
 
 /**
@@ -78,7 +78,9 @@ function endedAtIso(row: SessionRow): string | null {
 /** Confirmed, finished sessions only — same rule as the report and invoices. */
 function isConfirmedRow(row: SessionRow): boolean {
   if (!endedAtIso(row)) return false;
-  const state = row.data && typeof row.data === 'object' ? row.data.state : undefined;
+  const data = row.data && typeof row.data === 'object' ? row.data : undefined;
+  if (data?.isDraft === true) return false;
+  const state = data?.state;
   return state == null || state === 'confirmed';
 }
 

@@ -987,7 +987,12 @@ serve(withCors(async (req) => {
     if (req.method === 'POST' && !head) {
       const text = await req.text();
       if (text.length > MAX_BODY_BYTES) return err(413, 'payload_too_large', 'Request too large');
-      const body = JSON.parse(text || '{}');
+      let body: any;
+      try {
+        body = JSON.parse(text || '{}');
+      } catch {
+        return err(400, 'validation_error', 'Invalid JSON');
+      }
 
       const name = typeof body.name === 'string' ? body.name.trim() : '';
       if (!name || name.length > 120) return err(400, 'validation_error', 'Name required');
@@ -1136,7 +1141,12 @@ serve(withCors(async (req) => {
     if (req.method === 'PATCH' && !action) {
       const text = await req.text();
       if (text.length > MAX_BODY_BYTES) return err(413, 'payload_too_large', 'Request too large');
-      const body = JSON.parse(text || '{}');
+      let body: any;
+      try {
+        body = JSON.parse(text || '{}');
+      } catch {
+        return err(400, 'validation_error', 'Invalid JSON');
+      }
       const parsed = parseShareData(existing.data);
       const nextData: any = {
         schema_version: SCHEMA_VERSION,
