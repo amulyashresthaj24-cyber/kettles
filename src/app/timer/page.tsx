@@ -1464,7 +1464,7 @@ function FinishOverlay(props: {
   onDeleteNote: (id: string) => Promise<boolean> | void;
   onFinished: () => void;
   onContinueLater: () => void;
-  onSaveDraft: () => void;
+  onSaveDraft: () => void | Promise<void>;
   onDiscard: (e?: React.MouseEvent) => void;
   onContinue: () => void;
   onAdjust: () => void;
@@ -1477,7 +1477,10 @@ function FinishOverlay(props: {
     const text = finishNote.trim();
     if (!text) return true;
     const saved = await props.onAddNote(text);
-    if (saved) setFinishNote("");
+    if (saved) {
+      setFinishNote("");
+      writeSessionNoteDraft("");
+    }
     return saved;
   };
 
@@ -1488,6 +1491,19 @@ function FinishOverlay(props: {
       if (!(await flushFinishNote())) return;
       if (completed) props.onFinished();
       else props.onContinueLater();
+    } finally {
+      logging.current = false;
+    }
+  };
+
+  // Log time already saves a note typed in this sheet. Save as draft and
+  // Back to timer used to leave that field behind, so the text disappeared.
+  const leaveReview = async (next: () => void | Promise<void>) => {
+    if (logging.current) return;
+    logging.current = true;
+    try {
+      if (!(await flushFinishNote())) return;
+      await next();
     } finally {
       logging.current = false;
     }
@@ -1581,9 +1597,9 @@ function FinishOverlay(props: {
             )}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-xs">
-            <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={props.onContinue}>Back to timer</Button>
+            <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={() => { void leaveReview(props.onContinue); }}>Back to timer</Button>
             {props.isDraft ? (
-              <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={props.onSaveDraft}>Save as draft</Button>
+              <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={() => { void leaveReview(props.onSaveDraft); }}>Save as draft</Button>
             ) : (
               <Button size="xs" variant="ghost" className="min-h-11 sm:min-h-7" onClick={props.onAdjust}>Adjust time</Button>
             )}
@@ -1621,7 +1637,12 @@ function FinishOverlay(props: {
             placeholder="Add a note"
             aria-label="Add a note"
             value={finishNote}
-            onChange={(e) => setFinishNote(e.target.value)}
+            onChange={(e) => {
+              setFinishNote(e.target.value);
+              // The pet can confirm this review without the sheet. Keep the
+              // typed text where confirm and save-as-draft already look.
+              writeSessionNoteDraft(e.target.value);
+            }}
             className="h-11 min-w-0 flex-1 text-[13px] md:h-9"
             onKeyDown={(e) => {
               if (e.key === "Enter") {
