@@ -1,5 +1,5 @@
 import { getFunctionsBaseUrl, isConfigured } from "./config.js";
-import { companionElapsedSeconds, companionSessionState } from "./session-actions.js";
+import { companionElapsedSeconds, companionIsActiveSession, companionSessionState } from "./session-actions.js";
 
 export class KettlesApiError extends Error {
   constructor(message, status) {
@@ -68,10 +68,7 @@ export async function loadKettlesSnapshot(settings) {
   const tasks = tasksResult.tasks || [];
   const projects = projectsResult.projects || [];
   const sessions = sessionsResult.sessions || [];
-  const activeSession = sessions.find((session) => {
-    const state = session.state || (session.endedAt ? "confirmed" : session.paused ? "paused" : "running");
-    return !session.endedAt && ["running", "paused", "finishing"].includes(state);
-  });
+  const activeSession = sessions.find((session) => companionIsActiveSession(session));
   const activeTask = activeSession ? tasks.find((task) => task.id === activeSession.taskId) : null;
   const activeProject = activeSession ? projects.find((project) => project.id === activeSession.projectId) : null;
 

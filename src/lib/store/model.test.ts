@@ -99,6 +99,15 @@ describe("normalizeSession", () => {
   });
 });
 
+describe("isOpenTimer", () => {
+  it("keeps a live timer open when a leftover end time is still on the row", () => {
+    expect(isOpenTimer(session({ state: "running", paused: false, endedAt: NOW }))).toBe(true);
+    expect(isOpenTimer(session({ state: "paused", paused: true, endedAt: NOW }))).toBe(true);
+    expect(isOpenTimer(session({ state: "confirmed", paused: true, endedAt: NOW }))).toBe(false);
+    expect(isOpenTimer(session({ state: undefined, endedAt: NOW, isDraft: true }))).toBe(false);
+  });
+});
+
 describe("reopenEndedTimers", () => {
   it("clears the end time on a timer that is running again", () => {
     const endedAt = NOW;

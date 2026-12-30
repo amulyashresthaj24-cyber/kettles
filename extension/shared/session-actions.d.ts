@@ -1,6 +1,7 @@
 export const COMPANION_TIMELINE_VERSION: 2;
 
 export function companionSessionState(session: CompanionSession | null | undefined): string;
+export function companionIsActiveSession(session: CompanionSession | null | undefined): boolean;
 export function companionIdlePending(session: CompanionSession | null | undefined): boolean;
 export function companionIsClassified(session: CompanionSession | null | undefined): boolean;
 export function companionElapsedSeconds(session: CompanionSession | null | undefined, now?: number): number;

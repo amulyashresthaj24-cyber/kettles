@@ -3,6 +3,7 @@ import {
   companionCanEnd,
   companionCanResume,
   companionCanStart,
+  companionIsActiveSession,
   companionElapsedSeconds,
   companionEndPatch,
   companionPausePatch,
@@ -97,6 +98,13 @@ describe("companion timer writes", () => {
       durationSeconds: 45,
       frozenAt: startedAt + 45_000,
     });
+  });
+
+  it("keeps a live timer open when a leftover end time is still on the row", () => {
+    const live = { state: "running", startedAt, durationSeconds: 0, endedAt: startedAt + 60_000 };
+    expect(companionIsActiveSession(live)).toBe(true);
+    expect(companionIsActiveSession({ state: "confirmed", endedAt: startedAt + 60_000 })).toBe(false);
+    expect(companionIsActiveSession({ endedAt: startedAt + 60_000, isDraft: true })).toBe(false);
   });
 
   it("does not start a companion timer without a project", () => {

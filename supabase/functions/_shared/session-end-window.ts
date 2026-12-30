@@ -24,6 +24,14 @@ export function sessionEndedSinceOr(startIso: string, startMs: number): string {
 /** Open timers, drafts, and confirmed hours whose end lives only in JSONB. */
 export const SESSION_ENDED_AT_MISSING = "ended_at.is.null";
 
+/**
+ * A live timer can still have `ended_at` set. The open-timer checks used to
+ * look only at a null end, so a leftover stamp hid the clock and allowed a
+ * second one.
+ */
+export const SESSION_OPEN_OR =
+  "ended_at.is.null,data->>state.eq.running,data->>state.eq.paused,data->>state.eq.finishing";
+
 /** A missing-end row belongs in a share window only after its repaired end is known. */
 export function missingEndInWindow(endedIso: string | null, startIso: string, endIso: string): boolean {
   return !!endedIso && endedIso >= startIso && endedIso <= endIso;

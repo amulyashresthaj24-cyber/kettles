@@ -18,6 +18,16 @@ export function companionSessionState(session) {
   return session.state || (session.endedAt ? "confirmed" : session.paused ? "paused" : "running");
 }
 
+/**
+ * A live timer can still carry a leftover end time. The app clears that on
+ * load; the companion has to treat the live state as open or it hides the clock
+ * and can start a second one.
+ */
+export function companionIsActiveSession(session) {
+  const state = companionSessionState(session);
+  return state === "running" || state === "paused" || state === "finishing";
+}
+
 export function companionIdlePending(session) {
   return session?.pendingIdleRecovery?.status === "pending";
 }

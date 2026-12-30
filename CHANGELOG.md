@@ -27,6 +27,9 @@
 - Pet break reminders wait for the configured interval instead of firing in the first seconds of a timer.
 - An invoice draft uses today's date when it is copied or emailed, even if the page stayed open overnight.
 - The companion extension disables Start timer when there is no project, instead of ignoring the click.
+- The companion extension still shows a live timer when that row has a leftover end time, and will not start a second one.
+- A live timer with a leftover end time still blocks a second timer, including on the server.
+- A share password that is too long says so, instead of calling it too short.
 - Clearing the end time of an older confirmed session is refused even when that row never stored a state.
 - Logging a finished timer still works after the task was deleted.
 - The companion extension no longer resumes a timer waiting for review, rewrite its start time, or bank unclassified hours.

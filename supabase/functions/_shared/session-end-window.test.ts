@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SESSION_ENDED_AT_MISSING,
+  SESSION_OPEN_OR,
   missingEndInWindow,
   sessionEndedInWindowOr,
   sessionEndedSinceOr,
@@ -30,6 +31,13 @@ describe("session end window filters", () => {
 
   it("keeps a separate filter for rows whose end column is empty", () => {
     expect(SESSION_ENDED_AT_MISSING).toBe("ended_at.is.null");
+  });
+
+  it("treats a live state as open even when the end column is set", () => {
+    expect(SESSION_OPEN_OR).toContain("ended_at.is.null");
+    expect(SESSION_OPEN_OR).toContain("data->>state.eq.running");
+    expect(SESSION_OPEN_OR).toContain("data->>state.eq.paused");
+    expect(SESSION_OPEN_OR).toContain("data->>state.eq.finishing");
   });
 
   it("keeps a JSONB-only end only when the repaired time falls in the window", () => {

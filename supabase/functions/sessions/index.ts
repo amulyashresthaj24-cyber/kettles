@@ -14,6 +14,7 @@ import {
   mergeEntityData,
 } from '../_shared/validators.ts';
 import { fetchAllPages } from '../_shared/paging.ts';
+import { SESSION_OPEN_OR } from '../_shared/session-end-window.ts';
 import { findByClientKey, isUniqueViolation, readClientKey } from '../_shared/client-key.ts';
 
 const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' };
@@ -154,7 +155,7 @@ serve(withCors(async (req) => {
             .eq('user_id', user.id);
           if (taskId) query = query.eq('task_id', taskId);
           if (projectId) query = query.eq('project_id', projectId);
-          if (activeOnly) query = query.is('ended_at', null);
+          if (activeOnly) query = query.or(SESSION_OPEN_OR);
           if (updatedSince !== null) query = query.gte('updated_at', new Date(updatedSince).toISOString());
           return query
             .order('started_at', { ascending: false })
@@ -268,7 +269,7 @@ serve(withCors(async (req) => {
             .from('sessions')
             .select('id')
             .eq('user_id', user.id)
-            .is('ended_at', null)
+            .or(SESSION_OPEN_OR)
             .limit(1);
           if (openError) throw openError;
           if (openRows && openRows.length > 0) {
@@ -435,7 +436,7 @@ serve(withCors(async (req) => {
                 .from('sessions')
                 .select('id')
                 .eq('user_id', user.id)
-                .is('ended_at', null)
+                .or(SESSION_OPEN_OR)
                 .neq('id', id)
                 .limit(1);
               if (openError) throw openError;

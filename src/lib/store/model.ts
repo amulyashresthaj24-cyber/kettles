@@ -121,7 +121,8 @@ export function repairClassifiedTimers(sessions: Session[]): Session[] {
 
 /** A timer that is still on the clock: running, paused, or waiting for review. */
 export function isOpenTimer(session: Session): boolean {
-  if (session.endedAt) return false;
+  // A leftover end stamp does not close a timer whose state is still live.
+  // Load clears that stamp; until then the clock is still open.
   const state = normalizeSession(session).state;
   return state === "running" || state === "paused" || state === "finishing";
 }
