@@ -6,6 +6,9 @@ export function companionIdlePending(session: CompanionSession | null | undefine
 export function companionIsClassified(session: CompanionSession | null | undefined): boolean;
 export function companionElapsedSeconds(session: CompanionSession | null | undefined, now?: number): number;
 export function companionCanStart(projectId: string | null | undefined): boolean;
+export function companionProjectBlocksStart(
+  project: { archived?: boolean; status?: string } | null | undefined
+): boolean;
 export function companionCanResume(session: CompanionSession | null | undefined): boolean;
 export function companionCanEnd(session: CompanionSession | null | undefined): boolean;
 export function companionPausePatch(session: CompanionSession, now?: number): Record<string, unknown>;

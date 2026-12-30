@@ -53,6 +53,12 @@ export function companionCanStart(projectId) {
   return Boolean(projectId);
 }
 
+/** A timer started from the companion must land on a project that is still live. */
+export function companionProjectBlocksStart(project) {
+  if (!project) return true;
+  return project.archived === true || project.status === "archived";
+}
+
 export function companionCanResume(session) {
   return companionSessionState(session) === "paused" && !companionIdlePending(session);
 }

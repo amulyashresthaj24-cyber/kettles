@@ -14,6 +14,7 @@ import {
   companionCanEnd,
   companionCanResume,
   companionCanStart,
+  companionProjectBlocksStart,
   companionEndPatch,
   companionIdlePending,
   companionIsClassified,
@@ -292,10 +293,13 @@ async function runTimerAction(action) {
 async function startTimer() {
   const projectId = activeProjectId();
   if (!companionCanStart(projectId)) return;
-  const project = selectedProject();
   await runTimerAction(async () => {
     currentSnapshot = await loadKettlesSnapshot(currentSettings);
     if (currentSnapshot.activeSession) return;
+    const project = (currentSnapshot.projects || []).find((row) => row.id === projectId);
+    if (companionProjectBlocksStart(project)) {
+      throw new Error("That project is archived.");
+    }
     await createSession(currentSettings, companionStartPayload({
       projectId,
       billable: project?.billable ?? false,

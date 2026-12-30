@@ -3,6 +3,7 @@ import {
   companionCanEnd,
   companionCanResume,
   companionCanStart,
+  companionProjectBlocksStart,
   companionIsActiveSession,
   companionElapsedSeconds,
   companionEndPatch,
@@ -111,6 +112,13 @@ describe("companion timer writes", () => {
     expect(companionCanStart("")).toBe(false);
     expect(companionCanStart(undefined)).toBe(false);
     expect(companionCanStart("project-1")).toBe(true);
+  });
+
+  it("refuses a companion start when the fresh project is archived or gone", () => {
+    expect(companionProjectBlocksStart({ archived: true })).toBe(true);
+    expect(companionProjectBlocksStart({ status: "archived" })).toBe(true);
+    expect(companionProjectBlocksStart(null)).toBe(true);
+    expect(companionProjectBlocksStart({ status: "active" })).toBe(false);
   });
 
   it("starts a draft with a truthful timeline", () => {
