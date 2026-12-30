@@ -5,6 +5,14 @@ function parseClock(value) {
   return (Number.isFinite(hours) ? hours : 0) * 60 + (Number.isFinite(minutes) ? minutes : 0);
 }
 
+/** Local calendar day. The workday is local, so the once-a-day stamp cannot be the UTC date. */
+export function localDateKey(now = new Date()) {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function isInsideWorkday(settings, now = new Date()) {
   const current = now.getHours() * 60 + now.getMinutes();
   const start = parseClock(settings.workdayStart);
@@ -30,7 +38,7 @@ export function buildReminder(settings, snapshot, now = new Date()) {
   if (!settings.notificationsEnabled || !isInsideWorkday(settings, now)) return null;
 
   const { activeSession, activeTask, activeProject } = snapshot;
-  const todayKey = now.toISOString().slice(0, 10);
+  const todayKey = localDateKey(now);
 
   if (!activeSession) {
     if (!settings.noActiveSessionEnabled || settings.lastNoActiveSessionDate === todayKey) return null;

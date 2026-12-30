@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- The companion extension notifies about a missing timer once per local day, even when the workday crosses UTC midnight.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.
