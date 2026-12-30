@@ -28,6 +28,8 @@ import {
   reopenEndedTimers,
   clearRunningFrozenAt,
   repairClassifiedTimers,
+  repairCachedSessions,
+  ackLocalSessionRepairs,
   reconcileOpenTimers,
   isOpenTimer,
   isClassifiedSession,
@@ -109,6 +111,36 @@ describe("reopenEndedTimers", () => {
     const endedAt = NOW;
     const confirmed = session({ state: "confirmed", paused: true, endedAt });
     expect(reopenEndedTimers([confirmed])[0]).toBe(confirmed);
+  });
+});
+
+describe("repairCachedSessions", () => {
+  it("drops a leftover pause stamp on a running timer", () => {
+    const [repaired] = repairCachedSessions([
+      session({ state: "running", paused: false, frozenAt: NOW - 60_000 }),
+    ]);
+    expect(repaired.frozenAt).toBeUndefined();
+    expect(repaired.state).toBe("running");
+  });
+});
+
+describe("ackLocalSessionRepairs", () => {
+  it("marks a cache pause so a later merge cannot drop it", () => {
+    const running = session({ state: "running", paused: false, updatedAt: NOW - 5_000 });
+    const paused = session({
+      state: "paused",
+      paused: true,
+      durationSeconds: 40,
+      frozenAt: NOW,
+      updatedAt: NOW - 5_000,
+    });
+    const [acked] = ackLocalSessionRepairs([running], [paused], NOW);
+    expect(acked).toMatchObject({ state: "paused", unacked: true, updatedAt: NOW });
+  });
+
+  it("leaves an unchanged row alone", () => {
+    const row = session({ updatedAt: NOW - 5_000 });
+    expect(ackLocalSessionRepairs([row], [row], NOW)[0]).toBe(row);
   });
 });
 

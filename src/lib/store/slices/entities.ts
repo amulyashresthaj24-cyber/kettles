@@ -289,9 +289,16 @@ export const createEntitiesSlice = (set: SetState, get: GetState): EntitiesSlice
           if (p.id !== id) return p;
           const nextProj = { ...p, archived: false, status: "active" as const };
           delete nextProj.archivedAt;
+          delete nextProj.completedAt;
           return nextProj;
         }),
-      () => writeEntity<Project>("projects", "update", id, { archived: false, archivedAt: null, status: "active" }),
+      () =>
+        writeEntity<Project>("projects", "update", id, {
+          archived: false,
+          archivedAt: null,
+          status: "active",
+          completedAt: null,
+        }),
       "Failed to restore project",
       set,
       get

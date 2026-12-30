@@ -20,7 +20,7 @@ import { createDeferredStorage } from "./persist-storage";
 import { getSyncEngine } from "./sync-engine";
 import { onConnectionChange } from "./desktop";
 import { DEFAULT_PREFERENCES } from "./store/defaults";
-import { freezeStaleRunning, normalizeSession, reconcileOpenTimers, remapStoreIds, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt } from "./store/model";
+import { ackLocalSessionRepairs, freezeStaleRunning, normalizeSession, reconcileOpenTimers, remapStoreIds, repairCachedSessions } from "./store/model";
 import type { PersistedState, State } from "./store/types";
 import { createCalendarSlice } from "./store/slices/calendar";
 import { createCharacterSlice } from "./store/slices/character";
@@ -116,13 +116,17 @@ persist((set, get) => ({
   }),
   onRehydrateStorage: () => (state) => {
     if (!state) return;
-    const sessions = freezeStaleRunning(repairClassifiedTimers(reopenEndedTimers(repairStaleResumedAt(state.sessions))));
-    const reconciled = reconcileOpenTimers(sessions, state.activeSessionId);
-    state.sessions = reconciled.sessions;
+    const repaired = repairCachedSessions(state.sessions);
+    const frozen = freezeStaleRunning(repaired);
+    const reconciled = reconcileOpenTimers(frozen, state.activeSessionId);
+    // Stamp repairs so the next load keeps them and resends them. A pause
+    // written only into the cache used to lose to a still-running server row,
+    // or win the merge and never get saved.
+    state.sessions = ackLocalSessionRepairs(state.sessions, reconciled.sessions);
     state.activeSessionId = reconciled.activeSessionId;
     // Derived rather than persisted: an unresolved gap must survive a restart.
     state.pendingIdleRecoverySessionId =
-      sessions.find((s) => s.pendingIdleRecovery?.status === "pending")?.id ?? null;
+      reconciled.sessions.find((s) => s.pendingIdleRecovery?.status === "pending")?.id ?? null;
     // Live agent runs are in-memory only.
     state.agentRuns = state.agentRuns ?? {};
   },

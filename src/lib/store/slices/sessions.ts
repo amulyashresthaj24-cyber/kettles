@@ -1107,6 +1107,19 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     }
 
     set({ isLoading: true, error: null });
+    // A refused hours write used to leave a rename or project move on the task.
+    let undoTask: { id: string; title: string; projectId: string | null } | null = null;
+    const restoreTaskEdit = async () => {
+      if (!undoTask) return;
+      const previous = undoTask;
+      undoTask = null;
+      try {
+        await get().updateTask(previous.id, { title: previous.title, projectId: previous.projectId });
+      } catch {
+        // The hours error is the one the dialog shows. A failed undo stays on
+        // the task until the next successful edit.
+      }
+    };
     try {
       let taskId = input.taskId ?? existing.taskId ?? "";
       const createdTitle = input.taskTitle?.trim() && !input.taskId ? input.taskTitle.trim() : "";
@@ -1124,6 +1137,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         // Keep task ↔ project consistent when the entry moves projects.
         if ((t.projectId || "") !== projectId) taskPatch.projectId = projectId || null;
         if (Object.keys(taskPatch).length > 0) {
+          undoTask = { id: taskId, title: t.title, projectId: t.projectId ?? null };
           await get().updateTask(taskId, taskPatch);
         }
       } else {
@@ -1209,6 +1223,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         typeof session.endedAt === "number" &&
         Math.abs((session.endedAt ?? 0) - patch.endedAt) > 60_000;
       if (startedDrift || endedDrift) {
+        await restoreTaskEdit();
         set({
           error:
             "Server did not persist the new time range. Redeploy the sessions edge function, then try again.",
@@ -1220,6 +1235,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       if (createdTitle) forgetManualTask(projectId, createdTitle);
       return session;
     } catch (error) {
+      await restoreTaskEdit();
       set({ error: error instanceof Error ? error.message : "Failed to update time entry" });
       return null;
     } finally {

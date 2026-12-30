@@ -199,6 +199,48 @@ export function repairStaleResumedAt(sessions: Session[]): Session[] {
   });
 }
 
+/**
+ * Repairs that have to run on a cached timer list before it is shown.
+ * Load and rehydrate used to drift: a running row could keep an old pause
+ * stamp after a reload, and Stop then logged that pause as the end time.
+ */
+export function repairCachedSessions(sessions: Session[]): Session[] {
+  return repairClassifiedTimers(
+    clearRunningFrozenAt(reopenEndedTimers(repairStaleResumedAt(sessions)))
+  );
+}
+
+function sessionRepairChanged(prior: Session, session: Session): boolean {
+  return (
+    (prior.state ?? "") !== (session.state ?? "") ||
+    !!prior.paused !== !!session.paused ||
+    (prior.frozenAt ?? null) !== (session.frozenAt ?? null) ||
+    (prior.endedAt ?? null) !== (session.endedAt ?? null) ||
+    !!prior.isDraft !== !!session.isDraft ||
+    (prior.durationSeconds ?? 0) !== (session.durationSeconds ?? 0) ||
+    (prior.resumedAt ?? null) !== (session.resumedAt ?? null)
+  );
+}
+
+/**
+ * A cache repair is a local edit the server has not stored. Without the
+ * unacked stamp, a later merge can keep the repaired row (newer local clock)
+ * and skip the persist that compares running → paused, leaving the server
+ * timer running.
+ */
+export function ackLocalSessionRepairs(
+  before: Session[],
+  after: Session[],
+  now = Date.now()
+): Session[] {
+  const previous = new Map(before.map((session) => [session.id, session]));
+  return after.map((session) => {
+    const prior = previous.get(session.id);
+    if (!prior || !sessionRepairChanged(prior, session)) return session;
+    return { ...session, updatedAt: now, unacked: true };
+  });
+}
+
 export function withTaskDisplayFallbacks(tasks: Task[]) {
   return tasks.map((task) => ({
     ...task,

@@ -3,7 +3,7 @@
 import { api } from "../../supabase";
 import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
-import { clearRunningFrozenAt, freezeStaleRunning, isRemoteId, normalizeSession, reconcileOpenTimers, reconcileSessionTasks, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
+import { ackLocalSessionRepairs, freezeStaleRunning, isRemoteId, normalizeSession, reconcileOpenTimers, reconcileSessionTasks, repairCachedSessions, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
 import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, orphanStartCollides, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
@@ -235,12 +235,13 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         remote,
         get().activeSessionId
       );
-      const repaired = repairClassifiedTimers(
-        clearRunningFrozenAt(reopenEndedTimers(repairStaleResumedAt(merged)))
-      );
+      const repaired = repairCachedSessions(merged);
       const frozenSessions = freezeStaleRunning(repaired);
       const reconciled = reconcileOpenTimers(frozenSessions, get().activeSessionId);
-      set({ sessions: reconciled.sessions, ...sessionSyncMarks(remote) });
+      set({
+        sessions: ackLocalSessionRepairs(merged, reconciled.sessions),
+        ...sessionSyncMarks(remote),
+      });
       await persistReopenedTimers(merged, repaired);
       await persistClearedFrozenAt(merged, repaired);
       await persistClassifiedTimers(merged, repaired);
@@ -250,7 +251,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
 
       const recovered = reconcileOpenTimers(get().sessions, reconciled.activeSessionId);
       set({
-        sessions: recovered.sessions,
+        sessions: ackLocalSessionRepairs(get().sessions, recovered.sessions),
         activeSessionId: recovered.activeSessionId,
         pendingIdleRecoverySessionId: pendingIdleId(recovered.sessions),
       });
@@ -296,12 +297,10 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
         remoteSessions,
         get().activeSessionId
       );
-      const repairedSessions = repairClassifiedTimers(
-        clearRunningFrozenAt(reopenEndedTimers(repairStaleResumedAt(mergedSessions)))
-      );
+      const repairedSessions = repairCachedSessions(mergedSessions);
       const frozenSessions = freezeStaleRunning(repairedSessions);
       const reconciled = reconcileOpenTimers(frozenSessions, get().activeSessionId);
-      const sessions = reconciled.sessions;
+      const sessions = ackLocalSessionRepairs(mergedSessions, reconciled.sessions);
 
       const tasks = reconcileSessionTasks(
         withTaskDisplayFallbacks(mergeRemoteRows("tasks", tasksResult.tasks || [], get().tasks)),
@@ -338,7 +337,7 @@ export const createLoadingSlice = (set: SetState, get: GetState): LoadingSlice =
       await replayUnackedSessions(get);
       const recovered = reconcileOpenTimers(get().sessions, get().activeSessionId);
       set({
-        sessions: recovered.sessions,
+        sessions: ackLocalSessionRepairs(get().sessions, recovered.sessions),
         activeSessionId: recovered.activeSessionId,
         pendingIdleRecoverySessionId: pendingIdleId(recovered.sessions),
       });

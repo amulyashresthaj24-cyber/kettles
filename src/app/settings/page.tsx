@@ -228,12 +228,24 @@ function SettingsContent() {
     try {
       // Profile first: Game Mode reads fullName, and a failed profile write
       // must leave the form dirty so Save stays available.
+      const previousFullName = useApp.getState().profile?.fullName ?? user?.name ?? "";
       await saveProfile({ fullName: displayName.trim() });
-      const supabase = getSupabaseClient();
-      const { error } = await supabase.auth.updateUser({
-        data: { name: displayName.trim() },
-      });
-      if (error) throw error;
+      try {
+        const supabase = getSupabaseClient();
+        const { error } = await supabase.auth.updateUser({
+          data: { name: displayName.trim() },
+        });
+        if (error) throw error;
+      } catch (authError) {
+        // Keep the profile and the signed-in name together. A saved profile
+        // with a stale account name used to come back after a reload.
+        try {
+          await saveProfile({ fullName: previousFullName });
+        } catch {
+          // The form still compares against the signed-in name, so Save stays.
+        }
+        throw authError;
+      }
 
       setUser({
         name: displayName.trim(),

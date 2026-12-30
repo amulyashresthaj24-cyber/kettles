@@ -203,7 +203,10 @@ vi.mock("./supabase", () => ({
     projects: {
       list: async () => ({ projects: remoteProjects }),
       create: async () => ({}),
-      update: async (id: string, payload: Record<string, unknown>) => ({ id, ...payload }),
+      update: async (id: string, payload: Record<string, unknown>) => {
+        apiCalls.push({ method: "projects.update", id, payload });
+        return { id, ...payload };
+      },
       delete: async (id: string) => {
         apiCalls.push({ method: "projects.delete", id });
         if (apiRefusesUpdates) throw new Error("400: refused");
@@ -1965,6 +1968,32 @@ describe("manual sessions are marked as manual", () => {
     );
     expect(useApp.getState().tasks.filter((task) => task.title === "Homepage copy")).toHaveLength(1);
   });
+
+  it("puts the task name back when a time-log edit cannot save the hours", async () => {
+    const startedAt = Date.now() - 1_800_000;
+    const created = await useApp.getState().addManualSession({
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      startedAt,
+      endedAt: startedAt + 1_800_000,
+      billable: true,
+    });
+    expect(created?.id).toBeTruthy();
+
+    apiRefusesSessionUpdates = true;
+    const updated = await useApp.getState().updateManualSession(created!.id, {
+      projectId: PROJECT_ID,
+      taskId: TASK_ID,
+      taskTitle: "Renamed report",
+      startedAt,
+      endedAt: startedAt + 900_000,
+      billable: true,
+    });
+
+    expect(updated).toBeNull();
+    expect(useApp.getState().tasks.find((task) => task.id === TASK_ID)?.title).toBe("Write the report");
+    expect(useApp.getState().sessions.find((session) => session.id === created!.id)?.durationSeconds).toBe(1800);
+  });
 });
 
 describe("loadAll keeps offline creates", () => {
@@ -2058,6 +2087,61 @@ describe("loadAll keeps offline creates", () => {
 });
 
 describe("stale running timers", () => {
+  it("saves a cache pause the server still has running", async () => {
+    const startedAt = Date.now() - 60_000;
+    const pausedAt = Date.now() - 5_000;
+    useApp.setState({
+      sessions: [
+        {
+          id: REMOTE_ID,
+          taskId: TASK_ID,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          durationSeconds: 55,
+          paused: true,
+          state: "paused",
+          isDraft: false,
+          notes: [],
+          frozenAt: pausedAt,
+          updatedAt: pausedAt,
+          unacked: true,
+        } as Session,
+      ],
+      activeSessionId: null,
+    });
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 0,
+        paused: false,
+        state: "running",
+        isDraft: false,
+        notes: [],
+        updatedAt: startedAt,
+      } as Session,
+    ];
+    remoteTasks = [{ id: TASK_ID, title: "Write the report", projectId: PROJECT_ID, status: "doing" }];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(useApp.getState().sessions[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, state: "paused", paused: true })
+    );
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({ state: "paused", paused: true }),
+      })
+    );
+  });
+
   it("saves the pause when a timer left running too long is frozen on load", async () => {
     const startedAt = Date.now() - 5 * 60 * 60 * 1000;
     remoteSessions = [
@@ -2645,6 +2729,37 @@ describe("completed projects archive the next day", () => {
     expect(useApp.getState().projects.find((row) => row.id === PROJECT_ID)?.completedAt).toBeUndefined();
   });
 
+  it("clears completedAt when a completed project is restored", async () => {
+    const completedAt = Date.now() - 60_000;
+    useApp.setState({
+      projects: [
+        {
+          id: REMOTE_ID,
+          name: "Acme",
+          billable: true,
+          status: "archived",
+          archived: true,
+          archivedAt: Date.now(),
+          completedAt,
+        } as never,
+      ],
+    });
+
+    await useApp.getState().restoreProject(REMOTE_ID);
+
+    expect(useApp.getState().projects[0]).toEqual(
+      expect.objectContaining({ id: REMOTE_ID, status: "active", archived: false })
+    );
+    expect(useApp.getState().projects[0].completedAt).toBeUndefined();
+    expect(apiCalls).toContainEqual(
+      expect.objectContaining({
+        method: "projects.update",
+        id: REMOTE_ID,
+        payload: expect.objectContaining({ status: "active", completedAt: null }),
+      })
+    );
+  });
+
   it("archives a project completed yesterday, including older rows with no completedAt", async () => {
     const yesterday = Date.now() - 26 * 60 * 60 * 1000;
     useApp.setState({
@@ -2703,5 +2818,78 @@ describe("idle finish does not bank an unclassified draft", () => {
     expect(parked.isDraft).toBe(true);
     expect(parked.endedAt).toBeGreaterThan(0);
     expect(useApp.getState().activeSessionId).toBeNull();
+  });
+});
+
+describe("rehydrate repairs cached timers", () => {
+  it("drops a leftover pause stamp on a running timer", async () => {
+    const startedAt = Date.now() - 60_000;
+    localStorage.setItem(
+      "flowmate-supabase-session-store",
+      JSON.stringify({
+        state: {
+          sessions: [
+            {
+              id: REMOTE_ID,
+              taskId: TASK_ID,
+              projectId: PROJECT_ID,
+              billable: true,
+              startedAt,
+              durationSeconds: 0,
+              paused: false,
+              state: "running",
+              isDraft: false,
+              notes: [],
+              frozenAt: startedAt + 10_000,
+              updatedAt: startedAt,
+            },
+          ],
+          activeSessionId: REMOTE_ID,
+        },
+        version: 0,
+      })
+    );
+
+    await useApp.persist.rehydrate();
+
+    const restored = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(restored?.state).toBe("running");
+    expect(restored?.frozenAt).toBeUndefined();
+    expect(restored?.unacked).toBe(true);
+  });
+
+  it("marks a stale running timer paused so the next load can save it", async () => {
+    const startedAt = Date.now() - 5 * 60 * 60 * 1000;
+    localStorage.setItem(
+      "flowmate-supabase-session-store",
+      JSON.stringify({
+        state: {
+          sessions: [
+            {
+              id: REMOTE_ID,
+              taskId: TASK_ID,
+              projectId: PROJECT_ID,
+              billable: true,
+              startedAt,
+              durationSeconds: 0,
+              paused: false,
+              state: "running",
+              isDraft: false,
+              notes: [],
+              updatedAt: startedAt,
+            },
+          ],
+          activeSessionId: REMOTE_ID,
+        },
+        version: 0,
+      })
+    );
+
+    await useApp.persist.rehydrate();
+
+    const restored = useApp.getState().sessions.find((session) => session.id === REMOTE_ID);
+    expect(restored?.state).toBe("paused");
+    expect(restored?.paused).toBe(true);
+    expect(restored?.unacked).toBe(true);
   });
 });
