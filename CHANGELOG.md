@@ -39,6 +39,7 @@
 - The desktop pet no longer says a finish, estimate, or new task succeeded when the server refused it.
 - A refused task tag change says so instead of failing only in the console.
 - Confirming a draft says so when the task cannot be created or renamed.
+- The logged summary says the task is completed only after that status is stored.
 - A pause or other timer edit stays put after a reload even when this device's clock is behind the server.
 - Confirmed hours stay classified after their task is deleted, including older rows that never stored a draft flag.
 - Stopping a classified timer still saves the hours if the task was deleted before the timer reached the server.

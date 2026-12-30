@@ -579,13 +579,19 @@ export default function TimerPage() {
       setLoggedSession(null);
       return;
     }
+    // Mark the task done only after the hours are banked. A refused status
+    // write must not leave the summary saying the task is completed.
+    let markedDone = false;
+    if (completed) {
+      try {
+        await setTaskStatus(task.id, "done");
+        markedDone = useApp.getState().tasks.some((item) => item.id === task.id && item.status === "done");
+      } catch {
+        markedDone = false;
+      }
+    }
     if (celebrate) {
       const state = useApp.getState();
-      // The task is marked done only once the entry is accepted, but the
-      // summary already counts it as done.
-      const tasksForLabel = completed
-        ? state.tasks.map((item) => (item.id === task.id ? { ...item, status: "done" as const } : item))
-        : state.tasks;
       const taskSessions = state.sessions.filter(
         (item) => item.taskId === task.id && (item.state ?? "confirmed") === "confirmed"
       );
@@ -598,7 +604,7 @@ export default function TimerPage() {
         totalLoggedSeconds: taskSessions.reduce((total, item) => total + item.durationSeconds, 0),
         notesCount: notesCountSnapshot,
         sessionCount: taskSessions.length,
-        projectProgressLabel: projectProgressLabel(task.projectId, tasksForLabel),
+        projectProgressLabel: projectProgressLabel(task.projectId, state.tasks),
         reflection: buildSessionReflection({
           logged,
           sessions: state.sessions,
@@ -607,7 +613,7 @@ export default function TimerPage() {
           notesCount: notesCountSnapshot,
           includeCleanDraftReflection,
         }),
-        isCompleted: completed,
+        isCompleted: markedDone,
       });
       if (wantSites && session) {
         const startedAt = session.startedAt;
@@ -620,10 +626,6 @@ export default function TimerPage() {
           setLoggedSession((prev) => (prev && !prev.reflection ? { ...prev, reflection: line } : prev));
         });
       }
-    }
-    if (completed) {
-      // setTaskStatus reports its own failure; the entry is banked either way.
-      await setTaskStatus(task.id, "done").catch(() => undefined);
     }
   };
 
