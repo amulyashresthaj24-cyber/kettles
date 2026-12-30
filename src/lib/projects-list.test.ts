@@ -226,6 +226,7 @@ describe("projectIdForQuickTask", () => {
     expect(projectIdForQuickTask(projects, "other")).toBe("other");
     expect(projectIdForQuickTask(projects, "archived")).toBe("live");
     expect(projectIdForQuickTask(projects, null)).toBe("live");
-    expect(projectIdForQuickTask([project({ id: "gone", status: "archived" })], null)).toBe("unassigned");
+    expect(projectIdForQuickTask([project({ id: "gone", status: "archived" })], null)).toBe("");
+    expect(projectIdForQuickTask([], null)).toBe("");
   });
 });

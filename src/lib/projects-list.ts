@@ -48,7 +48,7 @@ export function projectIdForQuickTask(
   if (selectedProjectId && live.some((project) => project.id === selectedProjectId)) {
     return selectedProjectId;
   }
-  return live[0]?.id || "unassigned";
+  return live[0]?.id || "";
 }
 
 export interface ProjectListRow {
