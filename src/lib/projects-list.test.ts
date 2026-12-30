@@ -9,6 +9,7 @@ import {
   isProjectArchived,
   projectIdForQuickTask,
   projectsForNewWork,
+  projectIdForNewTask,
 } from "./projects-list";
 import type { Client, Project, Session } from "./types";
 
@@ -199,6 +200,19 @@ describe("projectsForNewWork", () => {
     ];
     expect(projectsForNewWork(projects).map((row) => row.id)).toEqual(["live"]);
     expect(projectsForNewWork(projects, "archived").map((row) => row.id)).toEqual(["live", "archived"]);
+  });
+});
+
+describe("projectIdForNewTask", () => {
+  it("drops an archived or missing project so a new task does not land there", () => {
+    const projects = [
+      project({ id: "live", name: "Live" }),
+      project({ id: "archived", name: "Old", archived: true, status: "archived" }),
+    ];
+    expect(projectIdForNewTask(projects, "live")).toBe("live");
+    expect(projectIdForNewTask(projects, "archived")).toBe("");
+    expect(projectIdForNewTask(projects, "gone")).toBe("gone");
+    expect(projectIdForNewTask(projects, null)).toBe("");
   });
 });
 

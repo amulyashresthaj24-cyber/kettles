@@ -13,7 +13,7 @@ import { PriorityIcon } from "./TaskGlyphs";
 import { DatePicker } from "./DatePicker";
 import { toLocalDateString } from "@/lib/billed";
 import { ProjectMark } from "./ProjectMark";
-import { projectsForNewWork } from "@/lib/projects-list";
+import { isProjectArchived, projectIdForNewTask, projectsForNewWork } from "@/lib/projects-list";
 import { DialogFooter, Modal } from "@/components/ui/modal";
 import { PillSelect } from "@/components/ui/pill-select";
 
@@ -97,7 +97,7 @@ export function AddTaskModal({
         setTitle(unsavedDraft?.title ?? "");
         setDescription(unsavedDraft?.description ?? "");
         setRestored(unsavedDraft !== null);
-        setProjectId(defaultProjectId ?? "");
+        setProjectId(projectIdForNewTask(projects, defaultProjectId));
         setUrgency("normal");
         setEstimate("");
         setDateRange(defaultDateRange ?? "");
@@ -126,6 +126,11 @@ export function AddTaskModal({
     setError(null);
 
     try {
+      const selected = projects.find((project) => project.id === projectId);
+      if (!editingTask && selected && isProjectArchived(selected)) {
+        setError("That project is archived.");
+        return;
+      }
       if (editingTask) {
         await updateTask(editingTask.id, {
           title: title.trim(),
@@ -171,7 +176,7 @@ export function AddTaskModal({
       submitting.current = false;
       setIsSubmitting(false);
     }
-  }, [title, description, projectId, urgency, estimate, dateRange, editingTask, addTask, updateTask, onClose, defaultStatus, createMore, notify]);
+  }, [title, description, projectId, urgency, estimate, dateRange, editingTask, addTask, updateTask, onClose, defaultStatus, createMore, notify, projects]);
 
   // Escape, the focus trap and scroll lock come from Modal; this only adds
   // the Cmd/Ctrl+Enter submit shortcut.

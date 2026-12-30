@@ -28,6 +28,17 @@ export function projectsForNewWork<T extends Pick<Project, "id" | "archived" | "
   return projects.filter((project) => !isProjectArchived(project) || project.id === keepId);
 }
 
+/** Preferred project for a new task. An archived project is not a place for new work. */
+export function projectIdForNewTask(
+  projects: Array<Pick<Project, "id" | "archived" | "status">>,
+  preferredId?: string | null
+): string {
+  if (!preferredId) return "";
+  const project = projects.find((row) => row.id === preferredId);
+  if (project && isProjectArchived(project)) return "";
+  return preferredId;
+}
+
 /** Project for a task created outside the task list, such as a pet note. */
 export function projectIdForQuickTask(
   projects: Array<Pick<Project, "id" | "archived" | "status">>,
