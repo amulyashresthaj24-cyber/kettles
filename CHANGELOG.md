@@ -15,6 +15,8 @@
 - PDF and Excel exports name the billed filter when the report is limited to billed or unbilled hours.
 - Reviewing a saved draft waits if another timer is already open, including when that draft never stored an end time.
 - Starting a timer, classifying a draft, creating a task, or starting from the companion no longer uses an archived project.
+- Two reminders added in the same moment keep separate ids, so editing one does not change the other.
+- Clearing the break-reminder interval no longer saves 0 while the mascot still waits 45 minutes.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
 - Pausing or resuming from the companion extension saves a working note first.

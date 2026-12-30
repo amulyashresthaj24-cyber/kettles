@@ -23,6 +23,7 @@ import { useNotification } from "@/components/ui/notification";
 import { AuthGuard } from "@/components/AuthGuard";
 import { isDesktop } from "@/lib/desktop";
 import { reminderAlreadyExists } from "@/lib/reminders";
+import { uid } from "@/lib/format";
 
 type Reminder = { id: string; text: string; time: string; active: boolean; days?: number[] };
 
@@ -93,6 +94,7 @@ function RemindersContent() {
   );
   const breakRemindersEnabled = !!preferences?.petBreakRemindersEnabled;
   const breakIntervalMinutes = preferences?.petBreakIntervalMinutes ?? 45;
+  const [breakIntervalDraft, setBreakIntervalDraft] = useState<string | null>(null);
 
   // Composer state
   const [text, setText] = useState("");
@@ -139,7 +141,7 @@ function RemindersContent() {
     setFormError("");
     saveReminders([
       ...reminders,
-      { id: String(Date.now()), text: trimmed, time, active: true, days: days.length ? days : undefined },
+      { id: uid(), text: trimmed, time, active: true, days: days.length ? days : undefined },
     ]);
     // A first reminder implies the user wants delivery on.
     if (!remindersEnabled) setPreferences({ petCustomRemindersEnabled: true });
@@ -327,12 +329,20 @@ function RemindersContent() {
                         type="number"
                         min="5"
                         max="300"
-                        value={breakIntervalMinutes}
-                        onChange={(e) => setPreferences({ petBreakIntervalMinutes: Number(e.target.value) })}
+                        value={breakIntervalDraft ?? String(breakIntervalMinutes)}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setBreakIntervalDraft(next);
+                          const raw = Number(next);
+                          if (Number.isFinite(raw) && raw >= 5 && raw <= 300) {
+                            setPreferences({ petBreakIntervalMinutes: raw });
+                          }
+                        }}
                         onBlur={(e) => {
                           const raw = Number(e.target.value);
                           const clamped = Number.isFinite(raw) && raw > 0 ? Math.min(Math.max(raw, 5), 300) : 45;
-                          if (clamped !== raw) setPreferences({ petBreakIntervalMinutes: clamped });
+                          setPreferences({ petBreakIntervalMinutes: clamped });
+                          setBreakIntervalDraft(null);
                         }}
                         className="bg-surface-mid border-border-subtle text-[13px] w-24"
                       />
