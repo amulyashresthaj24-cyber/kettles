@@ -4,8 +4,8 @@
 import type { jsPDF } from "jspdf";
 import { formatCurrency, formatDuration } from "@/lib/format";
 import { formatHourlyRate } from "@/lib/rates";
-import { formatRangeForFilename } from "@/lib/report-dates";
-import { BRAND_NAME, FILE_PREFIX } from "./constants";
+import { BRAND_NAME } from "./constants";
+import { reportExportFilename } from "./export-filename";
 import type { EnrichedSession, ProjectRollup, ReportData } from "./data";
 import { buildTimeLog, UNTAGGED } from "./data";
 import type { ExportScope } from "./export-excel";
@@ -329,7 +329,20 @@ export async function exportPdf(
   }
 
   drawFooters(doc);
-  const filename = `${FILE_PREFIX}-${opts.scope}-${formatRangeForFilename(data.filters.range)}.pdf`;
+  const filename = reportExportFilename(
+    opts.scope,
+    data.filters.range,
+    data.filters,
+    {
+      project:
+        data.projects.find((project) => project.id === data.filters.projectId)?.name ??
+        data.filters.projectId,
+      client:
+        data.clients.find((client) => client.id === data.filters.clientId)?.name ??
+        data.filters.clientId,
+    },
+    "pdf"
+  );
   const blob = doc.output("blob");
   return saveLocalFile({
     filename,

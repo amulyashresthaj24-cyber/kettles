@@ -4,8 +4,9 @@
 import type { WorkBook, WorkSheet } from "xlsx";
 import { formatDuration } from "@/lib/format";
 import type { DateRange } from "@/lib/report-dates";
-import { eachMonthOf, eachWeekOf, formatRangeForFilename } from "@/lib/report-dates";
-import { BRAND_NAME, FILE_PREFIX } from "./constants";
+import { eachMonthOf, eachWeekOf } from "@/lib/report-dates";
+import { BRAND_NAME } from "./constants";
+import { reportExportFilename } from "./export-filename";
 import type { EnrichedSession, ReportData } from "./data";
 import { buildTimeLog, computeTotals } from "./data";
 import { saveLocalFile, type SaveLocalResult } from "./save-local";
@@ -318,7 +319,20 @@ export async function exportExcel(
   // Single-sheet client timesheet (Date / From / To / Hours / Task / Description)
   if (opts.scope === "timesheet") {
     add("Timesheet", timesheetSheet(data.rows, data.filters.timeZone));
-    const filename = `${FILE_PREFIX}-timesheet-${formatRangeForFilename(data.filters.range)}.xlsx`;
+    const filename = reportExportFilename(
+      "timesheet",
+      data.filters.range,
+      data.filters,
+      {
+        project:
+          data.projects.find((project) => project.id === data.filters.projectId)?.name ??
+          data.filters.projectId,
+        client:
+          data.clients.find((client) => client.id === data.filters.clientId)?.name ??
+          data.filters.clientId,
+      },
+      "xlsx"
+    );
     return writeWorkbookLocal(XLSX, wb, filename);
   }
 
@@ -345,6 +359,19 @@ export async function exportExcel(
     add("Sessions", sessionsSheet(data.rows, data.filters.timeZone));
   }
 
-  const filename = `${FILE_PREFIX}-${opts.scope}-${formatRangeForFilename(data.filters.range)}.xlsx`;
+  const filename = reportExportFilename(
+    opts.scope,
+    data.filters.range,
+    data.filters,
+    {
+      project:
+        data.projects.find((project) => project.id === data.filters.projectId)?.name ??
+        data.filters.projectId,
+      client:
+        data.clients.find((client) => client.id === data.filters.clientId)?.name ??
+        data.filters.clientId,
+    },
+    "xlsx"
+  );
   return writeWorkbookLocal(XLSX, wb, filename);
 }
