@@ -46,6 +46,7 @@
 - Signing out clears an unsaved timer note, so the next account does not see it.
 - A note typed in the app stays on the hours when the companion ends that timer.
 - Saving a draft or going back to the timer keeps a note typed on the finish sheet.
+- A note saved on the timer stays on the hours when the companion ends that timer before the note reaches the server.
 - Saving a report time log without changing the description keeps each original note.
 - The dashboard shows the project on a draft timer that was started without a task.
 - Finishing a draft keeps the project and billing choice already on that timer.
