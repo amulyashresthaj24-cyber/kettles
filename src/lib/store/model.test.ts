@@ -29,6 +29,7 @@ import {
   clearRunningFrozenAt,
   repairClassifiedTimers,
   isClassifiedSession,
+  needsDraftClassify,
   isRemoteId,
   reconcileSessionTasks,
   normalizeSession,
@@ -131,6 +132,18 @@ describe("repairClassifiedTimers", () => {
     ]);
     expect(repaired.isDraft).toBe(false);
     expect(isClassifiedSession(repaired)).toBe(true);
+  });
+
+  it("asks for a task before a finishing draft can be banked", () => {
+    expect(
+      needsDraftClassify(session({ state: "finishing", paused: true, taskId: "", isDraft: true }))
+    ).toBe(true);
+    expect(
+      needsDraftClassify(session({ state: "finishing", paused: true, taskId: "task-1", isDraft: false }))
+    ).toBe(false);
+    expect(
+      needsDraftClassify(session({ state: "running", paused: false, taskId: "", isDraft: true }))
+    ).toBe(false);
   });
 
   it("leaves an unclassified live draft alone", () => {

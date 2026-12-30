@@ -100,17 +100,6 @@ function googleLocalEnd(ev: GoogleCalendarEvent): Date | null {
   return new Date(ev.endsAt);
 }
 
-function googleEventOnDay(ev: GoogleCalendarEvent, day: Date): boolean {
-  if (ev.allDay) {
-    const start = googleLocalStart(ev);
-    const end = googleLocalEnd(ev);
-    if (!start || !end) return false;
-    const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate());
-    return dayStart >= start && dayStart < end;
-  }
-  return isSameDay(new Date(ev.startsAt), day);
-}
-
 function formatTime(h: number) {
   const period = h >= 12 ? "PM" : "AM";
   const hour = h % 12 === 0 ? 12 : h % 12;
@@ -213,8 +202,30 @@ export default function CalendarPage() {
     return eventsByDay.get(localDayKey(day)) ?? [];
   }
 
+  const googleEventsByDay = useMemo(() => {
+    const map = new Map<string, GoogleCalendarEvent[]>();
+    const push = (key: string, event: GoogleCalendarEvent) => {
+      const list = map.get(key);
+      if (list) list.push(event);
+      else map.set(key, [event]);
+    };
+    for (const event of googleEvents) {
+      if (event.allDay) {
+        const start = googleLocalStart(event);
+        const end = googleLocalEnd(event);
+        if (!start || !end) continue;
+        for (let cursor = new Date(start); cursor < end; cursor = addDays(cursor, 1)) {
+          push(localDayKey(cursor), event);
+        }
+      } else {
+        push(localDayKey(new Date(event.startsAt)), event);
+      }
+    }
+    return map;
+  }, [googleEvents]);
+
   function googleEventsForDay(day: Date) {
-    return googleEvents.filter((g) => googleEventOnDay(g, day));
+    return googleEventsByDay.get(localDayKey(day)) ?? [];
   }
 
   // Fetch Google overlay for the visible window. Store skips redundant ranges.

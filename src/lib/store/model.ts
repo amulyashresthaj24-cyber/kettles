@@ -87,6 +87,18 @@ export function isClassifiedSession(session: Pick<Session, "taskId" | "isDraft">
   return !!session.taskId || session.isDraft === false;
 }
 
+/** A finishing timer that still needs a task before the hours can be banked. */
+export function needsDraftClassify(
+  session: Pick<Session, "taskId" | "isDraft" | "state" | "endedAt" | "paused">
+): boolean {
+  const normalized = normalizeSession(session as Session);
+  return (
+    normalized.state === "finishing" &&
+    !isClassifiedSession(normalized) &&
+    (normalized.isDraft === true || session.state === "draft")
+  );
+}
+
 /** Clear a stale draft flag on a live timer that is already classified. */
 export function repairClassifiedTimers(sessions: Session[]): Session[] {
   return sessions.map((session) => {

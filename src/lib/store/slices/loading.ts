@@ -5,7 +5,7 @@ import { getSyncEngine } from "../../sync-engine";
 import type { Session } from "../../types";
 import { clearRunningFrozenAt, freezeStaleRunning, isRemoteId, normalizeSession, reconcileSessionTasks, reopenEndedTimers, repairClassifiedTimers, repairStaleResumedAt, taskUpdatePayload, withProjectDisplayFallbacks, withTaskDisplayFallbacks } from "../model";
 import { cancelPreferencesPush } from "../preferences-push";
-import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, sessionSyncMarks } from "../session-sync";
+import { dropDeletedElsewhere, fetchRemoteSessions, matchOrphanLocalSession, mergeSessionLists, orphanStartCollides, sessionSyncMarks } from "../session-sync";
 import { mergeRemoteRows } from "../entity-sync";
 import type { GetState, SetState, State } from "../types";
 import { adoptServerSessionId, clearSessionAliases, persistSessionPatch, queueMutation, serialWrite, settleWrites, writeEntity } from "../writes";
@@ -58,7 +58,8 @@ async function recoverOrphanLocalSessions(get: GetState, set: SetState, remoteSe
       continue;
     }
     // A second create would duplicate a row the server already stored.
-    if (remoteSessions.some((row) => row.startedAt === local.startedAt)) continue;
+    // A different task that happened to start in the same millisecond is not that row.
+    if (remoteSessions.some((row) => orphanStartCollides(local, row))) continue;
     const { id: _id, unacked: _flag, ...payload } = local;
     queueMutation("sessions", "create", local.id, payload);
   }

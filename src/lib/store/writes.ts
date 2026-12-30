@@ -290,7 +290,11 @@ export function rollbackSessionPatch(
     sessions: get().sessions.map((s) => {
       if (s.id !== id && s.id !== targetId) return s;
       const unchanged = keys.every((key) => {
-        if (key === "endedAt" && patch.endedAt == null) return s.endedAt == null;
+        // A null clear deletes the local field. Comparing that missing value
+        // to null used to skip the rollback, so a refused resume stayed running.
+        if ((key === "endedAt" || key === "frozenAt") && patch[key] == null) {
+          return s[key] == null;
+        }
         return s[key] === patch[key as keyof SessionWritePatch];
       });
       if (!unchanged) return s;

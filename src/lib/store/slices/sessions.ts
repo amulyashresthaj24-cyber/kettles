@@ -886,6 +886,10 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     const normalized = normalizeSession(session);
     if (idleBlocksTimer(normalized)) return null;
+    // Same rule as confirm: unclassified hours are not banked yet.
+    if (!isClassifiedSession(normalized) && (normalized.isDraft || normalized.state === "draft")) {
+      return null;
+    }
     const final = elapsedFor(normalized);
 
     const patch = {
@@ -930,7 +934,11 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
         }
         return updated;
       }
-      const stopped = normalizeSession({ ...remote, frozenAt: undefined });
+      const stopped = normalizeSession({
+        ...remote,
+        frozenAt: undefined,
+        notes: normalized.notes,
+      });
       delete stopped.unacked;
       const targetId = resolveSessionId(id);
       set({

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Archive,
   ArrowClockwise,
@@ -23,7 +24,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AddTaskModal } from "@/components/AddTaskModal";
 import { EditProjectModal } from "@/components/EditProjectModal";
-import { KanbanBoard } from "@/components/KanbanBoard";
 import { TaskList } from "@/components/TaskList";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Menu } from "@/components/ui/menu";
@@ -35,6 +35,11 @@ import { summarizeProjectBilled } from "@/lib/billed";
 import { isProjectArchived } from "@/lib/projects-list";
 import { panelClass, ui } from "@/components/ui/system";
 import { Stat } from "@/components/ui/panel";
+
+const KanbanBoard = dynamic(
+  () => import("@/components/KanbanBoard").then((mod) => mod.KanbanBoard),
+  { ssr: false }
+);
 
 type TabId = "overview" | "tasks" | "board" | "settings";
 

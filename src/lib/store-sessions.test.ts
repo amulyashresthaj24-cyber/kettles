@@ -661,17 +661,15 @@ describe("clearAll", () => {
 // ─── Stop ────────────────────────────────────────────────────────────────────
 
 describe("stopSession", () => {
-  it("closes a local-only draft instead of leaving it running", async () => {
-    // Regression: local ids skipped the remote update, so the row kept
-    // state "running" with no endedAt and was re-adopted as active on reload.
+  it("does not bank an unclassified draft", async () => {
     await useApp.getState().startDraftSession(PROJECT_ID);
-    await useApp.getState().stopSession();
+    expect(await useApp.getState().stopSession()).toBeNull();
 
-    const stopped = useApp.getState().sessions[0];
-    expect(useApp.getState().activeSessionId).toBeNull();
-    expect(stopped.state).toBe("confirmed");
-    expect(stopped.endedAt).toBeGreaterThan(0);
-    expect(stopped.paused).toBe(true);
+    const draft = useApp.getState().sessions[0];
+    expect(useApp.getState().activeSessionId).toBe(draft.id);
+    expect(draft.state).toBe("running");
+    expect(draft.isDraft).toBe(true);
+    expect(draft.endedAt).toBeUndefined();
   });
 
   it("banks the elapsed time of a running session", async () => {
@@ -684,6 +682,16 @@ describe("stopSession", () => {
     await useApp.getState().stopSession();
 
     expect(useApp.getState().sessions[0].durationSeconds).toBe(1500);
+  });
+
+  it("keeps notes when a timer is stopped", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    useApp.getState().addSessionNote("Keep this");
+    await settleWrites("sessions");
+    await useApp.getState().stopSession();
+
+    expect(useApp.getState().sessions[0].notes?.map((note) => note.text)).toEqual(["Keep this"]);
   });
 });
 
@@ -1007,6 +1015,38 @@ describe("timer actions update the screen before the server answers", () => {
     apiRefusesUpdates = true;
     await useApp.getState().pauseSession();
     expect(active().state).toBe("running");
+    expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("puts a paused timer back when the server refuses a resume", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSession();
+    const frozenAt = active().frozenAt;
+    expect(active().state).toBe("paused");
+    expect(frozenAt).toBeGreaterThan(0);
+
+    apiRefusesUpdates = true;
+    await useApp.getState().resumeSession();
+
+    expect(active().state).toBe("paused");
+    expect(active().paused).toBe(true);
+    expect(active().frozenAt).toBe(frozenAt);
+    expect(useApp.getState().error).toContain("refused");
+  });
+
+  it("puts a finishing timer back when the server refuses going back to the clock", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().finishSession();
+    const frozenAt = active().frozenAt;
+    expect(active().state).toBe("finishing");
+
+    apiRefusesUpdates = true;
+    await useApp.getState().resumeFromFinishing();
+
+    expect(active().state).toBe("finishing");
+    expect(active().frozenAt).toBe(frozenAt);
     expect(useApp.getState().error).toContain("refused");
   });
 
@@ -2084,6 +2124,58 @@ describe("reload recovers a timer whose create never finished locally", () => {
       ])
     );
     expect(useApp.getState().sessions.some((session) => session.id === "localtimer2")).toBe(true);
+  });
+
+  it("still queues a local timer when another task started in the same millisecond", async () => {
+    const startedAt = Date.now() - 20_000;
+    const localTask = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const otherTask = "ffffffff-1111-2222-3333-444444444444";
+    useApp.setState({
+      sessions: [
+        {
+          id: "localtimer3",
+          taskId: localTask,
+          projectId: PROJECT_ID,
+          billable: true,
+          startedAt,
+          durationSeconds: 8,
+          paused: false,
+          state: "running",
+          isDraft: false,
+          notes: [],
+        } as Session,
+      ],
+      activeSessionId: "localtimer3",
+    });
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: otherTask,
+        projectId: PROJECT_ID,
+        billable: true,
+        startedAt,
+        durationSeconds: 600,
+        paused: true,
+        state: "confirmed",
+        isDraft: false,
+        notes: [],
+        endedAt: startedAt + 600_000,
+      } as Session,
+    ];
+    remoteTasks = [
+      { id: localTask, title: "Write the report", projectId: PROJECT_ID, status: "doing" },
+      { id: otherTask, title: "Other work", projectId: PROJECT_ID, status: "todo" },
+    ];
+    remoteProjects = [{ id: PROJECT_ID, name: "Acme", billable: true }];
+
+    await useApp.getState().loadAll();
+
+    expect(queued).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ entity: "sessions", action: "create", entityId: "localtimer3" }),
+      ])
+    );
+    expect(useApp.getState().sessions.some((session) => session.taskId === localTask)).toBe(true);
   });
 
   it("keeps a note added before the create returned", async () => {

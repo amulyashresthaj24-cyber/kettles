@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import {
   isDesktop,
   listen,
@@ -18,6 +19,7 @@ import { petSignal, onPetPoke, onPetControl, petTracking } from "@/lib/pet";
 import { formatDuration, formatHMS } from "@/lib/format";
 import { getSyncEngine } from "@/lib/sync-engine";
 import { elapsedSecondsFor, idleGapSeconds } from "@/lib/session-timeline";
+import { needsDraftClassify } from "@/lib/store/model";
 import {
   agentDisplayName,
   closeSegment,
@@ -75,6 +77,7 @@ const PET_STATUS_HEARTBEAT_MS = 5000;
  * Renders nothing visible; purely side-effect driven.
  */
 export function DesktopShell() {
+  const router = useRouter();
   const { notify } = useNotification();
   const activeSessionId = useApp((s) => s.activeSessionId);
   const activeSession = useApp((s) =>
@@ -596,9 +599,19 @@ export function DesktopShell() {
           case "complete":
             await finishSession();
             break;
-          case "confirm":
+          case "confirm": {
+            // Confirm refuses an unclassified draft. Open the timer so the
+            // hours can be given a task instead of leaving Save as a no-op.
+            const live = useApp.getState();
+            const current = live.sessions.find((session) => session.id === live.activeSessionId);
+            if (current && needsDraftClassify(current)) {
+              await invoke("exit_mini_mode");
+              router.push("/timer");
+              break;
+            }
             await confirmSession();
             break;
+          }
           case "discard":
             await discardSession();
             break;
@@ -614,7 +627,7 @@ export function DesktopShell() {
             await finishSession();
             resolveOutcome(payload.interventionKey, "acted");
             void petSignal({
-              quote: `Finished. ${formatDuration(logged)} logged.`,
+              quote: `Ready to review. ${formatDuration(logged)} on the clock.`,
               quoteKind: "chat",
               state: "review",
             });
@@ -764,6 +777,7 @@ export function DesktopShell() {
     finishSession,
     confirmSession,
     discardSession,
+    router,
   ]);
 
   // -----------------------------------------------------------------------

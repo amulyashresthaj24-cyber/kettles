@@ -80,7 +80,16 @@ export function buildProjectListRows(
   clients: Client[],
   sessions: Session[]
 ): ProjectListRow[] {
-  return projects.map((project) => buildProjectListRow(project, clients, sessions));
+  const sessionsByProject = new Map<string, Session[]>();
+  for (const session of sessions) {
+    if (!session.projectId) continue;
+    const bucket = sessionsByProject.get(session.projectId);
+    if (bucket) bucket.push(session);
+    else sessionsByProject.set(session.projectId, [session]);
+  }
+  return projects.map((project) =>
+    buildProjectListRow(project, clients, sessionsByProject.get(project.id) ?? [])
+  );
 }
 
 export interface ProjectListFilters {

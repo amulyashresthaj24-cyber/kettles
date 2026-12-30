@@ -66,6 +66,18 @@
 - Game Mode no longer retries awards that already synced just because the bootstrap ledger stopped at the latest 100 rows.
 - A finished task with no completion stamp still archives the next day.
 - Clearing a task or session field on the server drops that key instead of storing an empty value.
+- Saving a finished draft from the desktop pet opens the timer so the hours can be given a task.
+- A refused resume puts the paused timer back, including the pause stamp.
+- Stopping an unclassified draft no longer banks those hours.
+- Stopping a timer keeps notes the server response left out.
+- The desktop pet no longer says hours are logged when the timer is only waiting for review.
+- A timer whose create never finished still uploads when another task started in the same millisecond.
+
+### Changed
+
+- The project workspace loads the kanban board only when the Board tab is open.
+- The projects list groups sessions by project once instead of scanning every hour for every project.
+- The calendar groups Google events by day once instead of scanning the overlay for every cell.
 
 ## [1.1.13] - 2026-12-23
 

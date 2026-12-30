@@ -157,13 +157,16 @@ export function mergeSessionLists(remoteSessions: Session[], localSessions: Sess
  * window, so start time is the match. Two server rows with the same start are
  * left alone.
  */
+/** Same start, and the tasks do not prove these are two different timers. */
+export function orphanStartCollides(local: Session, row: Session): boolean {
+  if (row.startedAt !== local.startedAt) return false;
+  if (!local.taskId || !row.taskId || local.taskId === row.taskId) return true;
+  return !isRemoteId(local.taskId) || !isRemoteId(row.taskId);
+}
+
 export function matchOrphanLocalSession(local: Session, remote: Session[]): Session | null {
   if (isRemoteId(local.id)) return null;
-  const matches = remote.filter((row) => {
-    if (row.startedAt !== local.startedAt) return false;
-    if (!local.taskId || !row.taskId || local.taskId === row.taskId) return true;
-    return !isRemoteId(local.taskId) || !isRemoteId(row.taskId);
-  });
+  const matches = remote.filter((row) => orphanStartCollides(local, row));
   return matches.length === 1 ? matches[0] : null;
 }
 

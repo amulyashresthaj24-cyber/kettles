@@ -3,6 +3,7 @@ import {
   ALL_CLIENTS_KEY,
   NO_CLIENT_KEY,
   buildProjectListRow,
+  buildProjectListRows,
   filterProjectRows,
   groupProjectRowsByClient,
   isProjectArchived,
@@ -106,6 +107,19 @@ describe("buildProjectListRow", () => {
   it("does not flag an internal project as missing a rate", () => {
     const row = buildProjectListRow(project({ billable: false, hourlyRate: null }), [], []);
     expect(row.missingRate).toBe(false);
+  });
+
+  it("counts each project's hours without mixing another project's sessions", () => {
+    const rows = buildProjectListRows(
+      [project({ id: "p1" }), project({ id: "p2", name: "Other" })],
+      [],
+      [
+        session({ id: "a", projectId: "p1", durationSeconds: HOUR }),
+        session({ id: "b", projectId: "p2", durationSeconds: 2 * HOUR }),
+        session({ id: "loose", projectId: "", durationSeconds: 3 * HOUR }),
+      ]
+    );
+    expect(rows.map((row) => row.trackedSeconds)).toEqual([HOUR, 2 * HOUR]);
   });
 });
 

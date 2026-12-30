@@ -35,6 +35,7 @@ import {
   SESSION_CURSOR_OVERLAP_MS,
   fetchRemoteSessions,
   matchOrphanLocalSession,
+  orphanStartCollides,
 } from "./session-sync";
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0);
@@ -142,6 +143,20 @@ describe("fetchRemoteSessions", () => {
     expect(
       matchOrphanLocalSession(local, [session({ durationSeconds: 0 }), session({ id: OTHER, startedAt: NOW - 60_000 })])
     ).toBeNull();
+  });
+
+  it("does not treat a different remote task with the same start as the same timer", () => {
+    const local = session({
+      id: "localtimer1",
+      taskId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      startedAt: NOW - 60_000,
+    });
+    expect(
+      orphanStartCollides(
+        local,
+        session({ taskId: "ffffffff-1111-2222-3333-444444444444", startedAt: NOW - 60_000 })
+      )
+    ).toBe(false);
   });
 
   it("does a full read when the last complete check is older than a day", async () => {
