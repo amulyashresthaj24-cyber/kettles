@@ -65,9 +65,15 @@ export function Companion() {
               {running ? <Pause size={14} weight="fill" aria-hidden /> : <Play size={14} weight="fill" aria-hidden />}
             </button>
           )}
-          <Link href="/timer?finish=1" aria-label="Finish session" className="lcd-companion-finish">
-            <CheckCircle size={14} aria-hidden />
-          </Link>
+          {idlePending ? (
+            <span className="lcd-companion-finish" aria-label="Resolve idle time first" title="Resolve idle time first">
+              <CheckCircle size={14} aria-hidden />
+            </span>
+          ) : (
+            <Link href="/timer?finish=1" aria-label="Finish session" className="lcd-companion-finish">
+              <CheckCircle size={14} aria-hidden />
+            </Link>
+          )}
         </div>
       </div>
     </div>

@@ -82,7 +82,8 @@ export function ActiveSessionBanner() {
           size="icon-xs"
           variant="ghost"
           className="h-11 w-11 sm:h-7 sm:w-7"
-          aria-label="Finish session"
+          aria-label={idlePending ? "Resolve idle time first" : "Finish session"}
+          disabled={idlePending}
           onClick={() => router.push("/timer?finish=1")}
         >
           <CheckCircle size={14} weight="regular" aria-hidden />

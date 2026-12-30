@@ -264,11 +264,21 @@ export default function TimerPage() {
   useEffect(() => {
     if (!session || typeof window === "undefined" || processedFinishParam.current) return;
     if (window.location.search.includes("finish=1") && session.state !== "finishing") {
+      // Idle recovery owns the timer until the gap is answered. Keep finish=1
+      // so resolving the gap still opens the review the user asked for.
+      if (session.pendingIdleRecovery?.status === "pending") return;
       processedFinishParam.current = true;
-      finishSession();
-      const url = new URL(window.location.href);
-      url.searchParams.delete("finish");
-      window.history.replaceState({}, "", url.pathname + url.search);
+      void finishSession().then(() => {
+        const live = useApp.getState();
+        const current = live.sessions.find((row) => row.id === live.activeSessionId);
+        if (current?.state !== "finishing") {
+          processedFinishParam.current = false;
+          return;
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.delete("finish");
+        window.history.replaceState({}, "", url.pathname + url.search);
+      });
     }
   }, [finishSession, session]);
 
@@ -285,6 +295,7 @@ export default function TimerPage() {
     : Number(estimateMin || activeTask?.estimateMinutes || 0) * 60;
   const isFinishing = session?.state === "finishing";
   const isPaused = session?.state === "paused";
+  const idlePending = !!session && session.pendingIdleRecovery?.status === "pending";
   // A deleted task clears `taskId` on a session that was already classified.
   // Those hours stay a normal log; only an unclassified draft has no task yet.
   const isDraft = !!session && (session.isDraft === true || session.state === "draft");
@@ -373,11 +384,13 @@ export default function TimerPage() {
       return;
     }
     if (session.state === "finishing") return;
+    const idlePending = session.pendingIdleRecovery?.status === "pending";
     if (e.key === " ") {
       e.preventDefault();
-      session.state === "running" ? pauseSession() : resumeSession();
+      if (session.state === "running") pauseSession();
+      else if (!idlePending) resumeSession();
     }
-    if (e.key.toLowerCase() === "f" && (session.state === "running" || session.state === "paused")) handleFinish();
+    if (e.key.toLowerCase() === "f" && !idlePending && (session.state === "running" || session.state === "paused")) handleFinish();
     if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
       if (!focusRailNote()) setShowQuickNote(true);
@@ -452,6 +465,7 @@ export default function TimerPage() {
   };
 
   const handleFinish = () => {
+    if (session?.pendingIdleRecovery?.status === "pending") return;
     if (noteInput.trim()) {
       setNoteWarning("You have an unsaved note. Save it or it will be discarded.");
       if (!focusRailNote()) setShowNotes(true);
@@ -744,13 +758,22 @@ export default function TimerPage() {
             size="lg"
             variant="primary"
             className="min-h-11 flex-1 md:min-h-10"
+            disabled={isPaused && idlePending}
+            aria-label={isPaused ? (idlePending ? "Resolve idle time first" : "Resume session") : "Pause session"}
             onClick={() => { if (isPaused) resumeSession(); else pauseSession(); }}
           >
             {isPaused ? <Play size={16} /> : <Pause size={16} />}
             {isPaused ? "Resume" : "Pause"}
             <Kbd onAccent>Space</Kbd>
           </Button>
-          <Button size="lg" variant="secondary" className="min-h-11 flex-1 border-border md:min-h-10" onClick={handleFinish}>
+          <Button
+            size="lg"
+            variant="secondary"
+            className="min-h-11 flex-1 border-border md:min-h-10"
+            disabled={idlePending}
+            aria-label={idlePending ? "Resolve idle time first" : "Finish session"}
+            onClick={handleFinish}
+          >
             <CheckCircle size={16} />
             Finish
             <Kbd>F</Kbd>

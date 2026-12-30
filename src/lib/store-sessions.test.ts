@@ -186,7 +186,7 @@ vi.mock("./supabase", () => ({
     projects: {
       list: async () => ({ projects: remoteProjects }),
       create: async () => ({}),
-      update: async (id: string) => ({ id }),
+      update: async (id: string, payload: Record<string, unknown>) => ({ id, ...payload }),
       delete: async (id: string) => {
         apiCalls.push({ method: "projects.delete", id });
         if (apiRefusesUpdates) throw new Error("400: refused");
@@ -2219,3 +2219,93 @@ describe("load waits for in-flight task writes", () => {
     expect(queued.filter((op) => op.entityId === remoteId)).toHaveLength(0);
   });
 });
+
+describe("paused timers keep the pause as their end", () => {
+  it("confirms a paused timer at the pause, even after a long break", async () => {
+    vi.useFakeTimers();
+    const t0 = Date.UTC(2026, 0, 1, 9, 0, 0);
+    vi.setSystemTime(t0);
+    await useApp.getState().startSession(TASK_ID);
+
+    vi.setSystemTime(t0 + 10 * MIN);
+    await useApp.getState().pauseSession();
+    vi.setSystemTime(t0 + 30 * MIN);
+    await useApp.getState().resumeSession();
+    vi.setSystemTime(t0 + 40 * MIN);
+    await useApp.getState().pauseSession();
+    const frozenAt = active().frozenAt;
+    expect(frozenAt).toBe(t0 + 40 * MIN);
+
+    vi.setSystemTime(t0 + 50 * MIN);
+    await useApp.getState().finishSession();
+    const logged = await useApp.getState().confirmSession();
+
+    expect(logged?.durationSeconds).toBe(20 * 60);
+    expect(logged?.endedAt).toBe(frozenAt);
+  });
+
+  it("still pulls a legacy late confirm back to the logged duration", async () => {
+    vi.useFakeTimers();
+    const t0 = Date.UTC(2026, 0, 1, 9, 0, 0);
+    vi.setSystemTime(t0);
+    await useApp.getState().startSession(TASK_ID);
+    useApp.setState({
+      sessions: useApp.getState().sessions.map((session) => ({ ...session, timelineVersion: 1 })),
+    });
+
+    vi.setSystemTime(t0 + 30 * MIN);
+    await useApp.getState().pauseSession();
+    vi.setSystemTime(t0 + 3 * 60 * MIN);
+    await useApp.getState().finishSession();
+    const logged = await useApp.getState().confirmSession();
+
+    expect(logged?.durationSeconds).toBe(30 * 60);
+    expect(logged?.endedAt).toBe(t0 + 30 * MIN);
+  });
+
+  it("stops a paused timer at the pause, not at the later stop click", async () => {
+    vi.useFakeTimers();
+    const t0 = Date.UTC(2026, 0, 1, 9, 0, 0);
+    vi.setSystemTime(t0);
+    await useApp.getState().startSession(TASK_ID);
+
+    vi.setSystemTime(t0 + 30 * MIN);
+    await useApp.getState().pauseSession();
+    const frozenAt = active().frozenAt;
+
+    vi.setSystemTime(t0 + 3 * 60 * MIN);
+    const stopped = await useApp.getState().stopSession();
+
+    expect(stopped?.durationSeconds).toBe(30 * 60);
+    expect(stopped?.endedAt).toBe(frozenAt);
+  });
+});
+
+describe("idle recovery stays in charge of discard and drafts", () => {
+  it("does not save a timer as a draft while a gap is unresolved", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSessionForIdle(300);
+
+    await useApp.getState().saveSessionAsDraft();
+
+    expect(active().state).toBe("paused");
+    expect(active().pendingIdleRecovery?.status).toBe("pending");
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBeTruthy();
+    expect(useApp.getState().activeSessionId).toBeTruthy();
+  });
+
+  it("clears the idle prompt when the paused timer is discarded", async () => {
+    await useApp.getState().startSession(TASK_ID);
+    await settleWrites("sessions");
+    await useApp.getState().pauseSessionForIdle(300);
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBeTruthy();
+
+    await useApp.getState().discardSession();
+
+    expect(useApp.getState().sessions).toHaveLength(0);
+    expect(useApp.getState().activeSessionId).toBeNull();
+    expect(useApp.getState().pendingIdleRecoverySessionId).toBeNull();
+  });
+});
+

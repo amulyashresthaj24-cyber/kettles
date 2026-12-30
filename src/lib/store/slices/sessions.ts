@@ -5,7 +5,7 @@ import { isAgentTrackingEnabled, isExpiredDraft } from "../../draft-sessions";
 import { uid } from "../../format";
 import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdleRecoveryPatch } from "../../idle-recovery";
 import { parseBilledThrough, shouldAdvanceBilledThrough } from "../../billed";
-import { TIMELINE_VERSION, durationAtIdleStart, idleStartedAt } from "../../session-timeline";
+import { TIMELINE_VERSION, durationAtIdleStart, hasTruthfulTimeline, idleStartedAt } from "../../session-timeline";
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
 import { elapsedFor, isClassifiedSession, isRemoteId, normalizeSession } from "../model";
 import type { GetState, SetState, State } from "../types";
@@ -14,6 +14,22 @@ import { getSyncEngine } from "../../sync-engine";
 
 function idleBlocksTimer(session: Session): boolean {
   return isResolvable(normalizeSession(session).pendingIdleRecovery);
+}
+
+/**
+ * When a closed timer actually stopped. A pause already stamped `frozenAt`.
+ * Legacy rows that were confirmed long after the pause get their end pulled
+ * back to the logged duration. Version 2 rows keep a truthful start, so a
+ * wall-clock span longer than the duration is the break, not a late confirm.
+ */
+function closedEndedAt(session: Session, durationSeconds: number): number {
+  const rawEndedAt = session.frozenAt ?? Date.now();
+  if (hasTruthfulTimeline(session)) return rawEndedAt;
+  const wallSec = Math.max(0, Math.round((rawEndedAt - session.startedAt) / 1000));
+  if (wallSec > durationSeconds + 45) {
+    return Math.max(session.startedAt + 1000, session.startedAt + durationSeconds * 1000);
+  }
+  return rawEndedAt;
 }
 
 /**
@@ -105,9 +121,14 @@ async function deleteSessionRecord(
 ) {
   const session = get().sessions.find((s) => s.id === id);
   const wasActive = get().activeSessionId === id;
+  const pendingIdle = get().pendingIdleRecoverySessionId;
+  const idleGone =
+    !!pendingIdle &&
+    (pendingIdle === id || resolveSessionId(pendingIdle) === id || resolveSessionId(id) === pendingIdle);
   set({
     sessions: get().sessions.filter((s) => s.id !== id),
     activeSessionId: wasActive ? null : get().activeSessionId,
+    ...(idleGone ? { pendingIdleRecoverySessionId: null } : {}),
   });
   if (!session) return;
   // A timer started offline has its create queued; the delete cancels it.
@@ -589,13 +610,9 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const normalized = normalizeSession(session);
     if (idleBlocksTimer(normalized)) return null;
     const durationSeconds = Math.max(0, adjustedSeconds ?? normalized.durationSeconds);
-    // Prefer freeze/pause time; never keep an endedAt that stretches past active work.
-    const rawEndedAt = normalized.frozenAt ?? Date.now();
-    const wallSec = Math.max(0, Math.round((rawEndedAt - normalized.startedAt) / 1000));
-    const endedAt =
-      wallSec > durationSeconds + 45
-        ? Math.max(normalized.startedAt + 1000, normalized.startedAt + durationSeconds * 1000)
-        : rawEndedAt;
+    // Prefer freeze/pause time. Legacy rows confirmed long after a pause still
+    // get their end pulled back; version 2 rows keep the pause itself.
+    const endedAt = closedEndedAt(normalized, durationSeconds);
     const patch: Partial<Session> = {
       state: "confirmed",
       paused: true,
@@ -682,6 +699,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
     const session = get().sessions.find((s) => s.id === id);
     if (!session) return;
     const normalized = normalizeSession(session);
+    if (idleBlocksTimer(normalized)) return;
     const patch: Partial<Session> = {
       state: "draft",
       // A timer that already has a task, or that stayed classified after the
@@ -811,7 +829,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
 
     const patch: Partial<Session> = {
       durationSeconds: final,
-      endedAt: Date.now(),
+      endedAt: closedEndedAt(normalized, final),
       paused: true,
       state: "confirmed",
       isDraft: false,

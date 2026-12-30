@@ -119,14 +119,16 @@ function Palette({
           onSelect: () => void (paused ? resumeSession() : pauseSession()),
         });
       }
-      list.push({
-        id: "timer-finish",
-        group: "Timer",
-        label: "Finish session",
-        keywords: "stop log time",
-        icon: <Timer size={15} aria-hidden />,
-        onSelect: go("/timer?finish=1"),
-      });
+      if (!idlePending) {
+        list.push({
+          id: "timer-finish",
+          group: "Timer",
+          label: "Finish session",
+          keywords: "stop log time",
+          icon: <Timer size={15} aria-hidden />,
+          onSelect: go("/timer?finish=1"),
+        });
+      }
     }
     list.push(
       {

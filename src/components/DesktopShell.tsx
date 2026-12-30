@@ -212,6 +212,7 @@ export function DesktopShell() {
         case "toggle_timer":
           if (!activeSession) return;
           if (activeSession.paused || activeSession.state === "paused") {
+            if (activeSession.pendingIdleRecovery?.status === "pending") return;
             await resumeSession();
           } else {
             await pauseSession();
