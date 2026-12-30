@@ -464,6 +464,27 @@ describe("session timeline", () => {
 // ─── Offline ─────────────────────────────────────────────────────────────────
 
 describe("offline session lifecycle", () => {
+  it("does not start a second timer when the server already has one open", async () => {
+    remoteSessions = [
+      {
+        id: REMOTE_ID,
+        taskId: TASK_ID,
+        projectId: PROJECT_ID,
+        billable: false,
+        startedAt: Date.now() - 30_000,
+        durationSeconds: 30,
+        paused: false,
+        state: "running",
+        notes: [],
+      },
+    ];
+
+    await expect(useApp.getState().startSession(TASK_ID)).resolves.toBeNull();
+    expect(useApp.getState().activeSessionId).toBe(REMOTE_ID);
+    expect(useApp.getState().sessions.filter((session) => session.state === "running")).toHaveLength(1);
+    expect(apiCalls.some((call) => call.method === "create")).toBe(false);
+  });
+
   it("refuses a second timer when another open session is already in the ledger", async () => {
     useApp.setState({
       sessions: [
@@ -1061,6 +1082,7 @@ describe("timer actions update the screen before the server answers", () => {
   it("sends a pause made during the create under the id the server minted", async () => {
     const release = holdWrites();
     const starting = useApp.getState().startSession(TASK_ID);
+    await tick();
     const pausing = useApp.getState().pauseSession();
     expect(active().state).toBe("paused");
     release();
@@ -1073,6 +1095,7 @@ describe("timer actions update the screen before the server answers", () => {
   it("deletes the server row of a timer discarded during its create", async () => {
     const release = holdWrites();
     const starting = useApp.getState().startSession(TASK_ID);
+    await tick();
     const discarding = useApp.getState().discardSession();
     expect(useApp.getState().activeSessionId).toBeNull();
     release();
@@ -1085,6 +1108,7 @@ describe("timer actions update the screen before the server answers", () => {
   it("does not create a timer twice when it is confirmed during its create", async () => {
     const release = holdWrites();
     const starting = useApp.getState().startSession(TASK_ID);
+    await tick();
     const finishing = useApp.getState().finishSession();
     const confirming = useApp.getState().confirmSession();
     expect(useApp.getState().activeSessionId).toBeNull();

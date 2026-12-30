@@ -792,7 +792,8 @@ export default function TimerPage() {
       project={activeProject}
       clientName={activeClient?.name}
       isDraft={isDraft}
-      isPaused={isPaused || isFinishing}
+      isPaused={isPaused}
+      isFinishing={isFinishing}
       billable={!!session.billable}
       projects={projects}
       tasks={tasks}
@@ -1201,7 +1202,7 @@ function TimerCenter({ elapsed, estimateSec, remaining, isOvertime, isPaused }: 
 }
 
 /** What the timer is running against, and whether it is running. */
-function SessionHeader({ task, project, clientName, isDraft, isPaused, billable, projects, tasks, onClassify }: { task?: Task; project?: Project; clientName?: string; isDraft: boolean; isPaused: boolean; billable: boolean; projects: Project[]; tasks: Task[]; onClassify: (taskId: string, projectId: string, billable: boolean) => Promise<void> }) {
+function SessionHeader({ task, project, clientName, isDraft, isPaused, isFinishing, billable, projects, tasks, onClassify }: { task?: Task; project?: Project; clientName?: string; isDraft: boolean; isPaused: boolean; isFinishing: boolean; billable: boolean; projects: Project[]; tasks: Task[]; onClassify: (taskId: string, projectId: string, billable: boolean) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [taskId, setTaskId] = useState("");
   const [projectId, setProjectId] = useState("");
@@ -1221,9 +1222,9 @@ function SessionHeader({ task, project, clientName, isDraft, isPaused, billable,
         {isDraft && (
           <Button size="sm" variant="secondary" className="hidden border-border sm:inline-flex" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Add task and project</Button>
         )}
-        <Badge variant={isPaused ? "default" : "success"} className="shrink-0 px-2 py-1 text-[12px]">
-          <span className={cn("h-1.5 w-1.5 rounded-full", isPaused ? "bg-text-faint" : "bg-success")} aria-hidden />
-          {isPaused ? "Paused" : "Running"}
+        <Badge variant={isPaused || isFinishing ? "default" : "success"} className="shrink-0 px-2 py-1 text-[12px]">
+          <span className={cn("h-1.5 w-1.5 rounded-full", isPaused || isFinishing ? "bg-text-faint" : "bg-success")} aria-hidden />
+          {isFinishing ? "Review" : isPaused ? "Paused" : "Running"}
         </Badge>
       </div>
       {isDraft && (

@@ -125,18 +125,18 @@ export function useTaskActions() {
         }
         const planned = task.estimateMinutes && task.estimateMinutes > 0 ? task.estimateMinutes : undefined;
         const closing = isClosingSession();
-        const starting = startSession(id, undefined, planned);
-        if (useApp.getState().activeSessionId) router.push("/timer");
-        const session = await starting;
-        if (!session) {
-          notify({
-            tone: "error",
-            title: closing ? "The last timer is still saving" : "Couldn't start the timer",
-            description: closing
-              ? "Wait until it finishes, then start another."
-              : `"${task.title}" was not started. Check your connection and try again.`,
-          });
+        const session = await startSession(id, undefined, planned);
+        if (session || useApp.getState().activeSessionId) {
+          router.push("/timer");
+          return;
         }
+        notify({
+          tone: "error",
+          title: closing ? "The last timer is still saving" : "Couldn't start the timer",
+          description: closing
+            ? "Wait until it finishes, then start another."
+            : `"${task.title}" was not started. Check your connection and try again.`,
+        });
       },
     };
   }, [archiveOne, notify, router]);

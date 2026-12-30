@@ -10,6 +10,16 @@ import {
 import { connectFromActiveKettlesTab } from "../shared/connect.js";
 import { getSettings, saveSettings } from "../shared/storage.js";
 import { openKettles } from "../shared/chrome-ui.js";
+import {
+  companionCanEnd,
+  companionCanResume,
+  companionEndPatch,
+  companionIdlePending,
+  companionIsClassified,
+  companionPausePatch,
+  companionResumePatch,
+  companionStartPayload
+} from "../shared/session-actions.js";
 
 const focusPanel = document.querySelector("#focusPanel");
 const contextPanel = document.querySelector("#contextPanel");
@@ -108,7 +118,7 @@ function renderFocus(stateName) {
   }
 
   const running = stateName === "running";
-  const label = running ? "Timer running" : "Paused";
+  const label = running ? "Timer running" : stateName === "finishing" ? "Paused for review" : "Paused";
   focusPanel.className = `focus-panel session ${running ? "running" : "paused"}`;
   focusPanel.innerHTML = `
     <div class="state-row">
@@ -166,22 +176,37 @@ function renderActions(stateName) {
   }
 
   if (stateName === "running") {
+    const session = currentSnapshot?.activeSession;
+    const canEnd = companionCanEnd(session);
     actionPanel.innerHTML = `
       <button id="pauseButton" class="button secondary" type="button">Pause</button>
-      <button id="endButton" class="button danger" type="button">End session</button>
+      <button id="${canEnd ? "endButton" : "reviewButton"}" class="button ${canEnd ? "danger" : "secondary"}" type="button">${canEnd ? "End session" : "Name in Kettles"}</button>
     `;
     document.querySelector("#pauseButton").addEventListener("click", pauseSession);
-    document.querySelector("#endButton").addEventListener("click", endSession);
+    if (canEnd) document.querySelector("#endButton").addEventListener("click", endSession);
+    else document.querySelector("#reviewButton").addEventListener("click", () => openKettles(currentSettings, "/timer"));
     return;
   }
 
-  if (stateName === "paused" || stateName === "finishing") {
+  if (stateName === "finishing") {
+    actionPanel.innerHTML = `<button id="reviewButton" class="button primary wide" type="button">Review in Kettles</button>`;
+    document.querySelector("#reviewButton").addEventListener("click", () => openKettles(currentSettings, "/timer"));
+    return;
+  }
+
+  if (stateName === "paused") {
+    const session = currentSnapshot?.activeSession;
+    const idlePending = companionIdlePending(session);
+    const canResume = companionCanResume(session);
+    const canEnd = companionCanEnd(session);
+    const blockedLabel = idlePending ? "Open Kettles" : companionIsClassified(session) ? "Open Kettles" : "Name in Kettles";
     actionPanel.innerHTML = `
-      <button id="resumeButton" class="button primary" type="button">Resume</button>
-      <button id="endButton" class="button danger" type="button">End session</button>
+      <button id="resumeButton" class="button primary" type="button"${canResume ? "" : " disabled"}>${idlePending ? "Resolve idle in Kettles" : "Resume"}</button>
+      <button id="${canEnd ? "endButton" : "reviewButton"}" class="button ${canEnd ? "danger" : "secondary"}" type="button">${canEnd ? "End session" : blockedLabel}</button>
     `;
-    document.querySelector("#resumeButton").addEventListener("click", resumeSession);
-    document.querySelector("#endButton").addEventListener("click", endSession);
+    if (canResume) document.querySelector("#resumeButton").addEventListener("click", resumeSession);
+    if (canEnd) document.querySelector("#endButton").addEventListener("click", endSession);
+    else document.querySelector("#reviewButton").addEventListener("click", () => openKettles(currentSettings, "/timer"));
     return;
   }
 
@@ -232,59 +257,55 @@ async function refresh() {
   }
 }
 
+async function runTimerAction(action) {
+  try {
+    await action();
+    await refresh();
+  } catch (error) {
+    focusPanel.className = "focus-panel idle";
+    focusPanel.innerHTML = `
+      <div class="state-row">
+        <p class="state-label"><span class="status-dot empty"></span>Could not update the timer</p>
+        <span class="mono">--</span>
+      </div>
+      <h2 class="task-title">Timer unchanged</h2>
+      <p class="task-meta">${escapeHtml(error?.message || "Kettles refused the timer change.")}</p>
+    `;
+  }
+}
+
 async function startTimer() {
   const projectId = activeProjectId();
   if (!projectId) return;
   const project = selectedProject();
-  await createSession(currentSettings, {
-    projectId,
-    billable: project?.billable ?? false,
-    startedAt: Date.now(),
-    durationSeconds: 0,
-    paused: false,
-    state: "running",
-    isDraft: true,
-    selectedTags: selectedTags(),
-    notes: []
+  await runTimerAction(async () => {
+    currentSnapshot = await loadKettlesSnapshot(currentSettings);
+    if (currentSnapshot.activeSession) return;
+    await createSession(currentSettings, companionStartPayload({
+      projectId,
+      billable: project?.billable ?? false,
+      selectedTags: selectedTags()
+    }));
   });
-  await refresh();
 }
 
 async function pauseSession() {
   const session = currentSnapshot?.activeSession;
-  if (!session) return;
-  await updateSession(currentSettings, session.id, {
-    paused: true,
-    state: "paused",
-    durationSeconds: elapsedSeconds(session)
-  });
-  await refresh();
+  if (!session || sessionState(session) !== "running") return;
+  await runTimerAction(() => updateSession(currentSettings, session.id, companionPausePatch(session)));
 }
 
 async function resumeSession() {
   const session = currentSnapshot?.activeSession;
-  if (!session) return;
-  await updateSession(currentSettings, session.id, {
-    paused: false,
-    state: "running",
-    startedAt: Date.now()
-  });
-  await refresh();
+  if (!companionCanResume(session)) return;
+  await runTimerAction(() => updateSession(currentSettings, session.id, companionResumePatch(session)));
 }
 
 async function endSession() {
   const session = currentSnapshot?.activeSession;
-  if (!session) return;
+  if (!companionCanEnd(session)) return;
   if (!notesPanel.hidden) await saveWorkingNote();
-  const now = Date.now();
-  await updateSession(currentSettings, session.id, {
-    paused: true,
-    state: "confirmed",
-    endedAt: now,
-    isDraft: false,
-    durationSeconds: elapsedSeconds(session)
-  });
-  await refresh();
+  await runTimerAction(() => updateSession(currentSettings, session.id, companionEndPatch(session)));
 }
 
 async function saveWorkingNote() {

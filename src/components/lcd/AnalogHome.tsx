@@ -143,7 +143,7 @@ function HobRow({ active, onNewTask }: { active: AnalogHomeProps["active"]; onNe
     <div className="lcd-hob-row">
       <div className="min-w-0">
         <p className="lcd-hob-title truncate" title={active.title}>{active.title}</p>
-        <p className="truncate text-[14px] text-text-muted">{active.session.state === "running" ? active.detail : "Paused"}</p>
+        <p className="truncate text-[14px] text-text-muted">{active.session.state === "running" ? active.detail : active.session.state === "finishing" ? "Paused for review" : "Paused"}</p>
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <Digits value={formatHMS(elapsedSecondsFor(active.session, now))} />

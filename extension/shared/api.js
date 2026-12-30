@@ -1,4 +1,5 @@
 import { getFunctionsBaseUrl, isConfigured } from "./config.js";
+import { companionElapsedSeconds, companionSessionState } from "./session-actions.js";
 
 export class KettlesApiError extends Error {
   constructor(message, status) {
@@ -85,15 +86,11 @@ export async function loadKettlesSnapshot(settings) {
 }
 
 export function elapsedSeconds(session) {
-  if (!session) return 0;
-  const base = Number(session.durationSeconds || 0);
-  if ((session.state || "running") !== "running") return base;
-  return base + Math.max(0, Math.floor((Date.now() - Number(session.startedAt || Date.now())) / 1000));
+  return companionElapsedSeconds(session);
 }
 
 export function sessionState(session) {
-  if (!session) return "idle";
-  return session.state || (session.endedAt ? "confirmed" : session.paused ? "paused" : "running");
+  return companionSessionState(session);
 }
 
 export function formatDuration(seconds) {

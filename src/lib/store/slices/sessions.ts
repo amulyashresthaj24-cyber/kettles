@@ -7,13 +7,63 @@ import { describeIdleResolution, isResolvable, resolveIdleRecovery as resolveIdl
 import { parseBilledThrough, shouldAdvanceBilledThrough } from "../../billed";
 import { TIMELINE_VERSION, durationAtIdleStart, hasTruthfulTimeline, idleStartedAt } from "../../session-timeline";
 import type { IdleRecovery, IdleRecoveryAction, Project, Session, Task } from "../../types";
-import { elapsedFor, isClassifiedSession, isOpenTimer, isRemoteId, normalizeSession } from "../model";
+import { elapsedFor, isClassifiedSession, isOpenTimer, isRemoteId, normalizeSession, reconcileOpenTimers } from "../model";
 import type { GetState, SetState, State } from "../types";
-import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, resolveSessionId, rollbackSessionPatch, serialWrite, writeEntity } from "../writes";
+import { adoptServerSessionId, applySessionPatch, handleSessionApiError, persistSessionPatch, resolveSessionId, rollbackSessionPatch, serialWrite, settleWrites, writeEntity } from "../writes";
 import { getSyncEngine } from "../../sync-engine";
+import { api } from "../../supabase";
+import { isOnline } from "../../desktop";
 
 function idleBlocksTimer(session: Session): boolean {
   return isResolvable(normalizeSession(session).pendingIdleRecovery);
+}
+
+function localOpenTimerBlocksStart(get: GetState): boolean {
+  return isClosingSession() || !!get().activeSessionId || get().sessions.some(isOpenTimer);
+}
+
+function dropLocalStart(localId: string, get: GetState, set: SetState) {
+  set({
+    sessions: get().sessions.filter((session) => session.id !== localId),
+    activeSessionId: get().activeSessionId === localId ? null : get().activeSessionId,
+  });
+}
+
+/**
+ * The local ledger can miss a timer started in the companion extension or on
+ * another device. The new clock is already on screen; if the server already
+ * has one open, take the local start back down and keep the server timer.
+ */
+async function remoteOpenTimerBlocksStart(localId: string, get: GetState, set: SetState): Promise<boolean> {
+  if (!isOnline()) return false;
+  try {
+    try {
+      await getSyncEngine().flush();
+    } catch {
+      // A failed flush still leaves the remote open-timer read in place.
+    }
+    await settleWrites("sessions");
+    const listed = await api.sessions.list({ active: true });
+    const remoteOpen = (listed.sessions ?? [])
+      .map((session) => normalizeSession(session))
+      .filter((session) => isOpenTimer(session) && session.id !== localId);
+    if (remoteOpen.length === 0) return false;
+    dropLocalStart(localId, get, set);
+    const byId = new Map(get().sessions.map((session) => [session.id, session]));
+    for (const row of remoteOpen) {
+      byId.set(row.id, normalizeSession({ ...byId.get(row.id), ...row }));
+    }
+    const reconciled = reconcileOpenTimers(Array.from(byId.values()), get().activeSessionId);
+    set({
+      sessions: reconciled.sessions,
+      activeSessionId: reconciled.activeSessionId,
+    });
+    return true;
+  } catch {
+    // Online, but the open-timer check failed. Keeping the new clock could leave two.
+    dropLocalStart(localId, get, set);
+    return true;
+  }
 }
 
 /**
@@ -353,7 +403,7 @@ async function deleteSessionRecord(
 
 export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice => ({
   startSession: async (taskId, billable, estimateMinutes) => {
-    if (isClosingSession() || get().activeSessionId || get().sessions.some(isOpenTimer)) return null;
+    if (localOpenTimerBlocksStart(get)) return null;
     const task = get().tasks.find((t) => t.id === taskId);
     if (!task) return null;
     
@@ -384,10 +434,25 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       error: null,
     });
 
+    if (await remoteOpenTimerBlocksStart(local.id, get, set)) return null;
+
+    const current = get().sessions.find((session) => session.id === local.id);
+    // Discard, confirm, or stop can land while the open-timer check is in flight.
+    if (!current) return null;
+    if (!isOpenTimer(current) || current.state === "finishing") {
+      return current;
+    }
     let created: Session | null;
     try {
       created = await serialWrite("sessions", () =>
-        writeEntity<Session>("sessions", "create", local.id, { ...payload })
+        writeEntity<Session>("sessions", "create", local.id, {
+          ...payload,
+          paused: current.paused,
+          state: current.state,
+          durationSeconds: current.durationSeconds,
+          frozenAt: current.frozenAt,
+          resumedAt: current.resumedAt,
+        })
       );
     } catch (error) {
       // The server refused the timer outright. Take it back off the screen.
@@ -416,7 +481,7 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
   },
 
   startDraftSession: async (projectId = "", billable = false, estimateMinutes) => {
-    if (isClosingSession() || get().activeSessionId || get().sessions.some(isOpenTimer)) return null;
+    if (localOpenTimerBlocksStart(get)) return null;
     const session: Session = {
       id: uid(),
       taskId: "",
@@ -435,7 +500,8 @@ export const createSessionsSlice = (set: SetState, get: GetState): SessionsSlice
       sessions: [...get().sessions, session],
       activeSessionId: session.id,
     });
-    return session;
+    if (await remoteOpenTimerBlocksStart(session.id, get, set)) return null;
+    return get().sessions.find((row) => row.id === session.id) ?? session;
   },
 
   beginAgentRun: (run) => {

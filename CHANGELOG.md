@@ -5,6 +5,9 @@
 ### Fixed
 
 - Logging a finished timer still works after the task was deleted.
+- The companion extension no longer resumes a timer waiting for review, rewrite its start time, or bank unclassified hours.
+- Starting a timer checks the server first, so a clock opened in the extension or on another device is kept instead of running a second one.
+- A timer waiting for review is labelled as review on the timer, Analog home, and the session banner.
 - Tray Start Timer opens the timer when nothing is running, and Review Timer opens a session waiting to be logged.
 - The dashboard and task detail no longer call a paused timer running.
 - A failed desktop update check no longer says the install is up to date.

@@ -18,7 +18,7 @@ import { useNotification } from "@/components/ui/notification";
 import { formatDuration } from "@/lib/format";
 import { isPlainKey, isTypingTarget } from "@/lib/key-events";
 import { elapsedSecondsFor } from "@/lib/session-timeline";
-import { liveTimerStatusLabel } from "@/lib/live-timer-status";
+import { liveTimerIsRunning, liveTimerStatusLabel } from "@/lib/live-timer-status";
 import { useApp } from "@/lib/store-supabase";
 import type { TaskMenuPageId } from "@/lib/task-menu-pages";
 import { useTaskUi } from "@/lib/task-ui";
@@ -289,8 +289,8 @@ function TaskFields({
           <span className="flex items-center gap-2 px-2 text-[13px] tabular-nums text-text-primary">
             {logged.count > 0 ? formatDuration(logged.seconds) : <span className="text-text-faint">None yet</span>}
             {liveStatus && (
-              <span className="flex items-center gap-1.5 text-[12px] text-success">
-                <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden />
+              <span className={cn("flex items-center gap-1.5 text-[12px]", liveTimerIsRunning(liveSession) ? "text-success" : "text-text-muted")}>
+                <span className={cn("h-1.5 w-1.5 rounded-full", liveTimerIsRunning(liveSession) ? "bg-success" : "bg-text-faint")} aria-hidden />
                 {liveStatus}
               </span>
             )}

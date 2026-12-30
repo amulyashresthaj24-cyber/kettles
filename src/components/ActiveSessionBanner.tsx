@@ -59,7 +59,7 @@ export function ActiveSessionBanner() {
         </span>
         {project && <ProjectMark project={project} size={16} />}
         <span className="min-w-0 flex-1 truncate text-text-primary">
-          <span className="text-text-muted">{isPaused ? "Paused · " : "● "}</span>
+          <span className="text-text-muted">{session.state === "running" ? "● " : session.state === "finishing" ? "" : "Paused · "}</span>
           <strong className="font-semibold">{label}</strong>
         </span>
       </div>

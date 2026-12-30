@@ -113,18 +113,18 @@ export default function Dashboard() {
     // straight away rather than after the server answers. startSession resolves
     // to null if the server refused it (the timer is then taken back down).
     const closing = isClosingSession();
-    const starting = startSession(task.id, undefined, planned);
-    if (useApp.getState().activeSessionId) router.push("/timer");
-    const session = await starting;
-    if (!session) {
-      notify({
-        title: closing ? "The last timer is still saving" : "Couldn't start the timer",
-        description: closing
-          ? "Wait until it finishes, then start another."
-          : `"${task.title}" was not started. Check your connection and try again.`,
-        tone: "error",
-      });
+    const session = await startSession(task.id, undefined, planned);
+    if (session || useApp.getState().activeSessionId) {
+      router.push("/timer");
+      return;
     }
+    notify({
+      title: closing ? "The last timer is still saving" : "Couldn't start the timer",
+      description: closing
+        ? "Wait until it finishes, then start another."
+        : `"${task.title}" was not started. Check your connection and try again.`,
+      tone: "error",
+    });
   };
 
   const handleCompleteTask = (taskId: string) => {

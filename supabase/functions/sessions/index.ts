@@ -258,6 +258,24 @@ serve(withCors(async (req) => {
           }
         }
 
+        // One open timer per account. A second device or the companion
+        // extension used to insert another running row beside the first.
+        if (!endedAt) {
+          const { data: openRows, error: openError } = await supabase
+            .from('sessions')
+            .select('id')
+            .eq('user_id', user.id)
+            .is('ended_at', null)
+            .limit(1);
+          if (openError) throw openError;
+          if (openRows && openRows.length > 0) {
+            return new Response(JSON.stringify({ error: 'A timer is already open' }), {
+              status: 409,
+              headers: jsonHeaders,
+            });
+          }
+        }
+
         const insertData: any = {
           user_id: user.id,
           started_at: startedAt,
