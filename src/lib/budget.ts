@@ -103,7 +103,7 @@ export const NO_BUDGET: BudgetHealth = {
 
 function isCountable(s: Session): boolean {
   // Same rule the report uses: only confirmed, ended sessions are money.
-  return !!s.endedAt && (s.state ?? "confirmed") === "confirmed";
+  return !!s.endedAt && s.isDraft !== true && (s.state ?? "confirmed") === "confirmed";
 }
 
 function fromLifetime(health: LifetimeBudgetHealth): BudgetHealth {

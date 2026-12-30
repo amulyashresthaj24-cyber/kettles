@@ -216,7 +216,7 @@ export default function Dashboard() {
     const drafts: typeof sessions = [];
     const week: typeof sessions = [];
     for (const session of sessions) {
-      if (session.endedAt && (session.state ?? "confirmed") === "confirmed") {
+      if (session.endedAt && session.isDraft !== true && (session.state ?? "confirmed") === "confirmed") {
         if (session.endedAt >= todayStart && session.endedAt < todayEnd) today.push(session);
         if (session.endedAt >= weekStart && session.endedAt < weekEnd) week.push(session);
       }

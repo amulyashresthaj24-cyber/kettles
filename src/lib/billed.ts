@@ -11,7 +11,7 @@ import { earningsCents, resolveHourlyRate } from "./rates";
 import type { Client, Project, Session } from "./types";
 
 function isConfirmedSession(session: Session): boolean {
-  return !!session.endedAt && (session.state ?? "confirmed") === "confirmed";
+  return !!session.endedAt && session.isDraft !== true && (session.state ?? "confirmed") === "confirmed";
 }
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;

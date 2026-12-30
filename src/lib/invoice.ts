@@ -75,7 +75,7 @@ interface LineAcc {
 }
 
 function isConfirmed(session: Session): boolean {
-  return session.endedAt != null && (session.state ?? "confirmed") === "confirmed";
+  return session.endedAt != null && session.isDraft !== true && (session.state ?? "confirmed") === "confirmed";
 }
 
 function pushNote(acc: LineAcc, text: string) {

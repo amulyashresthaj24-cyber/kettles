@@ -43,7 +43,7 @@ export interface ReportFilters {
 }
 
 export function isReportableSession(s: Session): boolean {
-  return !!s.endedAt && (s.state ?? "confirmed") === "confirmed";
+  return !!s.endedAt && s.isDraft !== true && (s.state ?? "confirmed") === "confirmed";
 }
 
 /**

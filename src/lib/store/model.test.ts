@@ -76,6 +76,7 @@ describe("isRemoteId", () => {
 describe("normalizeSession", () => {
   it("derives state from legacy flags", () => {
     expect(normalizeSession(session({ state: undefined, endedAt: NOW })).state).toBe("confirmed");
+    expect(normalizeSession(session({ state: undefined, endedAt: NOW, isDraft: true })).state).toBe("draft");
     expect(normalizeSession(session({ state: undefined, paused: true })).state).toBe("paused");
     expect(normalizeSession(session({ state: undefined })).state).toBe("running");
   });

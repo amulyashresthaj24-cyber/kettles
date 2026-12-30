@@ -290,6 +290,7 @@ describe("report helpers", () => {
     expect(isReportableSession(session())).toBe(true);
     expect(isReportableSession(session({ endedAt: undefined, state: "running" }))).toBe(false);
     expect(isReportableSession(session({ state: "draft" }))).toBe(false);
+    expect(isReportableSession(session({ state: undefined, isDraft: true }))).toBe(false);
   });
 
   it("puts untagged time in its own tag bucket", () => {

@@ -350,6 +350,7 @@ function isConfirmedSession(row: any): boolean {
   const d = getData(row);
   // Same rule as the owner report: missing state counts as confirmed, anything
   // else (including "") stays out.
+  if (d.isDraft === true) return false;
   return (d.state ?? 'confirmed') === 'confirmed';
 }
 

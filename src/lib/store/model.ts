@@ -12,7 +12,17 @@ import type { Project, Session, Task, TaskStatus, Urgency } from "../types";
 import type { RemapSlice, TaskPatch } from "./types";
 
 export function normalizeSession(session: Session): Session {
-  const state = session.state ?? (session.endedAt ? "confirmed" : session.paused ? "paused" : "running");
+  // A finished draft can still carry `isDraft` and an end time with no state.
+  // Treating that end time as confirmed would bill unclassified hours.
+  const state =
+    session.state ??
+    (session.endedAt && session.isDraft === true
+      ? "draft"
+      : session.endedAt
+        ? "confirmed"
+        : session.paused
+          ? "paused"
+          : "running");
   return {
     ...session,
     taskId: session.taskId ?? "",
